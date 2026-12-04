@@ -23,7 +23,7 @@ const DEMO_ACCOUNTS = [
   { label: 'Customer', email: 'arjun@example.com' },
 ];
 
-export function AuthPages({ mode = 'login' }) {
+export function AuthPages({ mode = 'login', allowedRoles = null, wrongPortalMessage = '' }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { login, saveSession } = useAuth();
@@ -42,7 +42,23 @@ export function AuthPages({ mode = 'login' }) {
   const [regPassword, setRegPassword] = useState('');
   const [referralCode, setReferralCode] = useState(searchParams.get('ref') || '');
 
+  const visibleDemos = allowedRoles
+    ? DEMO_ACCOUNTS.filter((acc) => {
+        if (acc.email === 'admin@ficcccp.in') return allowedRoles.includes('admin');
+        if (acc.email === 'servicesup@ficcccp.in') return allowedRoles.includes('service_sup');
+        if (acc.email === 'insurancesup@ficcccp.in') return allowedRoles.includes('insurance_sup');
+        if (acc.email === 'franchise@ficcccp.in' || acc.email === 'pending@ficcccp.in') return allowedRoles.includes('franchise_owner');
+        if (acc.email === 'tech@ficcccp.in') return allowedRoles.includes('technician');
+        if (acc.email === 'arjun@example.com') return allowedRoles.includes('customer');
+        return true;
+      })
+    : DEMO_ACCOUNTS;
+
   const redirectAfterAuth = (data) => {
+    if (allowedRoles && !allowedRoles.includes(data.user.role)) {
+      setError(wrongPortalMessage || 'Please sign in through the correct portal for your role.');
+      return;
+    }
     if (data.user.role === 'franchise_owner' && data.kycStatus !== 'verified') {
       navigate('/franchise/kyc-status');
     } else {
@@ -132,7 +148,7 @@ export function AuthPages({ mode = 'login' }) {
                 <span>Quick Demo Access (Password@123)</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {DEMO_ACCOUNTS.map((acc) => (
+                {visibleDemos.map((acc) => (
                   <button
                     key={acc.email}
                     type="button"

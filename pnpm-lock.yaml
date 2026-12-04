@@ -8,7 +8,38 @@ importers:
 
   .: {}
 
-  apps/admin-ops-app:
+  apps/api:
+    dependencies:
+      bcryptjs:
+        specifier: ^2.4.3
+        version: 2.4.3
+      cors:
+        specifier: ^2.8.5
+        version: 2.8.6
+      dotenv:
+        specifier: ^16.4.5
+        version: 16.6.1
+      express:
+        specifier: ^4.19.2
+        version: 4.22.3
+      jsonwebtoken:
+        specifier: ^9.0.2
+        version: 9.0.3
+      mongoose:
+        specifier: ^8.5.1
+        version: 8.24.12
+      morgan:
+        specifier: ^1.10.0
+        version: 1.12.1
+      multer:
+        specifier: ^1.4.5-lts.1
+        version: 1.4.5-lts.2
+    devDependencies:
+      mongodb-memory-server:
+        specifier: ^10.0.0
+        version: 10.4.3(bare-buffer@3.7.4)
+
+  apps/ops-app:
     dependencies:
       '@cccp/design-tokens':
         specifier: workspace:*
@@ -54,38 +85,7 @@ importers:
         specifier: ^5.4.1
         version: 5.4.21
 
-  apps/api:
-    dependencies:
-      bcryptjs:
-        specifier: ^2.4.3
-        version: 2.4.3
-      cors:
-        specifier: ^2.8.5
-        version: 2.8.6
-      dotenv:
-        specifier: ^16.4.5
-        version: 16.6.1
-      express:
-        specifier: ^4.19.2
-        version: 4.22.3
-      jsonwebtoken:
-        specifier: ^9.0.2
-        version: 9.0.3
-      mongoose:
-        specifier: ^8.5.1
-        version: 8.24.12
-      morgan:
-        specifier: ^1.10.0
-        version: 1.12.1
-      multer:
-        specifier: ^1.4.5-lts.1
-        version: 1.4.5-lts.2
-    devDependencies:
-      mongodb-memory-server:
-        specifier: ^10.0.0
-        version: 10.4.3(bare-buffer@3.7.4)
-
-  apps/customer-app:
+  apps/public-app:
     dependencies:
       '@cccp/design-tokens':
         specifier: workspace:*
@@ -96,83 +96,9 @@ importers:
       '@cccp/user-customer':
         specifier: workspace:*
         version: link:../../users/customer
-      lucide-react:
-        specifier: ^0.441.0
-        version: 0.441.0(react@18.3.1)
-      react:
-        specifier: ^18.3.1
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.3.1
-        version: 18.3.1(react@18.3.1)
-      react-router-dom:
-        specifier: ^6.26.1
-        version: 6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-    devDependencies:
-      '@vitejs/plugin-react':
-        specifier: ^4.3.1
-        version: 4.7.0(vite@5.4.21)
-      autoprefixer:
-        specifier: ^10.4.20
-        version: 10.7.1(postcss@8.5.34)
-      postcss:
-        specifier: ^8.4.41
-        version: 8.5.34
-      tailwindcss:
-        specifier: ^3.4.10
-        version: 3.4.19
-      vite:
-        specifier: ^5.4.1
-        version: 5.4.21
-
-  apps/franchise-app:
-    dependencies:
-      '@cccp/design-tokens':
-        specifier: workspace:*
-        version: link:../../packages/design-tokens
-      '@cccp/shared-ui':
-        specifier: workspace:*
-        version: link:../../packages/shared-ui
       '@cccp/user-franchise':
         specifier: workspace:*
         version: link:../../users/franchise_owner
-      lucide-react:
-        specifier: ^0.441.0
-        version: 0.441.0(react@18.3.1)
-      react:
-        specifier: ^18.3.1
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.3.1
-        version: 18.3.1(react@18.3.1)
-      react-router-dom:
-        specifier: ^6.26.1
-        version: 6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-    devDependencies:
-      '@vitejs/plugin-react':
-        specifier: ^4.3.1
-        version: 4.7.0(vite@5.4.21)
-      autoprefixer:
-        specifier: ^10.4.20
-        version: 10.7.1(postcss@8.5.34)
-      postcss:
-        specifier: ^8.4.41
-        version: 8.5.34
-      tailwindcss:
-        specifier: ^3.4.10
-        version: 3.4.19
-      vite:
-        specifier: ^5.4.1
-        version: 5.4.21
-
-  apps/technician-app:
-    dependencies:
-      '@cccp/design-tokens':
-        specifier: workspace:*
-        version: link:../../packages/design-tokens
-      '@cccp/shared-ui':
-        specifier: workspace:*
-        version: link:../../packages/shared-ui
       '@cccp/user-technician':
         specifier: workspace:*
         version: link:../../users/technician
