@@ -1,0 +1,26 @@
+{
+  "name": "fic-cccp-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Forge India Connect Pvt. Ltd. — FIC Complete Car Care Project (FIC CCCP)",
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"@cccp/*\" dev",
+    "dev:api": "pnpm --filter @cccp/api dev",
+    "dev:customer": "pnpm --filter @cccp/customer-app dev",
+    "dev:franchise": "pnpm --filter @cccp/franchise-app dev",
+    "dev:technician": "pnpm --filter @cccp/technician-app dev",
+    "dev:admin-ops": "pnpm --filter @cccp/admin-ops-app dev",
+    "build": "pnpm --filter \"@cccp/*-app\" build",
+    "seed": "pnpm --filter @cccp/api seed"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=8.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "mongodb-memory-server"
+    ]
+  }
+}

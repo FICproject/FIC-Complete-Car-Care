@@ -1,0 +1,8 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+  - 'users/*'
+
+onlyBuiltDependencies:
+  - esbuild
+  - mongodb-memory-server

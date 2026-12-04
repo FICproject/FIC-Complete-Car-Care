@@ -1,0 +1,160 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import { User } from '../models/User.js';
+import { Franchise } from '../models/Franchise.js';
+import { Notification } from '../models/SupportAndAudit.js';
+import { ok, fail, verifyJWT, signToken } from '../middleware/auth.js';
+
+const router = express.Router();
+
+router.post('/register/customer', async (req, res) => {
+  try {
+    const { name, phone, email, password, referralCode } = req.body;
+    if (!name || !phone || !email || !password) return fail(res, 'All required fields must be provided');
+    const exists = await User.findOne({ $or: [{ phone }, { email: email.toLowerCase() }] });
+    if (exists) return fail(res, 'Phone or email already registered', 409);
+
+    let referredBy = null;
+    if (referralCode) {
+      const refUser = await User.findOne({ referralCode: referralCode.trim() });
+      if (refUser) referredBy = refUser._id;
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const myCode = `FIC-CUST-${Math.floor(1000 + Math.random() * 9000)}`;
+    const user = await User.create({
+      name,
+      phone,
+      email: email.toLowerCase(),
+      passwordHash,
+      role: 'customer',
+      referralCode: myCode,
+      referredBy,
+    });
+
+    const token = signToken(user, 'verified');
+    return ok(res, 'Customer registered successfully', { token, user: { ...user.toObject(), passwordHash: undefined } }, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.post('/register/franchise', async (req, res) => {
+  try {
+    const {
+      name, phone, email, password, panNumber, aadhaarNumber,
+      garageName, address, state, district, city, pincode, bayCount, premisesType, techCount,
+      supportedModes, authorizedServices, gstin, tradeLicenseNo, bankDetails, mouSigned,
+    } = req.body;
+
+    if (!name || !phone || !email || !password || !garageName || !pincode) {
+      return fail(res, 'Missing required franchise onboarding fields');
+    }
+
+    const exists = await User.findOne({ $or: [{ phone }, { email: email.toLowerCase() }] });
+    if (exists) return fail(res, 'Phone or email already registered', 409);
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const owner = await User.create({
+      name,
+      phone,
+      email: email.toLowerCase(),
+      passwordHash,
+      role: 'franchise_owner',
+      referralCode: `FIC-FRN-${Math.floor(1000 + Math.random() * 9000)}`,
+    });
+
+    const franchise = await Franchise.create({
+      ownerId: owner._id,
+      garageName,
+      address: address || `${city}, ${state}`,
+      state: state || 'Karnataka',
+      district: district || 'Bengaluru Urban',
+      city: city || 'Bengaluru',
+      pincode,
+      approvedPincodes: [],
+      authorizedServices: authorizedServices || ['Foam & Interior Detailing'],
+      supportedModes: supportedModes || ['shop_visit'],
+      bayCount: Number(bayCount) || 2,
+      premisesType: premisesType || 'rented',
+      techCount: Number(techCount) || 2,
+      panNumber: panNumber || '',
+      aadhaarNumber: aadhaarNumber || '',
+      gstin: gstin || '',
+      tradeLicenseNo: tradeLicenseNo || '',
+      bankDetails: bankDetails || {},
+      mouSigned: Boolean(mouSigned),
+      kycStatus: 'pending',
+    });
+
+    owner.franchiseId = franchise._id;
+    await owner.save();
+
+    const token = signToken(owner, 'pending');
+    return ok(res, 'Franchise application submitted for Admin review', { token, franchise }, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.post('/login', async (req, res) => {
+  try {
+    const { identifier, password } = req.body;
+    if (!identifier || !password) return fail(res, 'Credentials required');
+
+    const user = await User.findOne({
+      $or: [{ phone: identifier.trim() }, { email: identifier.trim().toLowerCase() }],
+    });
+    if (!user || !user.isActive) return fail(res, 'Invalid credentials or inactive account', 401);
+
+    const valid = await bcrypt.compare(password, user.passwordHash);
+    if (!valid) return fail(res, 'Invalid credentials', 401);
+
+    let kycStatus = 'verified';
+    let franchise = null;
+    if (user.role === 'franchise_owner' && user.franchiseId) {
+      franchise = await Franchise.findById(user.franchiseId);
+      kycStatus = franchise?.kycStatus || 'pending';
+    } else if (user.franchiseId) {
+      franchise = await Franchise.findById(user.franchiseId);
+    }
+
+    const token = signToken(user, kycStatus);
+    const safeUser = user.toObject();
+    delete safeUser.passwordHash;
+
+    return ok(res, 'Login successful', { token, user: safeUser, kycStatus, franchise });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.get('/me/profile', verifyJWT, async (req, res) => {
+  try {
+    const franchise = req.user.franchiseId ? await Franchise.findById(req.user.franchiseId) : null;
+    const notifications = await Notification.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(10);
+    return ok(res, 'Profile loaded', { user: req.user, franchise, notifications });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.put('/me/profile', verifyJWT, async (req, res) => {
+  try {
+    const { name, email, payoutUpiId, isOnDuty, skills, avatarUrl } = req.body;
+    const updates = {};
+    if (name) updates.name = name;
+    if (email) updates.email = email.toLowerCase();
+    if (payoutUpiId !== undefined) updates.payoutUpiId = payoutUpiId;
+    if (isOnDuty !== undefined) updates.isOnDuty = isOnDuty;
+    if (Array.isArray(skills)) updates.skills = skills;
+    if (avatarUrl !== undefined) updates.avatarUrl = avatarUrl;
+
+    const updated = await User.findByIdAndUpdate(req.user._id, updates, { new: true }).select('-passwordHash');
+    return ok(res, 'Profile updated', { user: updated });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+export default router;
