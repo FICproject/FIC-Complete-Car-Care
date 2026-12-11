@@ -1,0 +1,121 @@
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { CustomerProvider, useCustomer } from './context/CustomerContext';
+import Navbar from './components/Navbar';
+import Footer from './components/Footer';
+import BecomePartnerPage from './pages/BecomePartnerPage';
+import {
+  HomePage,
+  AboutPage,
+  ServicesPage,
+  ServiceDetailsPage,
+  OffersPage,
+  ContactPage,
+} from './pages/PublicPages';
+import ServiceCentersPage from './pages/ServiceCentersPage';
+import MyVehiclesPage from './pages/MyVehiclesPage';
+import MyBookingsPage from './pages/MyBookingsPage';
+import DashboardPage from './pages/DashboardPage';
+import EmergencyAssistancePage from './pages/EmergencyAssistancePage';
+import NotificationsPage from './pages/NotificationsPage';
+import TrackServicePage from './pages/TrackServicePage';
+import PartnerWithUsPage from './pages/PartnerWithUsPage';
+import {
+  LoginPage,
+  RegisterPage,
+  ForgotPasswordPage,
+  ProfilePage,
+  BookServicePage,
+  BookingDetailsPage,
+  PaymentPage,
+  ServiceHistoryPage,
+  InvoicesPage,
+  ReviewsPage,
+  SupportPage,
+  SettingsPage,
+  InsuranceDetailsPage,
+} from './pages/AccountAndBookingPages';
+
+function ProtectedRoute({ children }) {
+  const { isAuthenticated } = useCustomer();
+  const location = useLocation();
+  if (!isAuthenticated) {
+    const returnTo = `${location.pathname}${location.search}`;
+    sessionStorage.setItem('cccp_return_to', returnTo);
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ from: returnTo, message: 'Please log in or create an account to continue.' }}
+      />
+    );
+  }
+  return children;
+}
+
+function AnimatedRoutes() {
+  const location = useLocation();
+  return (
+    <div key={location.pathname} className="animate-page-enter">
+      <Routes location={location}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/services" element={<ServicesPage />} />
+        <Route path="/services/:id" element={<ServiceDetailsPage />} />
+        <Route path="/centers" element={<ServiceCentersPage />} />
+        <Route path="/offers" element={<OffersPage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/become-partner" element={<BecomePartnerPage />} />
+
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+
+        <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+        <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+        <Route path="/vehicles" element={<ProtectedRoute><MyVehiclesPage /></ProtectedRoute>} />
+        <Route path="/book" element={<ProtectedRoute><BookServicePage /></ProtectedRoute>} />
+        <Route path="/bookings" element={<ProtectedRoute><MyBookingsPage /></ProtectedRoute>} />
+        <Route path="/bookings/:id" element={<ProtectedRoute><BookingDetailsPage /></ProtectedRoute>} />
+        <Route path="/track" element={<ProtectedRoute><TrackServicePage /></ProtectedRoute>} />
+        <Route path="/payment/:bookingId" element={<ProtectedRoute><PaymentPage /></ProtectedRoute>} />
+        <Route path="/history" element={<ProtectedRoute><ServiceHistoryPage /></ProtectedRoute>} />
+        <Route path="/invoices" element={<ProtectedRoute><InvoicesPage /></ProtectedRoute>} />
+        <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
+        <Route path="/reviews" element={<ProtectedRoute><ReviewsPage /></ProtectedRoute>} />
+        <Route path="/support" element={<ProtectedRoute><SupportPage /></ProtectedRoute>} />
+        <Route path="/insurance" element={<InsuranceDetailsPage />} />
+        <Route path="/emergency" element={<ProtectedRoute><EmergencyAssistancePage /></ProtectedRoute>} />
+        <Route path="/partner-with-us" element={<ProtectedRoute><PartnerWithUsPage /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </div>
+  );
+}
+
+function AppShell() {
+  const { isAuthenticated } = useCustomer();
+  const location = useLocation();
+  const hideFooter = isAuthenticated || ['/login', '/register', '/forgot-password'].includes(location.pathname);
+  return (
+    <div className="min-h-screen flex flex-col bg-white">
+      <Navbar />
+      <main className="flex-1">
+        <AnimatedRoutes />
+      </main>
+      {!hideFooter && <Footer />}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <CustomerProvider>
+      <BrowserRouter>
+        <AppShell />
+      </BrowserRouter>
+    </CustomerProvider>
+  );
+}
