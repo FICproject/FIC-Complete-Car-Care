@@ -1,0 +1,24 @@
+{
+  "name": "@cccp/insurance-sup-app",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "start": "react-native start"
+  },
+  "dependencies": {
+    "@babel/runtime": "^8.1.5",
+    "react": "^18.3.1",
+    "react-native": "^0.75.4"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.24.0",
+    "@react-native-community/cli": "^13.6.9",
+    "@react-native-community/cli-platform-android": "^13.6.9",
+    "@react-native/babel-preset": "0.75.4",
+    "@react-native/gradle-plugin": "^0.75.4",
+    "@react-native/metro-config": "0.75.4",
+    "typescript": "^5.0.4"
+  }
+}

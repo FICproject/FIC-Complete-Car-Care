@@ -1,0 +1,14 @@
+{
+  "name": "@cccp/user-insurance-sup",
+  "version": "1.0.0",
+  "main": "index.js",
+  "type": "module",
+  "dependencies": {
+    "@cccp/shared-ui": "workspace:*",
+    "firebase": "^13.4.0",
+    "lucide-react": "^0.441.0",
+    "react": "^18.3.1",
+    "react-router-dom": "^6.26.1",
+    "recharts": "^3.11.3"
+  }
+}

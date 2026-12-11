@@ -1,0 +1,4 @@
+platform :ios, '13.4'
+target 'ServiceSupApp' do
+  use_frameworks! :linkage => :static
+end

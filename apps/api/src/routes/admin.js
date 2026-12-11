@@ -12,6 +12,7 @@ import { ReferralRewardLedger } from '../models/ReferralRewardLedger.js';
 import { SupervisorReport } from '../models/SupervisorReport.js';
 import { StoreOrder } from '../models/StoreOrder.js';
 import { AuditLog } from '../models/SupportAndAudit.js';
+import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -238,7 +239,7 @@ router.get('/settings/referral-config', authorizeRoles('admin', 'technician', 'i
   }
 });
 
-router.put('/settings/referral-config', authorizeRoles('admin'), async (req, res) => {
+router.put('/settings/referral-config', authorizeRoles('admin', 'insurance_sup'), async (req, res) => {
   try {
     const { isEnabled, rewardMode, fixedAmount, tieredAmounts } = req.body;
     const settings = await PlatformSettings.findOneAndUpdate(
@@ -288,11 +289,155 @@ router.patch('/referral-payouts/:id/pay', authorizeRoles('admin'), async (req, r
   }
 });
 
+// Customers list (Admin)
+router.get('/customers', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const customers = await User.find({ role: 'customer' }).select('-passwordHash').sort({ createdAt: -1 });
+    return ok(res, 'Customers fetched', customers);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Supervisor Work Done & Reports (Admin)
+router.get('/supervisor-work', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const [qcBookings, escalations, insuranceLeads] = await Promise.all([
+      ServiceBooking.find({ status: { $in: ['completed', 'rework_required', 'delivered'] } })
+        .populate('franchiseId', 'garageName')
+        .populate('assignedTechId', 'name')
+        .sort({ updatedAt: -1 })
+        .limit(20),
+      SupervisorReport.find().populate('submittedBy', 'name').sort({ createdAt: -1 }).limit(20),
+      InsuranceLead.find({ status: { $ne: 'new' } })
+        .populate('assignedSupId', 'name')
+        .sort({ updatedAt: -1 })
+        .limit(20),
+    ]);
+    return ok(res, 'Supervisor work fetched', { qcBookings, escalations, insuranceLeads });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 // Audit Logs
 router.get('/audit-logs', authorizeRoles('admin'), async (req, res) => {
   try {
     const logs = await AuditLog.find().populate('actorId', 'name role').sort({ createdAt: -1 }).limit(50);
     return ok(res, 'Audit logs fetched', logs);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Master Payment Ledger & 2-3 Day Holding Dispatch
+router.get('/ledger', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const [entries, settings] = await Promise.all([
+      MasterPaymentLedger.find()
+        .populate('userId', 'name phone role')
+        .populate('franchiseId', 'garageName franchiseCode bankDetails')
+        .sort({ createdAt: -1 }),
+      PlatformSettings.findOne({ singletonKey: 'global_config' }),
+    ]);
+
+    const nowMs = Date.now();
+    const normalized = entries.map((e) => {
+      const obj = e.toObject();
+      if (obj.settlementStatus === 'holding_window' && obj.eligibleDispatchAt && new Date(obj.eligibleDispatchAt).getTime() <= nowMs) {
+        obj.settlementStatus = 'ready_for_dispatch';
+      }
+      return obj;
+    });
+
+    const totalCollectedInFic = normalized.filter((e) => e.direction === 'credit').reduce((s, e) => s + (e.grossAmount || 0), 0);
+    const inHoldingWindowAmount = normalized.filter((e) => e.settlementStatus === 'holding_window').reduce((s, e) => s + (e.netAmount || 0), 0);
+    const readyForDispatchAmount = normalized.filter((e) => e.settlementStatus === 'ready_for_dispatch').reduce((s, e) => s + (e.netAmount || 0), 0);
+    const totalDispatchedAmount = normalized.filter((e) => e.direction === 'debit' && e.settlementStatus === 'dispatched').reduce((s, e) => s + (e.netAmount || 0), 0);
+    const totalRoyaltyEarned = normalized.filter((e) => e.direction === 'credit').reduce((s, e) => s + (e.royaltyAmount || 0), 0);
+    const ficNetRetained = totalCollectedInFic - totalDispatchedAmount;
+
+    return ok(res, 'Master payment ledger fetched', {
+      settlementHoldDays: settings?.settlementHoldDays || 3,
+      kpis: {
+        totalCollectedInFic,
+        inHoldingWindowAmount,
+        readyForDispatchAmount,
+        totalDispatchedAmount,
+        totalRoyaltyEarned,
+        ficNetRetained,
+      },
+      entries: normalized,
+    });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/ledger/:id/dispatch', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const { bankUtr, overrideHold, overrideReason } = req.body;
+    const entry = await MasterPaymentLedger.findById(req.params.id);
+    if (!entry) return fail(res, 'Ledger entry not found', 404);
+
+    if (entry.eligibleDispatchAt && new Date(entry.eligibleDispatchAt).getTime() > Date.now() && !overrideHold) {
+      return fail(res, 'Holding window (2-3 days) has not elapsed yet. Enable Override Hold to dispatch early.', 400);
+    }
+
+    const utr = bankUtr || `UTR-${Date.now().toString().slice(-8)}`;
+    entry.settlementStatus = 'dispatched';
+    entry.dispatchedAt = new Date();
+    entry.dispatchedBy = req.user._id;
+    entry.gatewayOrBankRef = utr;
+    if (overrideReason) entry.notes = `${entry.notes} | Override: ${overrideReason}`;
+    await entry.save();
+
+    const count = await MasterPaymentLedger.countDocuments();
+    await MasterPaymentLedger.create({
+      txnCode: `TXN-2026-${String(count + 1).padStart(4, '0')}`,
+      direction: 'debit',
+      category: 'franchise_dispatch',
+      referenceType: entry.referenceType,
+      referenceId: entry.referenceId,
+      referenceCode: entry.referenceCode,
+      userId: entry.userId,
+      userRole: 'franchise_owner',
+      franchiseId: entry.franchiseId,
+      grossAmount: entry.grossAmount,
+      royaltyAmount: entry.royaltyAmount,
+      netAmount: entry.netAmount,
+      gatewayOrBankRef: utr,
+      settlementStatus: 'dispatched',
+      deliveredAt: entry.deliveredAt,
+      eligibleDispatchAt: entry.eligibleDispatchAt,
+      dispatchedAt: new Date(),
+      dispatchedBy: req.user._id,
+      notes: `Dispatched to franchise (${entry.referenceCode})`,
+    });
+
+    if (entry.referenceId) {
+      await PaymentAndRoyalty.findOneAndUpdate(
+        { bookingId: entry.referenceId },
+        { settlementStatus: 'settled', payoutRef: utr, settledAt: new Date() }
+      );
+    }
+
+    return ok(res, 'Franchise payout dispatched and logged', entry);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.put('/settings/settlement-hold', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const days = Number(req.body.settlementHoldDays);
+    if (![2, 3].includes(days)) return fail(res, 'Hold days must be 2 or 3');
+    const settings = await PlatformSettings.findOneAndUpdate(
+      { singletonKey: 'global_config' },
+      { settlementHoldDays: days },
+      { new: true, upsert: true }
+    );
+    return ok(res, `Settlement holding window set to ${days} days`, { settlementHoldDays: settings.settlementHoldDays });
   } catch (err) {
     return fail(res, err.message, 500);
   }

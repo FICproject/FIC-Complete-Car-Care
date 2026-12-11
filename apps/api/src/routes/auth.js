@@ -157,4 +157,22 @@ router.put('/me/profile', verifyJWT, async (req, res) => {
   }
 });
 
+router.put('/me/password', verifyJWT, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword || newPassword.length < 6) {
+      return fail(res, 'Current password and new password (min 6 chars) are required');
+    }
+    const user = await User.findById(req.user._id);
+    const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!valid) return fail(res, 'Current password is incorrect', 400);
+
+    user.passwordHash = await bcrypt.hash(newPassword, 10);
+    await user.save();
+    return ok(res, 'Password updated successfully');
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 export default router;

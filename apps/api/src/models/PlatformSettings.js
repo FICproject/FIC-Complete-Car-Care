@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const platformSettingsSchema = new mongoose.Schema(
   {
     singletonKey: { type: String, default: 'global_config', unique: true },
+    settlementHoldDays: { type: Number, min: 2, max: 3, default: 3 },
     techReferralConfig: {
       isEnabled: { type: Boolean, default: true },
       rewardMode: { type: String, enum: ['fixed', 'tiered_by_policy'], default: 'fixed' },

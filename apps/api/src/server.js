@@ -30,8 +30,15 @@ app.use('/api/v1', storeRoutes);
 async function start() {
   await connectDB();
   await seedDatabaseIfEmpty();
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     console.log(`[API] FIC CCCP Server running on http://localhost:${PORT}`);
+  });
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.log(`[API] Port ${PORT} is already in use (API server is already running).`);
+      process.exit(0);
+    }
+    throw err;
   });
 }
 

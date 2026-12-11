@@ -1,7 +1,12 @@
 packages:
   - 'apps/*'
   - 'packages/*'
-  - 'users/*'
+  - 'websites/*'
+
+allowBuilds:
+  '@firebase/util': set this to true or false
+  mongodb-memory-server: set this to true or false
+  protobufjs: set this to true or false
 
 onlyBuiltDependencies:
   - esbuild

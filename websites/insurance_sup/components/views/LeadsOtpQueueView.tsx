@@ -1,0 +1,588 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Search,
+  PhoneCall,
+  LayoutList,
+  Columns3,
+  ArrowRight,
+  Database,
+  Plus,
+} from 'lucide-react';
+import {
+  formatDateShort,
+  formatINR,
+  LEAD_STAGE_META,
+  type InsuranceLead,
+  type LeadStage,
+  type PartnerApp,
+  type PlanType,
+  type ReferralRewardLedger,
+} from '../../types/insurance';
+import type { IssuePolicyInput } from '../../services/firestoreService';
+import { LeadWorkspaceDrawer } from './LeadWorkspaceDrawer';
+
+interface LeadsOtpQueueViewProps {
+  leads: InsuranceLead[];
+  referrals: ReferralRewardLedger[];
+  loading: boolean;
+  compact: boolean;
+  onToggleCompact: () => void;
+  onOpenNewLead: () => void;
+  onSeedSampleData: () => Promise<void>;
+  seeding: boolean;
+  onUpdateLead: (
+    leadId: string,
+    updates: Partial<InsuranceLead>,
+    linkedReferralId?: string
+  ) => Promise<void>;
+  onLogOtpCall: (
+    lead: InsuranceLead,
+    params: {
+      nextStage: LeadStage;
+      lastOtpNote: string;
+      partnerApp: PartnerApp;
+      idvAmount: number;
+      planType: PlanType;
+      addons: string[];
+      quotedPremium: number;
+      notes: string;
+    },
+    linkedReferralId?: string
+  ) => Promise<void>;
+  onIssuePolicy: (
+    lead: InsuranceLead,
+    input: IssuePolicyInput,
+    linkedReferral?: ReferralRewardLedger
+  ) => Promise<void>;
+  onDeleteLead: (leadId: string) => Promise<void>;
+}
+
+const STAGE_FILTERS: { id: 'all' | LeadStage; label: string }[] = [
+  { id: 'all', label: 'All Leads' },
+  { id: 'call_for_otp', label: 'Call for OTP' },
+  { id: 'new_details', label: 'New Details' },
+  { id: 'filling_in_app', label: 'Filling in App' },
+  { id: 'quote_shared', label: 'Quote Shared' },
+  { id: 'policy_issued', label: 'Policy Issued' },
+];
+
+const PIPELINE_COLUMNS: LeadStage[] = [
+  'new_details',
+  'filling_in_app',
+  'call_for_otp',
+  'quote_shared',
+  'policy_issued',
+];
+
+export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
+  leads,
+  referrals,
+  loading,
+  compact,
+  onToggleCompact,
+  onOpenNewLead,
+  onSeedSampleData,
+  seeding,
+  onUpdateLead,
+  onLogOtpCall,
+  onIssuePolicy,
+  onDeleteLead,
+}) => {
+  const [stageFilter, setStageFilter] = useState<'all' | LeadStage>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'queue' | 'board'>('queue');
+  const [activeLeadId, setActiveLeadId] = useState<string | null>(null);
+  const [drawerInitialTab, setDrawerInitialTab] = useState<'lookup' | 'otp' | 'issue'>('lookup');
+
+  const activeLead = useMemo(
+    () => leads.find((l) => l.id === activeLeadId) ?? null,
+    [leads, activeLeadId]
+  );
+
+  const linkedReferral = useMemo(
+    () => (activeLead ? referrals.find((r) => r.leadId === activeLead.id) : undefined),
+    [referrals, activeLead]
+  );
+
+  const stats = useMemo(() => {
+    const otpCount = leads.filter((l) => l.stage === 'call_for_otp').length;
+    const activeAppCount = leads.filter(
+      (l) => l.stage === 'new_details' || l.stage === 'filling_in_app'
+    ).length;
+    const quoteSharedCount = leads.filter((l) => l.stage === 'quote_shared').length;
+    const issuedCount = leads.filter((l) => l.stage === 'policy_issued').length;
+    return { otpCount, activeAppCount, quoteSharedCount, issuedCount };
+  }, [leads]);
+
+  // Smart triage: prioritize Call for OTP, then Expired/Urgent, then Filling in App, New Details, Quote Shared, Policy Issued
+  const filteredLeads = useMemo(() => {
+    const priorityWeight: Record<LeadStage, number> = {
+      call_for_otp: 0,
+      new_details: 1,
+      filling_in_app: 2,
+      quote_shared: 3,
+      policy_issued: 4,
+    };
+    const q = searchQuery.trim().toLowerCase();
+    return leads
+      .filter((lead) => {
+        if (stageFilter !== 'all' && lead.stage !== stageFilter) return false;
+        if (!q) return true;
+        return (
+          lead.customerName.toLowerCase().includes(q) ||
+          lead.regNumber.toLowerCase().includes(q) ||
+          lead.customerPhone.toLowerCase().includes(q) ||
+          lead.carMake.toLowerCase().includes(q) ||
+          lead.carModel.toLowerCase().includes(q) ||
+          lead.referrerName.toLowerCase().includes(q) ||
+          lead.partnerApp.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => priorityWeight[a.stage] - priorityWeight[b.stage]);
+  }, [leads, stageFilter, searchQuery]);
+
+  const openDrawer = (lead: InsuranceLead, tab: 'lookup' | 'otp' | 'issue' = 'lookup') => {
+    setDrawerInitialTab(tab);
+    setActiveLeadId(lead.id);
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="p-5 space-y-2 animate-pulse">
+              <div className="h-3 w-24 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-7 w-14 bg-slate-200 dark:bg-slate-800 rounded" />
+            </div>
+          ))}
+        </div>
+        <div className="border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 divide-y divide-slate-200 dark:divide-slate-800">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <div key={row} className="h-14 px-5 flex items-center gap-4 animate-pulse">
+              <div className="h-3.5 w-36 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-3.5 w-28 bg-slate-200 dark:bg-slate-800 rounded" />
+              <div className="h-3.5 w-44 bg-slate-200 dark:bg-slate-800 rounded hidden md:block" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* 4-Column Flat KPI Strip */}
+      <section
+        aria-label="Queue Summary Metrics"
+        className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800"
+      >
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Immediate OTP Calls
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-semibold tabular-nums text-amber-700 dark:text-amber-400">
+              {stats.otpCount}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">waiting on call</span>
+          </div>
+        </div>
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Verification & App Entry
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">
+              {stats.activeAppCount}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">active lookups</span>
+          </div>
+        </div>
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Quotes Shared
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-semibold tabular-nums text-blue-700 dark:text-blue-400">
+              {stats.quoteSharedCount}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">pending payment</span>
+          </div>
+        </div>
+        <div className="p-5">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Policies Issued
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+              {stats.issuedCount}
+            </span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">archived in vault</span>
+          </div>
+        </div>
+      </section>
+
+      {/* Empty State when supervisor has no leads yet */}
+      {leads.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center max-w-2xl mx-auto">
+          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white mb-2">
+            Your Leads & OTP Queue is ready
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-6">
+            Add your first incoming motor insurance lead or load the realistic FIC CCCP operational
+            dataset (including Karthik&apos;s Hyundai Creta OTP renewal, lapsed policy inspection,
+            cashless bumper claim, and garage cross-leads).
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onSeedSampleData}
+              disabled={seeding}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer"
+            >
+              <Database className="w-4 h-4" />
+              <span>{seeding ? 'Loading Sample Workspace...' : 'Load FIC Sample Operations Data'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenNewLead}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add First Lead Manually</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Workspace Filter & View Toolbar */}
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            {/* Stage Segmented Filters */}
+            <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-lg overflow-x-auto">
+              {STAGE_FILTERS.map((f) => {
+                const active = stageFilter === f.id;
+                const count =
+                  f.id === 'all' ? leads.length : leads.filter((l) => l.stage === f.id).length;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setStageFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {f.label}{' '}
+                    <span className="font-mono tabular-nums opacity-70 ml-1">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Search + View Toggle + Density */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search reg no., customer, car..."
+                  className="w-full pl-9 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-lg shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('queue')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
+                    viewMode === 'queue'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <LayoutList className="w-3.5 h-3.5" />
+                  Queue
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('board')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
+                    viewMode === 'board'
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <Columns3 className="w-3.5 h-3.5" />
+                  Pipeline
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={onToggleCompact}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {compact ? 'Comfortable View' : 'Compact View'}
+              </button>
+            </div>
+          </div>
+
+          {/* VIEW 1: ACTION QUEUE TABLE */}
+          {viewMode === 'queue' ? (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
+                      <th className="py-3 px-4">Customer & Source</th>
+                      <th className="py-3 px-4">Vehicle & Reg No.</th>
+                      <th className="py-3 px-4">Policy & NCB</th>
+                      <th className="py-3 px-4">Workflow Stage</th>
+                      <th className="py-3 px-4 text-right">IDV / Quote</th>
+                      <th className="py-3 px-4 text-right">Next Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                    {filteredLeads.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="py-10 px-4 text-center text-sm text-slate-500 dark:text-slate-400"
+                        >
+                          No leads match the current search or stage filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredLeads.map((lead) => {
+                        const rowPad = compact ? 'py-2.5' : 'py-4';
+                        const isOtp = lead.stage === 'call_for_otp';
+                        return (
+                          <tr
+                            key={lead.id}
+                            onClick={() => openDrawer(lead, isOtp ? 'otp' : 'lookup')}
+                            className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                          >
+                            <td className={`${rowPad} px-4 align-top`}>
+                              <div className="font-medium text-slate-900 dark:text-white">
+                                {lead.customerName}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-1.5">
+                                <span className="font-mono tabular-nums">{lead.customerPhone}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{lead.source}</span>
+                              </div>
+                              {lead.referrerName && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  Ref: {lead.referrerName}
+                                  {lead.lockedRewardAmount > 0 && (
+                                    <span className="font-mono tabular-nums ml-1">
+                                      ({formatINR(lead.lockedRewardAmount)})
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+
+                            <td className={`${rowPad} px-4 align-top`}>
+                              <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
+                                {lead.regNumber}
+                              </div>
+                              <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                                {lead.carMake} {lead.carModel} {lead.carVariant}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                {lead.fuelType} · {lead.regYear} · {lead.rtoCode || 'RTO N/A'}
+                              </div>
+                            </td>
+
+                            <td className={`${rowPad} px-4 align-top`}>
+                              <div
+                                className={`text-xs font-medium ${
+                                  lead.policyType === 'Expired'
+                                    ? 'text-red-700 dark:text-red-400'
+                                    : 'text-slate-800 dark:text-slate-200'
+                                }`}
+                              >
+                                {lead.policyType} · {lead.ncbPercent}% NCB
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
+                                {lead.previousExpiryDate
+                                  ? `Exp ${formatDateShort(lead.previousExpiryDate)}`
+                                  : 'New Vehicle'}
+                              </div>
+                              {lead.inspectionStatus !== 'Not Required' && (
+                                <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
+                                  {lead.inspectionStatus}
+                                </div>
+                              )}
+                            </td>
+
+                            <td className={`${rowPad} px-4 align-top`}>
+                              <div
+                                className={`text-xs font-semibold ${
+                                  LEAD_STAGE_META[lead.stage].textClass
+                                }`}
+                              >
+                                {LEAD_STAGE_META[lead.stage].label}
+                              </div>
+                              <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                {lead.partnerApp || 'App not selected'} · {lead.planType}
+                              </div>
+                              {lead.otpCallCount > 0 && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                                  {lead.otpCallCount} OTP call{lead.otpCallCount > 1 ? 's' : ''}{' '}
+                                  logged
+                                </div>
+                              )}
+                            </td>
+
+                            <td
+                              className={`${rowPad} px-4 align-top text-right font-mono tabular-nums`}
+                            >
+                              <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                                {lead.quotedPremium > 0 ? formatINR(lead.quotedPremium) : '—'}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                {lead.idvAmount > 0 ? `IDV ${formatINR(lead.idvAmount)}` : 'IDV TBD'}
+                              </div>
+                            </td>
+
+                            <td
+                              className={`${rowPad} px-4 align-top text-right`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {lead.stage === 'call_for_otp' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openDrawer(lead, 'otp')}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
+                                >
+                                  <PhoneCall className="w-3.5 h-3.5" />
+                                  OTP Call
+                                </button>
+                              ) : lead.stage === 'quote_shared' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openDrawer(lead, 'issue')}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
+                                >
+                                  Issue Policy
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openDrawer(
+                                      lead,
+                                      lead.stage === 'policy_issued' ? 'issue' : 'lookup'
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
+                                >
+                                  Open
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            /* VIEW 2: 5-STAGE PIPELINE KANBAN BOARD */
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-start">
+              {PIPELINE_COLUMNS.map((stageKey) => {
+                const colLeads = filteredLeads.filter((l) => l.stage === stageKey);
+                return (
+                  <div
+                    key={stageKey}
+                    className="bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3 space-y-3"
+                  >
+                    <div className="flex items-center justify-between px-1">
+                      <span
+                        className={`text-xs font-semibold ${LEAD_STAGE_META[stageKey].textClass}`}
+                      >
+                        {LEAD_STAGE_META[stageKey].label}
+                      </span>
+                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {colLeads.length}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {colLeads.length === 0 ? (
+                        <div className="py-6 text-center text-xs text-slate-400 dark:text-slate-500">
+                          No leads
+                        </div>
+                      ) : (
+                        colLeads.map((lead) => (
+                          <button
+                            key={lead.id}
+                            type="button"
+                            onClick={() =>
+                              openDrawer(
+                                lead,
+                                stageKey === 'call_for_otp'
+                                  ? 'otp'
+                                  : stageKey === 'quote_shared' || stageKey === 'policy_issued'
+                                  ? 'issue'
+                                  : 'lookup'
+                              )
+                            }
+                            className="w-full text-left p-3.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 transition-colors cursor-pointer space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
+                                {lead.regNumber}
+                              </span>
+                              <span>{lead.policyType}</span>
+                            </div>
+                            <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                              {lead.customerName}
+                            </div>
+                            <div className="text-xs text-slate-600 dark:text-slate-400 truncate">
+                              {lead.carMake} {lead.carModel} · {lead.ncbPercent}% NCB
+                            </div>
+                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                              <span className="text-slate-500 dark:text-slate-400 truncate">
+                                {lead.partnerApp || 'Select App'}
+                              </span>
+                              <span className="font-mono font-medium text-slate-900 dark:text-white tabular-nums">
+                                {lead.quotedPremium > 0 ? formatINR(lead.quotedPremium) : 'TBD'}
+                              </span>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Slide-Over OTP & Lead Workspace Drawer */}
+      <LeadWorkspaceDrawer
+        lead={activeLead}
+        initialSubTab={drawerInitialTab}
+        linkedReferral={linkedReferral}
+        onClose={() => setActiveLeadId(null)}
+        onUpdateLead={onUpdateLead}
+        onLogOtpCall={onLogOtpCall}
+        onIssuePolicy={onIssuePolicy}
+        onDeleteLead={onDeleteLead}
+      />
+    </div>
+  );
+};

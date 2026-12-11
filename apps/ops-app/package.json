@@ -11,12 +11,14 @@
     "@cccp/design-tokens": "workspace:*",
     "@cccp/shared-ui": "workspace:*",
     "@cccp/user-admin": "workspace:*",
-    "@cccp/user-service-sup": "workspace:*",
     "@cccp/user-insurance-sup": "workspace:*",
+    "@cccp/user-service-sup": "workspace:*",
+    "firebase": "^13.4.0",
     "lucide-react": "^0.441.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.26.1"
+    "react-router-dom": "^6.26.1",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",

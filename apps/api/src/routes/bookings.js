@@ -7,6 +7,9 @@ import { ServiceBooking } from '../models/ServiceBooking.js';
 import { Estimate } from '../models/Estimate.js';
 import { PaymentAndRoyalty } from '../models/PaymentAndRoyalty.js';
 import { SupervisorReport } from '../models/SupervisorReport.js';
+import { DailySupervisorReport } from '../models/DailySupervisorReport.js';
+import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
+import { PlatformSettings } from '../models/PlatformSettings.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -274,7 +277,35 @@ router.patch('/bookings/:id/deliver', authorizeRoles('franchise_owner'), async (
       { bookingId: booking._id },
       { settlementStatus: 'ready_for_payout' }
     );
-    return ok(res, 'Vehicle handed over & settlement queued', booking);
+
+    const settings = await PlatformSettings.findOne({ singletonKey: 'global_config' });
+    const holdDays = settings?.settlementHoldDays || 3;
+    const deliveredAt = new Date();
+    const eligibleDispatchAt = new Date(deliveredAt.getTime() + holdDays * 24 * 60 * 60 * 1000);
+    const count = await MasterPaymentLedger.countDocuments();
+    const royalty = Math.round((booking.price || 0) * 0.15);
+
+    await MasterPaymentLedger.create({
+      txnCode: `TXN-2026-${String(count + 1).padStart(4, '0')}`,
+      direction: 'credit',
+      category: 'service_booking',
+      referenceType: 'ServiceBookings',
+      referenceId: booking._id,
+      referenceCode: booking.bookingCode,
+      userId: booking.customerId,
+      userRole: 'customer',
+      franchiseId: booking.franchiseId,
+      grossAmount: booking.price || 0,
+      royaltyAmount: royalty,
+      netAmount: (booking.price || 0) - royalty,
+      gatewayOrBankRef: `PAY_${booking.bookingCode}`,
+      settlementStatus: 'holding_window',
+      deliveredAt,
+      eligibleDispatchAt,
+      notes: `In T+${holdDays} day holding window before franchise dispatch`,
+    });
+
+    return ok(res, 'Vehicle handed over & queued in 2-3 day holding window', booking);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -314,6 +345,90 @@ router.patch('/reports/:id', authorizeRoles('admin'), async (req, res) => {
       { new: true }
     );
     return ok(res, 'Escalation resolved', updated);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Service Supervisor: Delay Reason & Customer Query Update
+router.patch('/bookings/:id/delay-update', authorizeRoles('service_sup'), async (req, res) => {
+  try {
+    const { delayReasonCode, delayRemarks, revisedEta, supervisorReply, resolveQuery } = req.body;
+    const booking = await ServiceBooking.findById(req.params.id);
+    if (!booking) return fail(res, 'Booking not found', 404);
+
+    if (delayReasonCode !== undefined) booking.delayReasonCode = delayReasonCode;
+    if (delayRemarks !== undefined) booking.delayRemarks = delayRemarks;
+    if (revisedEta) booking.revisedEta = new Date(revisedEta);
+    if (supervisorReply !== undefined) {
+      booking.customerQuery = {
+        ...booking.customerQuery,
+        hasOpenQuery: resolveQuery ? false : (booking.customerQuery?.hasOpenQuery || false),
+        supervisorReply,
+        resolvedAt: resolveQuery ? new Date() : booking.customerQuery?.resolvedAt,
+      };
+    }
+    await booking.save();
+    return ok(res, 'Delay reason and customer update saved', booking);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Service Supervisor: Revenue Summary
+router.get('/service-sup/revenue-summary', authorizeRoles('service_sup', 'admin'), async (req, res) => {
+  try {
+    const [bookings, payments] = await Promise.all([
+      ServiceBooking.find().populate('franchiseId', 'garageName'),
+      PaymentAndRoyalty.find(),
+    ]);
+
+    const completedRevenue = bookings
+      .filter((b) => ['completed', 'delivered'].includes(b.status))
+      .reduce((s, b) => s + (b.price || 0), 0);
+    const pendingRevenue = bookings
+      .filter((b) => !['completed', 'delivered', 'cancelled'].includes(b.status))
+      .reduce((s, b) => s + (b.price || 0), 0);
+    const totalRoyalty = payments.reduce((s, p) => s + (p.royaltyBreakdown?.companyRoyalty || 0), 0);
+    const netFranchisePayable = payments.reduce((s, p) => s + (p.royaltyBreakdown?.franchisePayable || 0), 0);
+
+    return ok(res, 'Service revenue summary fetched', {
+      completedRevenue,
+      pendingRevenue,
+      totalRoyalty,
+      netFranchisePayable,
+    });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Service Supervisor: Daily Work & Revenue Reports
+router.get('/service-sup/daily-reports', authorizeRoles('service_sup', 'admin'), async (req, res) => {
+  try {
+    const reports = await DailySupervisorReport.find()
+      .populate('supervisorId', 'name')
+      .sort({ createdAt: -1 });
+    return ok(res, 'Daily reports fetched', reports);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (req, res) => {
+  try {
+    const { reportDate, metrics, pendingBreakdown, supervisorNotes } = req.body;
+    const count = await DailySupervisorReport.countDocuments();
+    const report = await DailySupervisorReport.create({
+      reportCode: `DSR-2026-${String(count + 1).padStart(3, '0')}`,
+      reportDate: reportDate || new Date().toISOString().slice(0, 10),
+      supervisorId: req.user._id,
+      metrics: metrics || {},
+      pendingBreakdown: pendingBreakdown || [],
+      supervisorNotes: supervisorNotes || '',
+      status: 'submitted',
+    });
+    return ok(res, 'Daily work & revenue report submitted to Main Admin', report, 201);
   } catch (err) {
     return fail(res, err.message, 500);
   }
