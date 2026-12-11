@@ -28,10 +28,3 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
-
-# React Native / Android build artifacts
-**/.gradle/
-**/android/app/.cxx/
-**/android/app/build/
-**/android/build/
-**/node_modules/
