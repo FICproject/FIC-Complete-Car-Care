@@ -9,6 +9,7 @@ import adminRoutes from './routes/admin.js';
 import bookingsRoutes from './routes/bookings.js';
 import insuranceRoutes from './routes/insurance.js';
 import storeRoutes from './routes/store.js';
+import franchiseRoutes from './routes/franchise.js';
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -26,6 +27,7 @@ app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1', bookingsRoutes);
 app.use('/api/v1', insuranceRoutes);
 app.use('/api/v1', storeRoutes);
+app.use('/api/v1/franchise', franchiseRoutes);
 
 async function start() {
   await connectDB();
