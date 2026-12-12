@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   INITIAL_CUSTOMER,
   INITIAL_VEHICLES,
@@ -21,6 +21,19 @@ export function CustomerProvider({ children }) {
   const [reviews, setReviews] = useState(INITIAL_REVIEWS);
   const [tickets, setTickets] = useState(INITIAL_TICKETS);
   const [selectedCenterId, setSelectedCenterId] = useState('ctr-1');
+  const [liveCatalog, setLiveCatalog] = useState([]);
+
+  useEffect(() => {
+    const base = import.meta.env.VITE_API_URL || '/api/v1';
+    fetch(`${base}/public/catalog`)
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success && Array.isArray(res.data)) {
+          setLiveCatalog(res.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const addNotification = (title, message, type = 'info') => {
     setNotifications((prev) => [

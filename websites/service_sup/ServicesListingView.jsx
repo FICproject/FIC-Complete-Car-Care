@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { api } from '@cccp/shared-ui';
 import {
   CheckCircle2,
   Download,
@@ -17,33 +18,8 @@ const SERVICE_CATEGORIES = [
   'Detailing & Body Protection',
 ];
 
-const INITIAL_FRANCHISES = [
-  { id: 'fr-01', name: 'AutoCare Hub', city: 'Bengaluru South', manager: 'Ramesh Rao', slaTarget: '95%', bays: 6, vans: 2 },
-  { id: 'fr-02', name: 'Apex Garage & Studio', city: 'Bengaluru Metro', manager: 'Suresh Menon', slaTarget: '92%', bays: 4, vans: 1 },
-  { id: 'fr-03', name: 'Apex MotoSpa', city: 'Indiranagar', manager: 'Vikram Shetty', slaTarget: '90%', bays: 5, vans: 2 },
-];
-
-const INITIAL_SERVICES = [
-  { id: 'srv-01', code: 'SRV-PM-101', name: 'Engine Oil & Oil Filter Replacement', category: 'Periodic & Mechanical', description: 'Synthetic/semi-synthetic engine oil drain, OEM filter replacement & fluid top-up.', isBasicGarageService: true, deliveryMode: 'both', standardPrice: 2499, estimatedDurationMins: 60, warrantyDays: 90, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-02', code: 'SRV-PM-102', name: 'General Periodic Service (40-Point Inspection)', category: 'Periodic & Mechanical', description: 'Complete 40-point mechanical, fluid, filter & safety inspection.', isBasicGarageService: true, deliveryMode: 'garage', standardPrice: 3899, estimatedDurationMins: 180, warrantyDays: 90, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-03', code: 'SRV-PM-103', name: 'Brake Pad Replacement & Disc Inspection', category: 'Periodic & Mechanical', description: 'Front/rear brake pad replacement, caliper greasing & rotor thickness check.', isBasicGarageService: true, deliveryMode: 'garage', standardPrice: 1850, estimatedDurationMins: 90, warrantyDays: 60, franchiseIds: ['fr-01', 'fr-02'] },
-  { id: 'srv-04', code: 'SRV-PM-104', name: 'Coolant Flush & Radiator Leak Check', category: 'Periodic & Mechanical', description: 'Pressure test, coolant flush & thermostat operation check.', isBasicGarageService: true, deliveryMode: 'garage', standardPrice: 1199, estimatedDurationMins: 60, warrantyDays: 60, franchiseIds: ['fr-01', 'fr-03'] },
-  { id: 'srv-05', code: 'SRV-PM-105', name: 'Clutch, Suspension & Steering Checkup', category: 'Periodic & Mechanical', description: 'Underbody suspension bush, shock absorber & steering rack inspection.', isBasicGarageService: true, deliveryMode: 'garage', standardPrice: 899, estimatedDurationMins: 80, warrantyDays: 30, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-06', code: 'SRV-WS-201', name: 'Express Exterior Foam Wash & Interior Vacuum', category: 'Wash & Express Care', description: 'pH-neutral snow foam wash, tyre dressing & cabin vacuuming.', isBasicGarageService: true, deliveryMode: 'both', standardPrice: 699, estimatedDurationMins: 45, warrantyDays: 0, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-07', code: 'SRV-WS-202', name: 'Doorstep Steam Wash & Polymer Wax', category: 'Wash & Express Care', description: 'Water-saving steam sanitization & hydrophobic polymer wax coat.', isBasicGarageService: true, deliveryMode: 'doorstep', standardPrice: 1299, estimatedDurationMins: 80, warrantyDays: 7, franchiseIds: ['fr-01', 'fr-03'] },
-  { id: 'srv-08', code: 'SRV-WS-203', name: 'Engine Bay Degreasing & Underbody Pressure Wash', category: 'Wash & Express Care', description: 'Safe sensor-masked engine bay degreasing & high-pressure chassis wash.', isBasicGarageService: true, deliveryMode: 'garage', standardPrice: 1099, estimatedDurationMins: 60, warrantyDays: 0, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-09', code: 'SRV-AC-301', name: 'AC Gas Refill, Compressor Oil & Vent Cleaning', category: 'AC, Electrical & Diagnostics', description: 'R134a refrigerant top-up, compressor oil & antibacterial vent foam.', isBasicGarageService: true, deliveryMode: 'garage', standardPrice: 1999, estimatedDurationMins: 90, warrantyDays: 90, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-10', code: 'SRV-AC-302', name: 'Full OBD-II Computerized Vehicle Diagnostics', category: 'AC, Electrical & Diagnostics', description: 'ECU fault code scan, live sensor telemetry & error reset.', isBasicGarageService: true, deliveryMode: 'both', standardPrice: 799, estimatedDurationMins: 40, warrantyDays: 15, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-11', code: 'SRV-AC-303', name: 'Battery Load Test, Terminal Service & Replacement', category: 'AC, Electrical & Diagnostics', description: 'Cranking amps load test, terminal anti-corrosion & jumpstart/swap.', isBasicGarageService: true, deliveryMode: 'both', standardPrice: 499, estimatedDurationMins: 30, warrantyDays: 30, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-12', code: 'SRV-AC-304', name: 'Headlight Alignment, Bulb & Wiper Blade Service', category: 'AC, Electrical & Diagnostics', description: 'Beam leveling, halogen/LED bulb replacement & wiper blade fitment.', isBasicGarageService: true, deliveryMode: 'both', standardPrice: 649, estimatedDurationMins: 35, warrantyDays: 30, franchiseIds: ['fr-01', 'fr-02'] },
-  { id: 'srv-13', code: 'SRV-WT-401', name: '3D Wheel Alignment & Computerized Balancing', category: 'Wheels & Tyres', description: '4-wheel laser camber/caster/toe alignment & dynamic weight balancing.', isBasicGarageService: true, deliveryMode: 'garage', standardPrice: 1299, estimatedDurationMins: 60, warrantyDays: 30, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-14', code: 'SRV-WT-402', name: 'Tyre Rotation, Puncture Repair & Nitrogen Fill', category: 'Wheels & Tyres', description: 'Cross-rotation, mushroom plug puncture repair & nitrogen inflation.', isBasicGarageService: true, deliveryMode: 'garage', standardPrice: 549, estimatedDurationMins: 40, warrantyDays: 15, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'srv-15', code: 'SRV-DT-501', name: 'Deep Interior Sanitization & Leather Conditioning', category: 'Detailing & Body Protection', description: 'Upholstery extraction, steam disinfection & pH-balanced leather balm.', isBasicGarageService: false, deliveryMode: 'garage', standardPrice: 2890, estimatedDurationMins: 180, warrantyDays: 30, franchiseIds: ['fr-01', 'fr-02'] },
-  { id: 'srv-16', code: 'SRV-DT-502', name: '2-Stage Paint Correction & Rubbing Polish', category: 'Detailing & Body Protection', description: 'Swirl & oxidation removal with dual-action machine compounding.', isBasicGarageService: false, deliveryMode: 'garage', standardPrice: 3499, estimatedDurationMins: 240, warrantyDays: 60, franchiseIds: ['fr-02', 'fr-03'] },
-  { id: 'srv-17', code: 'SRV-DT-503', name: '9H Ceramic Shield Coating (3-Year Package)', category: 'Detailing & Body Protection', description: 'Multi-layer SiO2 9H ceramic paint protection with gloss enhancement.', isBasicGarageService: false, deliveryMode: 'garage', standardPrice: 14999, estimatedDurationMins: 480, warrantyDays: 1095, franchiseIds: ['fr-02'] },
-  { id: 'srv-18', code: 'SRV-DT-504', name: 'Self-Healing TPU Paint Protection Film (PPF)', category: 'Detailing & Body Protection', description: 'Full-body 8-mil optically clear self-healing TPU film installation.', isBasicGarageService: false, deliveryMode: 'garage', standardPrice: 48000, estimatedDurationMins: 960, warrantyDays: 1825, franchiseIds: ['fr-02'] },
-  { id: 'srv-19', code: 'SRV-DT-505', name: 'Underbody Anti-Rust Rubberized Coating', category: 'Detailing & Body Protection', description: '3M-grade rubberized sound-deadening & anti-corrosion underbody coat.', isBasicGarageService: false, deliveryMode: 'garage', standardPrice: 3450, estimatedDurationMins: 180, warrantyDays: 730, franchiseIds: ['fr-01', 'fr-03'] },
-];
+const INITIAL_FRANCHISES = [];
+const INITIAL_SERVICES = [];
 
 export function ServicesListingView() {
   const [services, setServices] = useState(INITIAL_SERVICES);

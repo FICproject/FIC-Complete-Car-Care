@@ -3,10 +3,10 @@ import mongoose from 'mongoose';
 let memoryServer = null;
 
 export async function connectDB() {
-  const uri = process.env.MONGO_URI;
+  const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
   if (uri) {
     try {
-      await mongoose.connect(uri, { serverSelectionTimeoutMS: 2500 });
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
       console.log('[DB] Connected to MongoDB:', uri);
       return;
     } catch (err) {
