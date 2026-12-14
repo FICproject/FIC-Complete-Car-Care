@@ -8,7 +8,7 @@
     "build": "node ../customer/node_modules/vite/bin/vite.js build"
   },
   "dependencies": {
-    "@cccp/shared-ui": "workspace:*",
+    "@cccp/shared-ui": "*",
     "firebase": "^13.4.0",
     "lucide-react": "^0.441.0",
     "react": "^18.3.1",

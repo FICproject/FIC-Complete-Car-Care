@@ -1,9 +1,20 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { Franchise } from '../models/Franchise.js';
 import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, signToken } from '../middleware/auth.js';
+
+const DEMO_USERS = [
+  { _id: 'demo-admin', name: 'Rajeshwari Nair (Admin)', email: 'admin@ficcccp.in', phone: '9000000001', role: 'admin', isActive: true, kycStatus: 'verified' },
+  { _id: 'demo-franchise', name: 'Vikram Shetty', email: 'franchise@ficcccp.in', phone: '9000000002', role: 'franchise_owner', franchiseId: 'demo-fr-01', isActive: true, kycStatus: 'verified' },
+  { _id: 'demo-pending', name: 'Suresh Gowda', email: 'pending@ficcccp.in', phone: '9000000003', role: 'franchise_owner', franchiseId: 'demo-fr-02', isActive: true, kycStatus: 'pending' },
+  { _id: 'demo-servicesup', name: 'Karthik Narayanan', email: 'servicesup@ficcccp.in', phone: '9000000004', role: 'service_sup', isActive: true, kycStatus: 'verified' },
+  { _id: 'demo-insurancesup', name: 'Meera Deshmukh', email: 'insurancesup@ficcccp.in', phone: '9000000005', role: 'insurance_sup', isActive: true, kycStatus: 'verified' },
+  { _id: 'demo-tech', name: 'Rajesh Kumar', email: 'tech@ficcccp.in', phone: '9000000006', role: 'technician', franchiseId: 'demo-fr-01', isActive: true, kycStatus: 'verified' },
+  { _id: 'demo-customer', name: 'Arjun Mehta', email: 'arjun@example.com', phone: '9000000007', role: 'customer', isActive: true, kycStatus: 'verified' },
+];
 
 const router = express.Router();
 
@@ -102,6 +113,19 @@ router.post('/login', async (req, res) => {
     const { identifier, password } = req.body;
     if (!identifier || !password) return fail(res, 'Credentials required');
 
+    if (mongoose.connection.readyState !== 1) {
+      const idLower = identifier.trim().toLowerCase();
+      const demo = DEMO_USERS.find((u) => u.email === idLower || u.phone === identifier.trim());
+      if (!demo || password !== 'Password@123') {
+        return fail(res, 'Invalid credentials (demo password: Password@123)', 401);
+      }
+      const franchise = demo.franchiseId
+        ? { _id: demo.franchiseId, garageName: 'AutoCare Hub Indiranagar', kycStatus: demo.kycStatus, city: 'Bengaluru' }
+        : null;
+      const token = signToken(demo, demo.kycStatus, demo);
+      return ok(res, 'Demo login successful (database offline)', { token, user: demo, kycStatus: demo.kycStatus, franchise });
+    }
+
     const user = await User.findOne({
       $or: [{ phone: identifier.trim() }, { email: identifier.trim().toLowerCase() }],
     });
@@ -131,6 +155,9 @@ router.post('/login', async (req, res) => {
 
 router.get('/me/profile', verifyJWT, async (req, res) => {
   try {
+    if (mongoose.connection.readyState !== 1) {
+      return ok(res, 'Profile loaded', { user: req.user, franchise: null, notifications: [] });
+    }
     const franchise = req.user.franchiseId ? await Franchise.findById(req.user.franchiseId) : null;
     const notifications = await Notification.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(10);
     return ok(res, 'Profile loaded', { user: req.user, franchise, notifications });

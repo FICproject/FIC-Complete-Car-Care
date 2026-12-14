@@ -417,15 +417,44 @@ router.get('/service-sup/daily-reports', authorizeRoles('service_sup', 'admin'),
 
 router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (req, res) => {
   try {
-    const { reportDate, metrics, pendingBreakdown, supervisorNotes } = req.body;
+    const {
+      reportDate,
+      shiftSlot,
+      hubScope,
+      slaHealth,
+      metrics,
+      bottleneckTags,
+      priorityGarage,
+      pendingBreakdown,
+      highlights,
+      adminActionRequired,
+      urgentAdminReview,
+      nextShiftHandover,
+      supervisorNotes,
+    } = req.body;
     const count = await DailySupervisorReport.countDocuments();
+    const safeHealth = ['on_track', 'attention_needed', 'critical'].includes(slaHealth)
+      ? slaHealth
+      : 'on_track';
+    const combinedNotes =
+      supervisorNotes ||
+      [highlights, adminActionRequired].filter(Boolean).join(' | ');
     const report = await DailySupervisorReport.create({
       reportCode: `DSR-2026-${String(count + 1).padStart(3, '0')}`,
       reportDate: reportDate || new Date().toISOString().slice(0, 10),
+      shiftSlot: shiftSlot || 'Full Day (09:00–19:00)',
+      hubScope: hubScope || 'All Assigned Hubs',
+      slaHealth: safeHealth,
       supervisorId: req.user._id,
       metrics: metrics || {},
+      bottleneckTags: Array.isArray(bottleneckTags) ? bottleneckTags.slice(0, 10) : [],
+      priorityGarage: priorityGarage || '',
       pendingBreakdown: pendingBreakdown || [],
-      supervisorNotes: supervisorNotes || '',
+      highlights: highlights || '',
+      adminActionRequired: adminActionRequired || '',
+      urgentAdminReview: Boolean(urgentAdminReview),
+      nextShiftHandover: nextShiftHandover || '',
+      supervisorNotes: combinedNotes,
       status: 'submitted',
     });
     return ok(res, 'Daily work & revenue report submitted to Main Admin', report, 201);

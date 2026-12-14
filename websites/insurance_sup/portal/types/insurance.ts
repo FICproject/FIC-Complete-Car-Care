@@ -294,18 +294,38 @@ export interface ServiceCrossLead {
   updatedAt?: string;
 }
 
+export type DeskHealthStatus = 'on_track' | 'attention_needed' | 'critical';
+export type ReportPeriodType = 'daily' | 'weekly' | 'monthly';
+
 export interface DailyAdminReport {
   id: string;
   ownerId: string;
   reportDate: string;
+  reportPeriod?: ReportPeriodType;
+  shiftSlot?: string;
+  hubZone?: string;
+  deskHealth?: DeskHealthStatus;
   supervisorName: string;
   leadsHandled: number;
   otpCallsCompleted: number;
   quotesShared: number;
   policiesIssued: number;
+  claimsAssisted?: number;
+  cashlessClaims?: number;
+  reimbursementClaims?: number;
+  serviceCrossLeadsContacted?: number;
+  lapsedInspectionsPending?: number;
+  renewalsExpiring7Days?: number;
   totalPremium: number;
   totalFicEarnings: number;
   referralRewardsCredited: number;
+  netFicEarnings?: number;
+  topPartnerInsurer?: string;
+  bottleneckTags?: string[];
+  highlights?: string;
+  adminActionRequired?: string;
+  urgentAdminReview?: boolean;
+  nextDayPlan?: string;
   remarks: string;
   submittedStatus: 'submitted' | 'reviewed';
   createdAt?: string;

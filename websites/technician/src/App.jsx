@@ -24,7 +24,7 @@ function ProtectedTech({ children }) {
 export default function App() {
   return (
     <TechProvider>
-      <BrowserRouter>
+      <BrowserRouter basename="/technician-portal">
         <Routes>
           <Route path="/login" element={<TechLoginPage />} />
           <Route path="/register" element={<TechRegisterPage />} />

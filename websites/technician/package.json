@@ -9,8 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@cccp/design-tokens": "workspace:*",
-    "@cccp/shared-ui": "workspace:*",
+    "@cccp/design-tokens": "*",
+    "@cccp/shared-ui": "*",
     "lucide-react": "^0.441.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

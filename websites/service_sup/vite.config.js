@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default {
+  base: '/service-sup-portal/',
   esbuild: { jsx: 'automatic' },
   resolve: {
     alias: {

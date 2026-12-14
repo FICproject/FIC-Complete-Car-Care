@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { SERVICES_CATALOG, SERVICE_CENTERS, OFFERS_DATA, INSURANCE_CATALOG } from '../data/mockData';
-import { normalizeReg, isValidIndianReg, lookupVehicleDemo } from '../data/vehicleLookup';
+import CarCareEstimatorSection from '../components/CarCareEstimatorSection';
 import BecomePartnerPage from './BecomePartnerPage';
 import { useCustomer } from '../context/CustomerContext';
 
@@ -102,33 +102,7 @@ export function HomePage() {
       window.removeEventListener('keydown', onKey);
     };
   }, [selectedEmergency]);
-  const [regInput, setRegInput] = useState('KA 03 MN 4821');
-  const [regError, setRegError] = useState('');
-  const [regLoading, setRegLoading] = useState(false);
-  const [vehicleResult, setVehicleResult] = useState(null);
-  const [showVehicleModal, setShowVehicleModal] = useState(false);
 
-  const handleVehicleLookup = async () => {
-    const normalized = normalizeReg(regInput);
-    if (!normalized) {
-      setRegError('Please enter a vehicle registration number.');
-      return;
-    }
-    if (!isValidIndianReg(normalized)) {
-      setRegError('Enter a valid Indian registration number (e.g., KA 03 MN 4821).');
-      return;
-    }
-    setRegError('');
-    setRegLoading(true);
-    try {
-      const data = await lookupVehicleDemo(regInput);
-      setVehicleResult(data);
-    } catch {
-      setRegError('Unable to fetch vehicle details. Please try again.');
-    } finally {
-      setRegLoading(false);
-    }
-  };
   const faqs = [
     { q: 'How do I book a car service with CCCP?', a: 'Click "Book Your Service", select your vehicle, choose services, pick a center and time slot, and confirm.' },
     { q: 'Do you use genuine OEM spare parts?', a: 'Yes, all CCCP certified service centers use 100% genuine OEM/OES spare parts with a 6-month warranty.' },
@@ -290,150 +264,8 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Vehicle Details / Know Your Car Better */}
-      <section className="py-10 bg-white">
-        <div className="w-full px-4 sm:px-6 lg:px-12 grid lg:grid-cols-2 gap-12 items-center">
-          <div className="space-y-4 lg:pl-16">
-            <span className="inline-block px-3 py-1 rounded-full bg-red-50 text-[#E5091B] text-[11px] font-bold uppercase tracking-wider">
-              Vehicle Details
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-[#171717]">Know Your Car Better.</h2>
-            <p className="text-sm font-semibold text-neutral-800">Check Vehicle Details Using Your Registration Number.</p>
-            <p className="text-sm text-neutral-500 max-w-md">
-              Enter your vehicle registration number and continue securely through CCCP to access vehicle-related information and services.
-            </p>
-            <div className="flex items-center max-w-sm bg-white border border-neutral-300 rounded-xl overflow-hidden shadow-sm">
-              <span className="px-3.5 py-3 bg-[#171717] text-white text-xs font-bold">IND</span>
-              <input
-                type="text"
-                value={regInput}
-                onChange={(e) => {
-                  setRegInput(e.target.value.toUpperCase());
-                  if (regError) setRegError('');
-                }}
-                placeholder="KA 03 MN 4821"
-                className="w-full px-3.5 py-2.5 text-sm font-mono font-semibold text-[#171717] focus:outline-none"
-              />
-            </div>
-            {regError && <p className="text-xs font-medium text-[#E5091B]">{regError}</p>}
-            {vehicleResult && !regError && (
-              <p className="text-xs font-medium text-emerald-700">
-                Demo vehicle record loaded for {vehicleResult.regNumber}.
-              </p>
-            )}
-            <div className="flex flex-wrap gap-3 pt-1">
-              <button
-                type="button"
-                disabled={regLoading}
-                onClick={handleVehicleLookup}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-semibold shadow-sm disabled:opacity-60"
-              >
-                {regLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-                {regLoading ? 'Checking...' : 'Check Vehicle Details'}
-              </button>
-              <Link to="/services" className="px-6 py-3 rounded-full bg-white border border-neutral-200 text-[#171717] text-xs font-semibold hover:border-[#E5091B]">
-                Explore Services →
-              </Link>
-            </div>
-          </div>
-
-          <div className="bg-[#F5F5F5] rounded-2xl p-6 border border-neutral-200 max-w-md w-full mx-auto">
-            <div
-              onClick={() => vehicleResult && setShowVehicleModal(true)}
-              className={`bg-white rounded-xl p-5 border border-neutral-200 shadow-sm space-y-4 ${vehicleResult ? 'cursor-pointer hover:border-[#E5091B] transition-colors' : ''}`}
-            >
-              <div className="flex items-center justify-between text-xs font-bold text-neutral-500 uppercase">
-                <span className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-[#E5091B] text-white flex items-center justify-center text-[10px]">CC</span>
-                  Registration Card
-                </span>
-                {vehicleResult && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-50 text-[#E5091B]">Demo Data</span>
-                )}
-              </div>
-              <div className="px-4 py-2.5 rounded-lg border border-neutral-200 text-center font-mono font-bold text-[#171717] tracking-widest">
-                {vehicleResult ? vehicleResult.regNumber : regInput || 'KA 03 MN 4821'}
-              </div>
-              <div className="pt-2 border-t border-neutral-100">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 mb-2">What You Can Access</p>
-                <div className="grid grid-cols-2 gap-2 text-xs text-neutral-600">
-                  <span>Vehicle Make</span>
-                  <span className="text-right font-semibold text-[#171717] truncate">{vehicleResult ? vehicleResult.makeModel : 'â€¢â€¢â€¢'}</span>
-                  <span>Fuel Type</span>
-                  <span className="text-right font-semibold text-[#171717]">{vehicleResult ? vehicleResult.fuelType : 'â€¢â€¢â€¢'}</span>
-                  <span>Insurance Status</span>
-                  <span className="text-right">
-                    {vehicleResult ? (
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${vehicleResult.insuranceStatus === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                        {vehicleResult.insuranceStatus}
-                      </span>
-                    ) : (
-                      <span className="font-mono">â€¢â€¢â€¢</span>
-                    )}
-                  </span>
-                </div>
-                {vehicleResult ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowVehicleModal(true)}
-                    className="mt-3 w-full py-2 rounded-lg bg-[#171717] text-white text-xs font-semibold hover:bg-neutral-800"
-                  >
-                    View Full Vehicle Report
-                  </button>
-                ) : (
-                  <p className="text-[11px] text-neutral-400 mt-3 pt-2 border-t border-neutral-100">
-                    Click Check Vehicle Details to preview sample record.
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {showVehicleModal && vehicleResult && (
-            <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-              <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl animate-dropdown">
-                <div className="flex items-center justify-between border-b pb-3">
-                  <div>
-                    <h3 className="text-lg font-extrabold text-[#171717]">Vehicle Report â€” {vehicleResult.regNumber}</h3>
-                    <p className="text-[11px] text-neutral-500">Demonstration / Mock Data Only</p>
-                  </div>
-                  <button onClick={() => setShowVehicleModal(false)} className="p-1 text-neutral-400 hover:text-[#171717]">
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-                <div className="grid sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-[#F5F5F5] space-y-1">
-                    <p className="font-bold text-[#E5091B] uppercase text-[10px]">Vehicle Information</p>
-                    <p><strong>Make & Model:</strong> {vehicleResult.makeModel}</p>
-                    <p><strong>Fuel Type:</strong> {vehicleResult.fuelType}</p>
-                    <p><strong>Class:</strong> {vehicleResult.vehicleClass}</p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#F5F5F5] space-y-1">
-                    <p className="font-bold text-[#E5091B] uppercase text-[10px]">Registration Information</p>
-                    <p><strong>Reg Year:</strong> {vehicleResult.regYear}</p>
-                    <p><strong>Owner:</strong> {vehicleResult.ownerMasked}</p>
-                    <p><strong>RTO:</strong> {vehicleResult.rtoOffice}</p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#F5F5F5] space-y-1">
-                    <p className="font-bold text-[#E5091B] uppercase text-[10px]">Insurance Information</p>
-                    <p><strong>Status:</strong> {vehicleResult.insuranceStatus}</p>
-                    <p><strong>Expiry:</strong> {vehicleResult.insuranceExpiry}</p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#F5F5F5] space-y-1">
-                    <p className="font-bold text-[#E5091B] uppercase text-[10px]">Pollution Certificate</p>
-                    <p><strong>PUC Status:</strong> {vehicleResult.pucStatus}</p>
-                  </div>
-                </div>
-                <div className="flex justify-end pt-2">
-                  <button onClick={() => setShowVehicleModal(false)} className="px-5 py-2 rounded-full bg-[#171717] text-white text-xs font-semibold">
-                    Close
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
+      {/* Interactive Car Care Blueprint & Savings Estimator */}
+      <CarCareEstimatorSection />
 
       {/* Dark Charcoal Emergency Assistance */}
       <section id="insurance" className="scroll-mt-20 py-12 bg-white">

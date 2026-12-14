@@ -1,29 +1,25 @@
 import mongoose from 'mongoose';
 
-let memoryServer = null;
+mongoose.set('bufferCommands', false);
 
 export async function connectDB() {
   const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
-  if (uri) {
-    try {
-      await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
-      console.log('[DB] Connected to MongoDB:', uri);
-      return;
-    } catch (err) {
-      console.warn('[DB] Could not connect to MONGO_URI, falling back to in-memory MongoDB for dev:', err.message);
-    }
+  if (!uri) {
+    console.warn('[DB] No MONGO_URI configured — running without MongoDB connection');
+    return false;
   }
-
-  const { MongoMemoryServer } = await import('mongodb-memory-server');
-  memoryServer = await MongoMemoryServer.create();
-  const memUri = memoryServer.getUri();
-  await mongoose.connect(memUri);
-  console.log('[DB] Connected to MongoMemoryServer:', memUri);
+  try {
+    await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+    console.log('[DB] Connected to MongoDB');
+    return true;
+  } catch (err) {
+    console.warn('[DB] MongoDB not connected — some features may not work:', err.message);
+    return false;
+  }
 }
 
 export async function disconnectDB() {
-  await mongoose.disconnect();
-  if (memoryServer) {
-    await memoryServer.stop();
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
   }
 }

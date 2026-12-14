@@ -414,7 +414,7 @@ function ProtectedFranchiseRoute({ children }) {
 export default function App() {
   return (
     <FranchiseProvider>
-      <BrowserRouter>
+      <BrowserRouter basename="/franchise-portal">
         <Routes>
           <Route path="/franchise/login" element={<FranchiseLoginPage />} />
           <Route path="/franchise/forgot-password" element={<FranchiseForgotPasswordPage />} />

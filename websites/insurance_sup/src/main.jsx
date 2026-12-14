@@ -14,7 +14,7 @@ function Protected({ children }) {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename="/insurance-sup-portal">
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<AuthPages mode="login" />} />

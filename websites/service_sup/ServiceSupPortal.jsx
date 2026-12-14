@@ -23,6 +23,11 @@ import {
 } from 'lucide-react';
 import { api, DashboardLayout, StatusBadge } from '@cccp/shared-ui';
 import { ServicesListingView } from './ServicesListingView';
+import {
+  ServiceDailyReportModal,
+  ServiceDailyReportsLedger,
+  ServiceEscalationModal,
+} from './ServiceReportsModule';
 
 const NAV = [
   { label: 'Dashboard', path: '/service-sup/dashboard', icon: LayoutDashboard },
@@ -69,7 +74,6 @@ export function ServiceSupPortal() {
 
   const [delayDrawer, setDelayDrawer] = useState(null);
   const [delayForm, setDelayForm] = useState({ delayReasonCode: 'parts_delay', delayRemarks: '', revisedEta: '', supervisorReply: '', resolveQuery: true });
-  const [dailyNotes, setDailyNotes] = useState('');
   const [showDailyModal, setShowDailyModal] = useState(false);
 
   const [remarks, setRemarks] = useState({});
@@ -81,7 +85,6 @@ export function ServiceSupPortal() {
     zeroScratches: true,
   });
   const [reportModal, setReportModal] = useState(null);
-  const [reportDesc, setReportDesc] = useState('');
   const [orders, setOrders] = useState([]);
   const [products, setProducts] = useState([]);
   const [storeTab, setStoreTab] = useState('catalog');
@@ -103,7 +106,8 @@ export function ServiceSupPortal() {
         api.get('/store/orders'),
         api.get('/store/products'),
       ]);
-      setBookings(b.data?.bookings || []);
+      const loadedBookings = Array.isArray(b.data) ? b.data : b.data?.bookings || [];
+      setBookings(loadedBookings);
       setEstimates(b.data?.estimates || []);
       setReports(r.data || []);
       setDailyReports(dr.data || []);
@@ -144,32 +148,8 @@ export function ServiceSupPortal() {
     loadData();
   };
 
-  const handleSubmitDailyReport = async (e) => {
-    e.preventDefault();
-    await api.post('/service-sup/daily-reports', {
-      reportDate: new Date().toISOString().slice(0, 10),
-      metrics: {
-        totalBookings: bookings.length,
-        completedCount: completedJobs.length,
-        pendingCount: pendingJobs.length,
-        delayedCount: overdueList.length,
-        queriesRaised: openQueries.length,
-        queriesResolved: bookings.filter((b) => b.customerQuery?.resolvedAt).length,
-        qcApproved: completedJobs.length,
-        qcRework: reworkJobs.length,
-        completedRevenue: revSummary.completedRevenue,
-        pendingRevenue: revSummary.pendingRevenue,
-      },
-      pendingBreakdown: overdueList.map((b) => ({
-        bookingId: b._id,
-        bookingCode: b.bookingCode,
-        delayReasonCode: b.delayReasonCode || 'other',
-        delayRemarks: b.delayRemarks || 'Pending update',
-      })),
-      supervisorNotes: dailyNotes,
-    });
-    setDailyNotes('');
-    setShowDailyModal(false);
+  const handleSubmitDailyReport = async (payload) => {
+    await api.post('/service-sup/daily-reports', payload);
     notify('Daily Work & Revenue Report submitted to Main Admin.');
     loadData();
   };
@@ -188,17 +168,8 @@ export function ServiceSupPortal() {
     loadData();
   };
 
-  const handleSubmitReport = async (e) => {
-    e.preventDefault();
-    await api.post('/reports', {
-      targetType: reportModal.targetType,
-      targetId: reportModal.targetId,
-      targetLabel: reportModal.targetLabel,
-      issueCategory: reportModal.issueCategory || 'SLA Breach / Delay',
-      description: reportDesc,
-    });
-    setReportModal(null);
-    setReportDesc('');
+  const handleSubmitReport = async (payload) => {
+    await api.post('/reports', payload);
     notify('Escalation report submitted to Main Admin.');
     loadData();
   };
@@ -297,7 +268,7 @@ export function ServiceSupPortal() {
                     <StatusBadge status={isOverdue(b) ? 'rework_required' : b.status} labelOverride={isOverdue(b) ? 'Overdue' : undefined} />
                   </div>
                   <div className="text-xs text-slate-500">
-                    {b.franchiseId?.garageName} • {b.serviceMode.replace('_', ' ')} • Tech: {b.assignedTechId?.name || 'Unassigned'} • {formatInr(b.price)}
+                    {b.franchiseId?.garageName} • {(b.serviceMode || 'shop_visit').replace(/_/g, ' ')} • Tech: {b.assignedTechId?.name || 'Unassigned'} • {formatInr(b.price)}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -380,7 +351,7 @@ export function ServiceSupPortal() {
                         <span className="font-bold text-[#0F294A]">{linked?.bookingCode || 'Booking'}</span> • Estimate v{est.version} • <strong>{formatInr(est.totalAmount)}</strong>
                         <div className="text-slate-500 mt-0.5">{(est.lineItems || []).map((i) => i.description).join(', ')}</div>
                       </div>
-                      <StatusBadge status={est.customerDecision === 'approved' ? 'completed' : est.customerDecision === 'rejected' ? 'rejected' : 'assigned'} labelOverride={est.customerDecision.replace('_', ' ')} />
+                      <StatusBadge status={est.customerDecision === 'approved' ? 'completed' : est.customerDecision === 'rejected' ? 'rejected' : 'assigned'} labelOverride={(est.customerDecision || 'pending').replace(/_/g, ' ')} />
                     </div>
                   );
                 })
@@ -441,7 +412,7 @@ export function ServiceSupPortal() {
                     <td className="p-3 font-bold text-[#0F294A]">{b.bookingCode}</td>
                     <td className="p-3">{b.customerId?.name} • {b.vehicleSnapshot?.registrationNumber}</td>
                     <td className="p-3">{b.franchiseId?.garageName}</td>
-                    <td className="p-3 capitalize">{b.serviceMode.replace('_', ' ')}</td>
+                    <td className="p-3 capitalize">{(b.serviceMode || 'shop_visit').replace(/_/g, ' ')}</td>
                     <td className="p-3 font-semibold">{formatInr(b.price)}</td>
                     <td className="p-3"><StatusBadge status={isOverdue(b) ? 'rework_required' : b.status} labelOverride={isOverdue(b) ? 'Overdue' : undefined} /></td>
                     <td className="p-3 text-slate-500">{b.delayReasonCode ? b.delayReasonCode.replace('_', ' ') : '—'}</td>
@@ -593,7 +564,6 @@ export function ServiceSupPortal() {
                 <tr>
                   <th className="p-3">S.No</th>
                   <th className="p-3">Date</th>
-                  <th className="p-3">S.No</th>
                   <th className="p-3">Booking ID</th>
                   <th className="p-3">Garage</th>
                   <th className="p-3">Service Package</th>
@@ -610,7 +580,7 @@ export function ServiceSupPortal() {
                     <td className="p-3 font-bold text-[#0F294A]">{b.bookingCode}</td>
                     <td className="p-3">{b.franchiseId?.garageName}</td>
                     <td className="p-3">{b.servicePackage?.serviceName}</td>
-                    <td className="p-3 capitalize">{b.serviceMode.replace('_', ' ')}</td>
+                    <td className="p-3 capitalize">{(b.serviceMode || 'shop_visit').replace(/_/g, ' ')}</td>
                     <td className="p-3"><StatusBadge status={b.status} /></td>
                     <td className="p-3 font-bold text-slate-900">{formatInr(b.price)}</td>
                   </tr>
@@ -620,98 +590,6 @@ export function ServiceSupPortal() {
           </div>
         </div>
       )}
-
-      {/* 2B. CUSTOMER DELAY QUERIES */}
-      {path === '/service-sup/queries' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-          <h2 className="font-bold text-base text-slate-900">Customer Delay Queries ({openQueries.length} Open)</h2>
-          {bookings.filter((b) => b.customerQuery?.hasOpenQuery || b.customerQuery?.queryText).length === 0 ? (
-            <p className="text-sm text-slate-500 py-4">No customer delay queries raised.</p>
-          ) : (
-            <div className="space-y-3">
-              {bookings
-                .filter((b) => b.customerQuery?.hasOpenQuery || b.customerQuery?.queryText)
-                .map((b) => (
-                  <div key={b._id} className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-sm text-[#0F294A]">{b.bookingCode}</span>
-                        <span className="text-slate-600">{b.customerId?.name} • {b.vehicleSnapshot?.registrationNumber}</span>
-                        <StatusBadge status={b.customerQuery?.hasOpenQuery ? 'escalated' : 'completed'} labelOverride={b.customerQuery?.hasOpenQuery ? 'Open Query' : 'Resolved'} />
-                      </div>
-                      <p className="text-slate-700">{b.customerQuery?.queryText}</p>
-                      {b.customerQuery?.supervisorReply && <p className="text-emerald-700 font-semibold">Reply: {b.customerQuery.supervisorReply}</p>}
-                    </div>
-                    <button
-                      onClick={() => {
-                        setDelayDrawer(b);
-                        setDelayForm({
-                          delayReasonCode: b.delayReasonCode || 'parts_delay',
-                          delayRemarks: b.delayRemarks || '',
-                          revisedEta: '',
-                          supervisorReply: b.customerQuery?.supervisorReply || '',
-                          resolveQuery: true,
-                        });
-                      }}
-                      className="px-3.5 py-2 rounded-lg bg-[#0F294A] text-white font-semibold shrink-0"
-                    >
-                      Respond & Resolve
-                    </button>
-                  </div>
-                ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* 2C. FRANCHISE SLA & DELAY SUMMARY */}
-      {path === '/service-sup/franchises' && (() => {
-        const byFranchise = Object.values(
-          bookings.reduce((acc, b) => {
-            const fId = b.franchiseId?._id || 'unknown';
-            if (!acc[fId]) {
-              acc[fId] = { name: b.franchiseId?.garageName || 'Unknown Garage', completed: 0, pending: 0, delayed: 0, revenue: 0 };
-            }
-            if (['completed', 'delivered'].includes(b.status)) {
-              acc[fId].completed += 1;
-              acc[fId].revenue += b.price || 0;
-            } else if (b.status !== 'cancelled') {
-              acc[fId].pending += 1;
-            }
-            if (isOverdue(b)) acc[fId].delayed += 1;
-            return acc;
-          }, {})
-        );
-        return (
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm overflow-x-auto">
-            <h2 className="font-bold text-base text-slate-900 mb-3">Franchise SLA & Delay Summary</h2>
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase">
-                <tr>
-                  <th className="p-3">S.No</th>
-                  <th className="p-3">Garage Name</th>
-                  <th className="p-3">Completed</th>
-                  <th className="p-3">Pending</th>
-                  <th className="p-3">Delayed / Overdue</th>
-                  <th className="p-3">Completed Revenue</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {byFranchise.map((f, idx) => (
-                  <tr key={f.name}>
-                    <td className="p-3 text-slate-500 font-semibold">{idx + 1}</td>
-                    <td className="p-3 font-bold text-[#0F294A]">{f.name}</td>
-                    <td className="p-3 text-emerald-700 font-semibold">{f.completed}</td>
-                    <td className="p-3 text-amber-700 font-semibold">{f.pending}</td>
-                    <td className="p-3 text-red-600 font-semibold">{f.delayed}</td>
-                    <td className="p-3 font-bold">{formatInr(f.revenue)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        );
-      })()}
 
       {/* 4. QC PHOTO QUEUE */}
       {path === '/service-sup/qc' && (
@@ -1193,29 +1071,10 @@ export function ServiceSupPortal() {
               {handoverSaved && <p className="text-xs font-semibold text-emerald-700">Shift handover note saved.</p>}
             </div>
           ) : reportTab === 'daily' ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-bold text-base text-slate-900">Submitted Daily Reports to Main Admin</h2>
-                <button onClick={() => setShowDailyModal(true)} className="px-3.5 py-2 rounded-lg bg-[#D97706] text-white text-xs font-semibold">
-                  + New Daily Report
-                </button>
-              </div>
-              {dailyReports.length === 0 ? (
-                <p className="text-sm text-slate-500">No daily reports submitted yet.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {dailyReports.map((dr) => (
-                    <div key={dr._id} className="p-3.5 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                      <div>
-                        <span className="font-bold text-[#0F294A]">{dr.reportCode}</span> • Date: {dr.reportDate} • Completed: {dr.metrics?.completedCount} • Pending: {dr.metrics?.pendingCount} • <strong>Revenue: {formatInr(dr.metrics?.completedRevenue)}</strong>
-                        {dr.supervisorNotes && <div className="text-slate-500 mt-0.5">Notes: {dr.supervisorNotes}</div>}
-                      </div>
-                      <StatusBadge status={dr.status === 'reviewed_by_admin' ? 'verified' : 'booked'} labelOverride={dr.status.replace('_', ' ')} />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ServiceDailyReportsLedger
+              dailyReports={dailyReports}
+              onOpenNewReport={() => setShowDailyModal(true)}
+            />
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
               <h2 className="font-bold text-base text-slate-900">Escalations Reported to Main Admin</h2>
@@ -1287,56 +1146,37 @@ export function ServiceSupPortal() {
       )}
 
       {/* DAILY REPORT MODAL */}
-      {showDailyModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form onSubmit={handleSubmitDailyReport} className="bg-white rounded-xl max-w-md w-full p-6 space-y-3 shadow-2xl">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-              <h3 className="font-bold text-base">Submit Daily Work & Revenue Report</h3>
-              <button type="button" onClick={() => setShowDailyModal(false)}><X size={18} /></button>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-lg border border-slate-200">
-              <div><strong>Completed:</strong> {completedJobs.length}</div>
-              <div><strong>Pending:</strong> {pendingJobs.length}</div>
-              <div><strong>Overdue:</strong> {overdueList.length}</div>
-              <div><strong>Revenue:</strong> {formatInr(revSummary.completedRevenue)}</div>
-            </div>
-            <textarea
-              rows={3}
-              value={dailyNotes}
-              onChange={(e) => setDailyNotes(e.target.value)}
-              placeholder="Operational highlights, bottlenecks, or garage notes for Main Admin..."
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-            <button type="submit" className="w-full py-2.5 rounded-lg bg-[#0F294A] text-white text-sm font-semibold">
-              Submit Report to Main Admin
-            </button>
-          </form>
-        </div>
-      )}
+      <ServiceDailyReportModal
+        open={showDailyModal}
+        onClose={() => setShowDailyModal(false)}
+        onSubmit={handleSubmitDailyReport}
+        garages={Array.from(
+          new Set(bookings.map((b) => b.franchiseId?.garageName).filter(Boolean))
+        )}
+        overdueList={overdueList}
+        initialHandover={handoverNote}
+        liveDefaults={{
+          totalBookings: bookings.length,
+          completedCount: completedJobs.length,
+          pendingCount: pendingJobs.length,
+          delayedCount: overdueList.length,
+          queriesRaised: openQueries.length,
+          queriesResolved: bookings.filter((b) => b.customerQuery?.resolvedAt).length,
+          qcApproved: completedJobs.length,
+          qcRework: reworkJobs.length,
+          procurementVerified: orders.length,
+          techniciansOnDuty: techs.filter((t) => t.isOnDuty !== false).length,
+          completedRevenue: revSummary.completedRevenue || 0,
+          pendingRevenue: revSummary.pendingRevenue || 0,
+        }}
+      />
 
       {/* REPORT TO ADMIN MODAL */}
-      {reportModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <form onSubmit={handleSubmitReport} className="bg-white rounded-xl max-w-md w-full p-6 space-y-3 shadow-2xl">
-            <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-              <h3 className="font-bold text-base">Report Issue to Main Admin</h3>
-              <button type="button" onClick={() => setReportModal(null)}><X size={18} /></button>
-            </div>
-            <div className="text-xs font-semibold text-slate-600">Target: {reportModal.targetLabel}</div>
-            <textarea
-              rows={3}
-              value={reportDesc}
-              onChange={(e) => setReportDesc(e.target.value)}
-              placeholder="Describe the SLA delay, complaint, or quality issue..."
-              required
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-            <button type="submit" className="w-full py-2.5 rounded-lg bg-red-600 text-white text-sm font-semibold">
-              Submit Escalation Report
-            </button>
-          </form>
-        </div>
-      )}
+      <ServiceEscalationModal
+        target={reportModal}
+        onClose={() => setReportModal(null)}
+        onSubmit={handleSubmitReport}
+      />
     </DashboardLayout>
   );
 }

@@ -537,24 +537,57 @@ export function InsuranceWorkspace({ externalTab = 'dashboard', user }: { extern
             <DailyReportsView
               leads={store.leads}
               policies={store.policies}
+              claims={store.claims}
               referrals={store.referrals}
+              serviceLeads={store.serviceLeads}
               reports={store.reports}
               supervisorName={profile.displayName}
+              defaultHubZone={profile.hubName || 'Bengaluru Metro'}
               loading={false}
               onSubmitDailyReport={async (payload) => {
                 const now = new Date().toISOString();
+                const gross = Math.max(0, Math.round(payload.totalFicEarnings));
+                const refCred = Math.max(0, Math.round(payload.referralRewardsCredited));
                 const report: DailyAdminReport = {
                   id: makeId('rep'),
                   ownerId: profile.uid,
                   reportDate: clampStr(payload.reportDate || getTodayISO(), 20),
+                  reportPeriod: payload.reportPeriod || 'daily',
+                  shiftSlot: clampStr(payload.shiftSlot || 'Full Day (09:30–18:30)', 60),
+                  hubZone: clampStr(payload.hubZone || profile.hubName || 'Bengaluru Metro', 100),
+                  deskHealth: payload.deskHealth || 'on_track',
                   supervisorName: clampStr(payload.supervisorName, 100),
                   leadsHandled: Math.max(0, Math.round(payload.leadsHandled)),
                   otpCallsCompleted: Math.max(0, Math.round(payload.otpCallsCompleted)),
                   quotesShared: Math.max(0, Math.round(payload.quotesShared)),
                   policiesIssued: Math.max(0, Math.round(payload.policiesIssued)),
+                  claimsAssisted: Math.max(0, Math.round(payload.claimsAssisted || 0)),
+                  cashlessClaims: Math.max(0, Math.round(payload.cashlessClaims || 0)),
+                  reimbursementClaims: Math.max(0, Math.round(payload.reimbursementClaims || 0)),
+                  serviceCrossLeadsContacted: Math.max(
+                    0,
+                    Math.round(payload.serviceCrossLeadsContacted || 0)
+                  ),
+                  lapsedInspectionsPending: Math.max(
+                    0,
+                    Math.round(payload.lapsedInspectionsPending || 0)
+                  ),
+                  renewalsExpiring7Days: Math.max(
+                    0,
+                    Math.round(payload.renewalsExpiring7Days || 0)
+                  ),
                   totalPremium: Math.max(0, Math.round(payload.totalPremium)),
-                  totalFicEarnings: Math.max(0, Math.round(payload.totalFicEarnings)),
-                  referralRewardsCredited: Math.max(0, Math.round(payload.referralRewardsCredited)),
+                  totalFicEarnings: gross,
+                  referralRewardsCredited: refCred,
+                  netFicEarnings: gross - refCred,
+                  topPartnerInsurer: clampStr(payload.topPartnerInsurer || '', 60),
+                  bottleneckTags: Array.isArray(payload.bottleneckTags)
+                    ? payload.bottleneckTags.slice(0, 10)
+                    : [],
+                  highlights: clampStr(payload.highlights || '', 600),
+                  adminActionRequired: clampStr(payload.adminActionRequired || '', 600),
+                  urgentAdminReview: Boolean(payload.urgentAdminReview),
+                  nextDayPlan: clampStr(payload.nextDayPlan || '', 500),
                   remarks: clampStr(payload.remarks, 800),
                   submittedStatus: 'submitted',
                   createdAt: now,

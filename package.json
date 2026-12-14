@@ -3,16 +3,25 @@
   "version": "1.0.0",
   "private": true,
   "description": "Forge India Connect Pvt. Ltd. — FIC Complete Car Care Project (FIC CCCP)",
+  "workspaces": [
+    "apps/api",
+    "packages/*",
+    "websites/*"
+  ],
   "scripts": {
-    "dev": "pnpm --parallel --filter \"@cccp/*\" dev",
-    "dev:api": "pnpm --filter @cccp/api dev",
-    "dev:public": "pnpm --filter @cccp/public-app dev",
-    "dev:ops": "pnpm --filter @cccp/ops-app dev",
-    "build": "pnpm --filter \"@cccp/*-app\" build",
-    "seed": "pnpm --filter @cccp/api seed"
+    "dev": "node apps/api/src/server.js",
+    "start": "node apps/api/src/server.js",
+    "dev:api": "npm run dev --workspace=apps/api",
+    "dev:customer": "npm run dev --workspace=websites/customer",
+    "dev:franchise": "npm run dev --workspace=websites/franchise_owner",
+    "dev:technician": "npm run dev --workspace=websites/technician",
+    "dev:admin": "npm run dev --workspace=websites/admin",
+    "dev:service-sup": "npm run dev --workspace=websites/service_sup",
+    "dev:insurance-sup": "npm run dev --workspace=websites/insurance_sup",
+    "build": "npm run build --workspace=websites/customer && npm run build --workspace=websites/franchise_owner && npm run build --workspace=websites/technician && npm run build --workspace=websites/admin && npm run build --workspace=websites/service_sup && npm run build --workspace=websites/insurance_sup",
+    "seed": "npm run seed --workspace=apps/api"
   },
   "engines": {
-    "node": ">=18.0.0",
-    "pnpm": ">=8.0.0"
+    "node": ">=18.0.0"
   }
 }
