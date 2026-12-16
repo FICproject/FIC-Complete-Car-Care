@@ -1,175 +1,472 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   SafeAreaView,
   View,
   Text,
-  TextInput,
   TouchableOpacity,
-  ScrollView,
   StyleSheet,
   StatusBar,
+  BackHandler,
+  Modal,
 } from 'react-native';
-import { Home, Wrench, Calendar, User, LogOut } from 'lucide-react-native';
+import { Home, Briefcase, Calendar, Wallet, User } from 'lucide-react-native';
+import { COLORS } from './src/theme/colors';
+import { initPushNotifications } from './src/services/pushNotificationService';
+import {
+  TechSplashScreen,
+  TechLoginScreen,
+  TechRegisterScreen,
+} from './src/screens/TechSplashAndAuth';
+import TechDashboardScreen from './src/screens/TechDashboardScreen';
+import TechNotificationsScreen from './src/screens/TechNotificationsScreen';
+import { TechJobsScreen, TechJobDetailsScreen } from './src/screens/TechJobsScreen';
+import {
+  TechScheduleScreen,
+  TechEarningsScreen,
+} from './src/screens/TechScheduleAndEarningsScreen';
+import TechProfileScreen from './src/screens/TechProfileScreen';
+
+const MAIN_SCREENS = ['Home', 'Jobs', 'Schedule', 'Earnings', 'Profile', 'Login'];
 
 export default function App() {
-  const [isAuth, setIsAuth] = useState(false);
-  const [email, setEmail] = useState('tech@cccp.in');
-  const [password, setPassword] = useState('tech123');
-  const [tab, setTab] = useState('home'); // 'home' | 'jobs' | 'schedule' | 'account'
-  const [online, setOnline] = useState(true);
+  const [screen, setScreen] = useState('Splash');
+  const [history, setHistory] = useState([]);
+  const [user, setUser] = useState(null);
+  const [available, setAvailable] = useState(true);
+  const [selectedJobId, setSelectedJobId] = useState(null);
+  const [exitModalVisible, setExitModalVisible] = useState(false);
+  const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [notifications, setNotifications] = useState([
+    { id: 'TN1', title: 'New Service Request Assigned', desc: '#JOB9041 • Periodic Maintenance at Indiranagar', time: '4 mins ago', read: false, target: 'Jobs' },
+    { id: 'TN2', title: 'Emergency Service Request', desc: '#JOB9042 • Battery Jump Start at Koramangala', time: '18 mins ago', read: false, target: 'Jobs' },
+    { id: 'TN3', title: 'Payment Received', desc: '₹1,250 credited for completed service', time: '2 hrs ago', read: true, target: 'Earnings' },
+  ]);
+  const markAllRead = () => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  const markRead = (id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+
   const [jobs, setJobs] = useState([
-    { id: 'JOB-5011', customer: 'Rohan Kulkarni', vehicle: 'Tata Nexon', service: 'Brake Service', status: 'In Progress' },
-    { id: 'JOB-5002', customer: 'Aarav Sharma', vehicle: 'Hyundai Creta', service: 'General Service', status: 'Completed' },
+    {
+      id: 'JOB9041',
+      service: 'Periodic Maintenance',
+      customer: 'Arun Sharma',
+      vehicle: 'Hyundai Creta (KA 01 AB 1234)',
+      location: 'Indiranagar, Bengaluru',
+      phone: '9876543210',
+      payout: '1,250',
+      status: 'In Progress',
+      stageIndex: 4,
+    },
+    {
+      id: 'JOB9042',
+      service: 'Battery Jump Start',
+      customer: 'Priya Nair',
+      vehicle: 'Maruti Swift (KA 05 MN 9876)',
+      location: 'Koramangala, Bengaluru',
+      phone: '9876543211',
+      payout: '450',
+      status: 'New',
+      stageIndex: 0,
+    },
+    {
+      id: 'JOB9043',
+      service: 'AC Service',
+      customer: 'Vikram Rao',
+      vehicle: 'Honda City (KA 03 CD 5544)',
+      location: 'HSR Layout, Bengaluru',
+      phone: '9876543212',
+      payout: '950',
+      status: 'Completed',
+      stageIndex: 8,
+    },
   ]);
 
-  if (!isAuth) {
+  const navigate = (nextScreen, resetHistory = false) => {
+    if (resetHistory) {
+      setHistory([]);
+    } else if (screen !== nextScreen) {
+      setHistory((prev) => [...prev, screen]);
+    }
+    setScreen(nextScreen);
+  };
+
+  const goBack = () => {
+    if (history.length > 0) {
+      const prev = history[history.length - 1];
+      setHistory((h) => h.slice(0, -1));
+      setScreen(prev);
+      return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    let cleanup = () => {};
+    initPushNotifications((data) => {
+      if (data?.screen) navigate(data.screen);
+    }).then((fn) => {
+      if (typeof fn === 'function') cleanup = fn;
+    });
+    return () => cleanup();
+  }, []);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (exitModalVisible) {
+        setExitModalVisible(false);
+        return true;
+      }
+      if (logoutModalVisible) {
+        setLogoutModalVisible(false);
+        return true;
+      }
+      if (screen === 'Splash') {
+        BackHandler.exitApp();
+        return true;
+      }
+      if (goBack()) return true;
+      setExitModalVisible(true);
+      return true;
+    });
+    return () => sub.remove();
+  }, [screen, history, exitModalVisible, logoutModalVisible]);
+
+  const handleOpenJob = (job) => {
+    setSelectedJobId(job.id);
+    navigate('JobDetails');
+  };
+
+  const [earnings, setEarnings] = useState([
+    {
+      id: 'EARN-9043',
+      jobId: 'JOB9043',
+      serviceType: 'AC Service',
+      serviceCategory: 'AC & Electrical',
+      serviceDescription: 'Complete AC gas refill, cooling coil cleaning, and compressor check.',
+      workCompleted: 'AC cooling restored and cabin filter cleaned.',
+      bookingDate: '12 Dec 2026',
+      completionDate: '12 Dec 2026',
+      dateBucket: 'This Month',
+      jobStatus: 'Completed',
+      customerName: 'Vikram Rao',
+      customerMobile: '9876543212',
+      vehicleBrand: 'Honda',
+      vehicleModel: 'City',
+      vehicleReg: 'KA 03 CD 5544',
+      vehicleType: 'Sedan',
+      customerTotalAmount: 1999,
+      grossEarning: 1050,
+      commissionDeduction: 100,
+      otherDeductions: 0,
+      netEarning: 950,
+      paymentStatus: 'Paid',
+      paymentDate: '13 Dec 2026',
+      transactionId: 'TXN-CCCP-88412',
+      paymentReference: 'IMPS-9043-HDFC',
+      payoutMethod: 'Bank Transfer (HDFC •••• 4821)',
+    },
+  ]);
+
+  const handleAdvanceStage = (jobId) => {
+    const targetJob = jobs.find((j) => j.id === jobId);
+    setJobs((prev) =>
+      prev.map((j) => {
+        if (j.id !== jobId) return j;
+        return { ...j, stageIndex: 8, status: 'Completed' };
+      })
+    );
+    if (targetJob) {
+      setEarnings((prev) => {
+        if (prev.some((e) => e.jobId === jobId)) return prev;
+        const net = parseInt(String(targetJob.payout || '0').replace(/,/g, ''), 10) || 0;
+        const gross = Math.round(net * 1.1);
+        const commission = gross - net;
+        return [
+          {
+            id: `EARN-${jobId}`,
+            jobId,
+            serviceType: targetJob.service,
+            serviceCategory: 'Automotive Service',
+            serviceDescription: targetJob.issueDescription || `${targetJob.service} requested by customer.`,
+            workCompleted: `${targetJob.service} completed and verified.`,
+            bookingDate: targetJob.bookingDateTime || 'Today',
+            completionDate: 'Today',
+            dateBucket: 'Today',
+            jobStatus: 'Completed',
+            customerName: targetJob.customer,
+            customerMobile: targetJob.phone || '9876543210',
+            vehicleBrand: targetJob.vehicle?.split(' ')[0] || 'Car',
+            vehicleModel: targetJob.vehicle || 'Standard',
+            vehicleReg: targetJob.vehicle?.match(/\(([^)]+)\)/)?.[1] || 'KA 01 AB 1234',
+            vehicleType: targetJob.vehicleType || 'Car',
+            customerTotalAmount: Math.round(net * 2),
+            grossEarning: gross,
+            commissionDeduction: commission,
+            otherDeductions: 0,
+            netEarning: net,
+            paymentStatus: 'Pending',
+            expectedPayoutDate: 'Within 24–48 hrs',
+          },
+          ...prev,
+        ];
+      });
+    }
+  };
+
+  if (screen === 'Splash') {
     return (
-      <SafeAreaView style={styles.authContainer}>
-        <StatusBar barStyle="dark-content" />
-        <View style={styles.authCard}>
-          <View style={styles.logoBox}>
-            <Wrench size={28} color="#FFFFFF" strokeWidth={1.75} />
-          </View>
-          <Text style={styles.authTitle}>CCCP Technician</Text>
-          <Text style={styles.authSub}>Field Service & Operations</Text>
-          <TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="Email" autoCapitalize="none" />
-          <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Password" secureTextEntry />
-          <TouchableOpacity style={styles.primaryBtn} onPress={() => setIsAuth(true)}>
-            <Text style={styles.primaryBtnText}>Login</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+      <>
+        <StatusBar barStyle="light-content" backgroundColor="#07152E" />
+        <TechSplashScreen onContinue={() => navigate('Login', true)} />
+      </>
     );
   }
 
+  if (screen === 'Register') {
+    return (
+      <>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+        <TechRegisterScreen
+          onRegisterSuccess={() => navigate('Login', true)}
+          onBackToLogin={() => goBack() || navigate('Login', true)}
+        />
+      </>
+    );
+  }
+
+  if (screen === 'Login' || !user) {
+    return (
+      <>
+        <StatusBar barStyle="light-content" backgroundColor="#07152E" />
+        <TechLoginScreen
+          onLogin={(u) => {
+            setUser(u);
+            navigate('Home', true);
+          }}
+          onRegisterPress={() => navigate('Register')}
+        />
+      </>
+    );
+  }
+
+  const showBottomNav = Boolean(user) && !['Splash', 'Login', 'Register'].includes(screen);
+  const activeJob = jobs.find((j) => j.id === selectedJobId);
+
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>CCCP Technician</Text>
-        <TouchableOpacity
-          onPress={() => setOnline((o) => !o)}
-          style={[styles.statusPill, { backgroundColor: online ? '#10B981' : '#64748B' }]}
-        >
-          <Text style={styles.statusPillText}>{online ? 'Online' : 'Offline'}</Text>
-        </TouchableOpacity>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+
+      <View style={{ flex: 1 }}>
+        {screen === 'Home' && (
+          <TechDashboardScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            user={user}
+            available={available}
+            onToggleAvailable={() => setAvailable((a) => !a)}
+            jobs={jobs}
+            onOpenJob={handleOpenJob}
+            onNavigate={(next) => navigate(next)}
+          />
+        )}
+        {screen === 'Jobs' && (
+          <TechJobsScreen jobs={jobs} onOpenJob={handleOpenJob} />
+        )}
+        {screen === 'JobDetails' && (
+          <TechJobDetailsScreen
+            job={activeJob}
+            onBack={() => goBack() || navigate('Jobs', true)}
+            onAdvanceStage={handleAdvanceStage}
+          />
+        )}
+        {screen === 'Schedule' && (
+          <TechScheduleScreen
+            available={available}
+            onToggleAvailable={() => setAvailable((a) => !a)}
+          />
+        )}
+        {screen === 'Earnings' && <TechEarningsScreen earnings={earnings} />}
+        {screen === 'Profile' && (
+          <TechProfileScreen
+            user={user}
+            available={available}
+            jobs={jobs}
+            onUpdateUser={(updated) => setUser((prev) => ({ ...(prev || {}), ...updated }))}
+            onNavigate={(next) => navigate(next)}
+            onLogout={() => setLogoutModalVisible(true)}
+          />
+        )}
+        {screen === 'Notifications' && (
+          <TechNotificationsScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            onSelectNotification={(n) => n.target && navigate(n.target)}
+            onBack={() => goBack() || navigate('Home', true)}
+          />
+        )}
       </View>
 
-      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 24 }}>
-        {tab === 'home' && (
-          <View style={styles.section}>
-            <View style={styles.heroCard}>
-              <Text style={styles.heroTitle}>Welcome, Rajesh Kumar</Text>
-              <Text style={styles.heroSub}>TECH-2041 • Bengaluru</Text>
-            </View>
-            <View style={styles.kpiGrid}>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>Active Jobs</Text>
-                <Text style={styles.kpiVal}>{jobs.filter((j) => j.status !== 'Completed').length}</Text>
-              </View>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>Total Earnings</Text>
-                <Text style={styles.kpiVal}>₹1,830</Text>
-              </View>
-            </View>
-          </View>
-        )}
-
-        {tab === 'jobs' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionHeading}>My Jobs ({jobs.length})</Text>
-            {jobs.map((j) => (
-              <View key={j.id} style={styles.card}>
-                <Text style={styles.cardTitle}>{j.id} • {j.vehicle}</Text>
-                <Text style={styles.cardSub}>{j.customer} • {j.service} • {j.status}</Text>
-                {j.status !== 'Completed' && (
-                  <TouchableOpacity
-                    style={[styles.primaryBtn, { marginTop: 10 }]}
-                    onPress={() =>
-                      setJobs((prev) => prev.map((x) => (x.id === j.id ? { ...x, status: 'Completed' } : x)))
-                    }
-                  >
-                    <Text style={styles.primaryBtnText}>Mark Completed</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'schedule' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionHeading}>Today&apos;s Schedule</Text>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>08:30 AM – 07:30 PM</Text>
-              <Text style={styles.cardSub}>Indiranagar Hub • Regular Shift</Text>
-            </View>
-          </View>
-        )}
-
-        {tab === 'account' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionHeading}>Technician Profile</Text>
-            <TouchableOpacity style={styles.logoutBtn} onPress={() => setIsAuth(false)}>
-              <LogOut size={16} color="#DC2626" strokeWidth={1.75} />
-              <Text style={styles.logoutText}>Logout</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </ScrollView>
-
-      <View style={styles.bottomNav}>
-        {[
-          { id: 'home', label: 'Home', icon: Home },
-          { id: 'jobs', label: 'Jobs', icon: Wrench },
-          { id: 'schedule', label: 'Schedule', icon: Calendar },
-          { id: 'account', label: 'Account', icon: User },
-        ].map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <TouchableOpacity key={t.id} style={styles.navItem} onPress={() => setTab(t.id)}>
-              <Icon size={20} color={active ? '#0F766E' : '#94A3B8'} strokeWidth={1.75} />
-              <Text style={[styles.navLabel, active && styles.navLabelActive]}>{t.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
+      {showBottomNav && (
+        <View style={styles.bottomNav}>
+          {[
+            { id: 'Home', label: 'Home', icon: Home },
+            { id: 'Jobs', label: 'Jobs', icon: Briefcase },
+            { id: 'Schedule', label: 'Schedule', icon: Calendar },
+            { id: 'Earnings', label: 'Earnings', icon: Wallet },
+            { id: 'Profile', label: 'Profile', icon: User },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = screen === t.id;
+            return (
+              <TouchableOpacity
+                key={t.id}
+                style={[styles.navItem, active && styles.navItemActive]}
+                onPress={() => navigate(t.id)}
+              >
+                <Icon size={19} color={active ? COLORS.white : '#64748B'} strokeWidth={1.9} />
+                <Text style={[styles.navLabel, active && styles.navLabelActive]} numberOfLines={1}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
       </View>
+      )}
+
+      <Modal visible={exitModalVisible} transparent animationType="fade" onRequestClose={() => setExitModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Exit Application?</Text>
+            <Text style={styles.modalMessage}>Are you sure you want to exit the CCCP Technician App?</Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setExitModalVisible(false)}>
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirmBtn}
+                onPress={() => {
+                  setExitModalVisible(false);
+                  BackHandler.exitApp();
+                }}
+              >
+                <Text style={styles.modalConfirmText}>Exit</Text>
+              </TouchableOpacity>
+              {screen === 'Notifications' && (
+          <TechNotificationsScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            onSelectNotification={(n) => n.target && navigate(n.target)}
+            onBack={() => navigate('Home')}
+          />
+        )}
+      </View>
+            {screen === 'Notifications' && (
+          <TechNotificationsScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            onSelectNotification={(n) => n.target && navigate(n.target)}
+            onBack={() => navigate('Home')}
+          />
+        )}
+      </View>
+          {screen === 'Notifications' && (
+          <TechNotificationsScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            onSelectNotification={(n) => n.target && navigate(n.target)}
+            onBack={() => navigate('Home')}
+          />
+        )}
+      </View>
+      </Modal>
+
+      <Modal visible={logoutModalVisible} transparent animationType="fade" onRequestClose={() => setLogoutModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Logout?</Text>
+            <Text style={styles.modalMessage}>Are you sure you want to logout from your technician account?</Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setLogoutModalVisible(false)}>
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirmBtn}
+                onPress={() => {
+                  setLogoutModalVisible(false);
+                  setUser(null);
+                  navigate('Login', true);
+                }}
+              >
+                <Text style={styles.modalConfirmText}>Logout</Text>
+              </TouchableOpacity>
+              {screen === 'Notifications' && (
+          <TechNotificationsScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            onSelectNotification={(n) => n.target && navigate(n.target)}
+            onBack={() => navigate('Home')}
+          />
+        )}
+      </View>
+            {screen === 'Notifications' && (
+          <TechNotificationsScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            onSelectNotification={(n) => n.target && navigate(n.target)}
+            onBack={() => navigate('Home')}
+          />
+        )}
+      </View>
+          {screen === 'Notifications' && (
+          <TechNotificationsScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            onSelectNotification={(n) => n.target && navigate(n.target)}
+            onBack={() => navigate('Home')}
+          />
+        )}
+      </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  authContainer: { flex: 1, backgroundColor: '#F8FAFC', justifyContent: 'center', padding: 20 },
-  authCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 24, borderWidth: 1, borderColor: '#E2E8F0' },
-  logoBox: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#0F766E', alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginBottom: 12 },
-  authTitle: { fontSize: 22, fontWeight: '800', color: '#0F172A', textAlign: 'center' },
-  authSub: { fontSize: 12, color: '#64748B', textAlign: 'center', marginBottom: 20 },
-  input: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, padding: 12, fontSize: 14, marginBottom: 12 },
-  primaryBtn: { backgroundColor: '#0F766E', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
-  primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  header: { height: 56, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerTitle: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
-  statusPill: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 14 },
-  statusPillText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  content: { flex: 1 },
-  section: { padding: 16, gap: 12 },
-  heroCard: { backgroundColor: '#0F766E', borderRadius: 16, padding: 18 },
-  heroTitle: { fontSize: 20, fontWeight: '800', color: '#FFFFFF' },
-  heroSub: { fontSize: 12, color: '#CCFBF1', marginTop: 4 },
-  kpiGrid: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  kpiCard: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E2E8F0' },
-  kpiLabel: { fontSize: 11, color: '#64748B', fontWeight: '600' },
-  kpiVal: { fontSize: 20, fontWeight: '800', color: '#0F172A', marginTop: 4 },
-  sectionHeading: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
-  card: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E2E8F0' },
-  cardTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
-  cardSub: { fontSize: 12, color: '#64748B', marginTop: 4 },
-  logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, padding: 13 },
-  logoutText: { color: '#DC2626', fontWeight: '700', fontSize: 14 },
-  bottomNav: { height: 60, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  navItem: { alignItems: 'center', justifyContent: 'center' },
-  navLabel: { fontSize: 10, color: '#94A3B8', marginTop: 2 },
-  navLabelActive: { color: '#0F766E', fontWeight: '700' },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  bottomNav: {
+    position: 'absolute',
+    bottom: 14,
+    left: 14,
+    right: 14,
+    backgroundColor: COLORS.white,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    elevation: 10,
+  },
+  navItem: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
+  navItemActive: { backgroundColor: COLORS.primary, paddingHorizontal: 14 },
+  navLabel: { fontSize: 10, color: '#64748B', marginTop: 2, fontWeight: '600' },
+  navLabelActive: { color: COLORS.white, fontWeight: '800' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  modalCard: { width: '100%', backgroundColor: COLORS.white, borderRadius: 24, padding: 22, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border },
+  modalTitle: { fontSize: 19, fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center' },
+  modalMessage: { fontSize: 13, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6, marginBottom: 20, lineHeight: 19 },
+  modalActions: { flexDirection: 'row', gap: 12, width: '100%' },
+  modalCancelBtn: { flex: 1, borderRadius: 22, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.background },
+  modalCancelText: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  modalConfirmBtn: { flex: 1, borderRadius: 22, paddingVertical: 12, alignItems: 'center', backgroundColor: COLORS.primary },
+  modalConfirmText: { fontSize: 14, fontWeight: '800', color: COLORS.white },
 });

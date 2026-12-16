@@ -1,6 +1,6 @@
 import express from 'express';
 import { verifyJWT, authorizeRoles } from '../middleware/auth.js';
-import Franchise from '../models/Franchise.js';
+import { Franchise } from '../models/Franchise.js';
 import ServiceBooking from '../models/ServiceBooking.js';
 import User from '../models/User.js';
 import Inventory from '../models/Inventory.js';

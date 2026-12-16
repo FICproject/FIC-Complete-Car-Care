@@ -817,8 +817,9 @@ export function ServicesPage() {
                 <p className="text-sm text-slate-600 mt-2 flex-1">{srv.shortDesc}</p>
                 <div className="mt-4 pt-4 border-t flex items-center justify-between">
                   <span className="text-lg font-extrabold text-[#171717]">₹{srv.price.toLocaleString()}</span>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Link to={`/services/${srv.id}`} onClick={(e) => e.stopPropagation()} className="px-3 py-2 rounded-xl border text-xs font-semibold">View Details</Link>
+                    <Link to={`/centers?service=${srv.id}`} onClick={(e) => e.stopPropagation()} className="px-3 py-2 rounded-xl border border-[#E5091B] text-[#E5091B] text-xs font-semibold">Find Service Centers</Link>
                     <Link to={`/book?service=${srv.id}`} onClick={(e) => e.stopPropagation()} className="px-3 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">Book Now</Link>
                   </div>
                 </div>
@@ -852,9 +853,14 @@ export function ServiceDetailsPage() {
                 <li key={i} className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600" /> {i}</li>
               ))}
             </ul>
-            <Link to={`/book?service=${service.id}`} className="inline-block w-full text-center py-3 rounded-xl bg-[#E5091B] text-white font-semibold">
-              Book This Service
-            </Link>
+            <div className="flex gap-3">
+              <Link to={`/centers?service=${service.id}`} className="inline-block flex-1 text-center py-3 rounded-xl border border-[#E5091B] text-[#E5091B] font-semibold">
+                Find Service Centers
+              </Link>
+              <Link to={`/book?service=${service.id}`} className="inline-block flex-1 text-center py-3 rounded-xl bg-[#E5091B] text-white font-semibold">
+                Book Now
+              </Link>
+            </div>
           </div>
         </div>
       </div>

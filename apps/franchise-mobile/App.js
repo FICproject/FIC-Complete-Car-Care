@@ -1,202 +1,382 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   SafeAreaView,
   View,
   Text,
-  TextInput,
   TouchableOpacity,
-  ScrollView,
   StyleSheet,
-  Alert,
   StatusBar,
+  BackHandler,
+  Modal,
+  Alert,
 } from 'react-native';
+import { Home, Calendar, Users, Wallet, User } from 'lucide-react-native';
+import { COLORS } from './src/theme/colors';
+import { initPushNotifications } from './src/services/pushNotificationService';
+import { FranchiseDialog } from './src/components/FranchiseDialog';
 import {
-  LayoutDashboard,
-  CalendarCheck,
-  AlertTriangle,
-  Users,
-  Menu,
-  Building2,
-  Bell,
-  LogOut,
-} from 'lucide-react-native';
+  FranchiseSplashScreen,
+  FranchiseLoginScreen,
+  FranchiseRegisterScreen,
+} from './src/screens/FranchiseSplashAndAuth';
+import FranchiseDashboardScreen from './src/screens/FranchiseDashboardScreen';
+import FranchiseSidebarDrawer from './src/components/FranchiseSidebarDrawer';
+import FranchiseStoreScreen from './src/screens/FranchiseStoreScreen';
+import {
+  FranchiseEmergencyScreen,
+  FranchiseVehiclesScreen,
+  FranchiseCustomersScreen,
+  FranchiseReportsScreen,
+  FranchiseNotificationsScreen,
+  FranchiseSettingsScreen,
+} from './src/screens/FranchiseDedicatedScreens';
+import {
+  FranchiseBookingsScreen,
+  FranchiseTechniciansScreen,
+  FranchiseRevenueScreen,
+} from './src/screens/FranchiseOperationsScreens';
+import FranchiseProfileScreen from './src/screens/FranchiseProfileScreen';
+
+const MAIN_SCREENS = ['Home', 'Bookings', 'Technicians', 'Revenue', 'Profile', 'Login'];
 
 export default function App() {
-  const [isAuth, setIsAuth] = useState(false);
-  const [email, setEmail] = useState('owner@cccp.in');
-  const [password, setPassword] = useState('franchise123');
-  const [tab, setTab] = useState('dashboard'); // 'dashboard' | 'bookings' | 'emergency' | 'operations' | 'more'
+  const [screen, setScreen] = useState('Splash');
+  const [history, setHistory] = useState([]);
+  const [user, setUser] = useState(null);
+  const [exitModalVisible, setExitModalVisible] = useState(false);
+  const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [appDialog, setAppDialog] = useState({ visible: false, title: '', message: '', type: 'info' });
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [notifications, setNotifications] = useState([
+    { id: 'N1', title: 'New Booking #CCCP9042', desc: 'Battery Jump Start requested by Priya Nair', time: '5 mins ago', read: false, target: 'Bookings' },
+    { id: 'N2', title: 'Low Stock Alert', desc: 'OEM Oil Filter stock is below 5 units', time: '1 hr ago', read: false, target: 'Inventory' },
+    { id: 'N3', title: 'Payment Received', desc: '₹1,999 settled for #CCCP9040', time: '2 hrs ago', read: true, target: 'Revenue' },
+  ]);
+  const markAllRead = () => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  const markRead = (id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
 
   const [bookings, setBookings] = useState([
-    { id: 'BK-2026-9067', customer: 'Aarav Sharma', vehicle: 'Hyundai Creta', status: 'Pending' },
-    { id: 'BK-2026-8841', customer: 'Priya Nair', vehicle: 'Maruti Swift', status: 'In Progress' },
-  ]);
-  const [emergency] = useState([
-    { id: 'EMG-2026-401', customer: 'Aarav Sharma', service: 'Towing Service', status: 'New' },
+    {
+      id: 'CCCP9041',
+      service: 'Periodic Maintenance',
+      customer: 'Arun Sharma',
+      vehicle: 'KA 01 AB 1234',
+      technician: 'Rajesh Kumar',
+      amount: '3,999',
+      status: 'In Progress',
+    },
+    {
+      id: 'CCCP9042',
+      service: 'Battery Jump Start',
+      customer: 'Priya Nair',
+      vehicle: 'KA 05 MN 9876',
+      technician: '',
+      amount: '499',
+      status: 'Pending',
+    },
+    {
+      id: 'CCCP9043',
+      service: 'AC Service',
+      customer: 'Vikram Rao',
+      vehicle: 'KA 03 CD 5544',
+      technician: 'Karthik S',
+      amount: '1,999',
+      status: 'Completed',
+    },
   ]);
 
-  if (!isAuth) {
+  const [technicians, setTechnicians] = useState([
+    { id: 't1', name: 'Rajesh Kumar', skills: 'Engine, AC & Roadside', rating: '4.9', available: true },
+    { id: 't2', name: 'Karthik S', skills: 'Brakes & Electrical', rating: '4.8', available: true },
+    { id: 't3', name: 'Manoj Gowda', skills: 'Detailing & Tyres', rating: '4.7', available: false },
+  ]);
+
+  const navigate = (nextScreen, resetHistory = false) => {
+    if (resetHistory) {
+      setHistory([]);
+    } else if (screen !== nextScreen) {
+      setHistory((prev) => [...prev, screen]);
+    }
+    setScreen(nextScreen);
+  };
+
+  const goBack = () => {
+    if (history.length > 0) {
+      const prev = history[history.length - 1];
+      setHistory((h) => h.slice(0, -1));
+      setScreen(prev);
+      return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    let cleanup = () => {};
+    initPushNotifications((data) => {
+      if (data?.screen) navigate(data.screen);
+    }).then((fn) => {
+      if (typeof fn === 'function') cleanup = fn;
+    });
+    return () => cleanup();
+  }, []);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (drawerOpen) {
+        setDrawerOpen(false);
+        return true;
+      }
+      if (exitModalVisible) {
+        setExitModalVisible(false);
+        return true;
+      }
+      if (logoutModalVisible) {
+        setLogoutModalVisible(false);
+        return true;
+      }
+      if (screen === 'Splash') {
+        BackHandler.exitApp();
+        return true;
+      }
+      if (goBack()) return true;
+      setExitModalVisible(true);
+      return true;
+    });
+    return () => sub.remove();
+  }, [screen, history, drawerOpen, exitModalVisible, logoutModalVisible]);
+
+  const handleAssignTech = (bookingId) => {
+    const online = technicians.find((t) => t.available);
+    if (!online) {
+      setAppDialog({
+        visible: true,
+        title: 'No Technician Online',
+        message: 'Please mark a technician online first.',
+        type: 'error',
+      });
+      return;
+    }
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, technician: online.name, status: 'In Progress' } : b))
+    );
+    setAppDialog({
+      visible: true,
+      title: 'Technician Assigned',
+      message: `${online.name} assigned to #${bookingId}.`,
+      type: 'success',
+    });
+  };
+
+  if (screen === 'Splash') {
     return (
-      <SafeAreaView style={styles.authContainer}>
-        <StatusBar barStyle="dark-content" />
-        <View style={styles.authCard}>
-          <View style={styles.logoBox}>
-            <Building2 size={28} color="#FFFFFF" strokeWidth={1.75} />
-          </View>
-          <Text style={styles.authTitle}>CCCP Franchise</Text>
-          <Text style={styles.authSub}>Indiranagar Hub Operations</Text>
-          <TextInput style={styles.input} value={email} onChangeText={setEmail} placeholder="Email" autoCapitalize="none" />
-          <TextInput style={styles.input} value={password} onChangeText={setPassword} placeholder="Password" secureTextEntry />
-          <TouchableOpacity style={styles.primaryBtn} onPress={() => setIsAuth(true)}>
-            <Text style={styles.primaryBtnText}>Login</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+      <>
+        <StatusBar barStyle="light-content" backgroundColor={COLORS.accent} />
+        <FranchiseSplashScreen onContinue={() => navigate('Login', true)} />
+      </>
     );
   }
 
+  if (screen === 'Register') {
+    return (
+      <>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+        <FranchiseRegisterScreen
+          onRegisterSuccess={() => navigate('Login', true)}
+          onBackToLogin={() => goBack() || navigate('Login', true)}
+        />
+      </>
+    );
+  }
+
+  if (screen === 'Login' || !user) {
+    return (
+      <>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+        <FranchiseLoginScreen
+          onLogin={(u) => {
+            setUser(u);
+            navigate('Home', true);
+          }}
+          onRegisterPress={() => navigate('Register')}
+        />
+      </>
+    );
+  }
+
+  const showBottomNav = Boolean(user) && !drawerOpen && !['Splash', 'Login', 'Register'].includes(screen);
+
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" />
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>CCCP Franchise</Text>
-        <TouchableOpacity onPress={() => setTab('emergency')} style={styles.sosBadge}>
-          <AlertTriangle size={14} color="#DC2626" strokeWidth={1.75} />
-          <Text style={styles.sosBadgeText}>SOS ({emergency.length})</Text>
-        </TouchableOpacity>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+
+      <View style={{ flex: 1 }}>
+        {screen === 'Home' && (
+          <FranchiseDashboardScreen
+            onOpenMenu={() => setDrawerOpen(true)}
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            user={user}
+            bookings={bookings}
+            technicians={technicians}
+            onNavigate={(next) => navigate(next)}
+          />
+        )}
+        {screen === 'Bookings' && (
+          <FranchiseBookingsScreen bookings={bookings} onAssignTech={handleAssignTech} />
+        )}
+        {screen === 'Technicians' && (
+          <FranchiseTechniciansScreen
+            technicians={technicians}
+            onToggleTech={(id) =>
+              setTechnicians((prev) => prev.map((t) => (t.id === id ? { ...t, available: !t.available } : t)))
+            }
+          />
+        )}
+        {screen === 'Revenue' && <FranchiseRevenueScreen />}
+        {screen === 'Profile' && (
+          <FranchiseProfileScreen user={user} onLogout={() => setLogoutModalVisible(true)} />
+        )}
+        {screen === 'EmergencyBookings' && <FranchiseEmergencyScreen bookings={bookings} onBack={() => navigate('Home')} />}
+        {screen === 'Vehicles' && <FranchiseVehiclesScreen bookings={bookings} onBack={() => navigate('Home')} />}
+        {screen === 'Customers' && <FranchiseCustomersScreen bookings={bookings} onBack={() => navigate('Home')} />}
+        {screen === 'Inventory' && <FranchiseStoreScreen user={user} onBack={() => navigate('Home')} />}
+        {screen === 'Reports' && <FranchiseReportsScreen bookings={bookings} onBack={() => navigate('Home')} />}
+        {screen === 'Notifications' && (
+          <FranchiseNotificationsScreen
+            notifications={notifications}
+            onMarkAllRead={markAllRead}
+            onMarkRead={markRead}
+            onBack={() => navigate('Home')}
+          />
+        )}
+        {screen === 'Settings' && <FranchiseSettingsScreen onBack={() => navigate('Home')} />}
       </View>
 
-      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 24 }}>
-        {tab === 'dashboard' && (
-          <View style={styles.section}>
-            <View style={styles.heroCard}>
-              <Text style={styles.heroTitle}>Franchise Dashboard</Text>
-              <Text style={styles.heroSub}>Indiranagar Hub • Hub Online</Text>
-            </View>
-            <View style={styles.kpiGrid}>
-              {[
-                { label: 'Total Bookings', value: String(bookings.length) },
-                { label: 'Pending', value: String(bookings.filter((b) => b.status === 'Pending').length) },
-                { label: 'Emergency', value: String(emergency.length) },
-                { label: 'Technicians', value: '2/4' },
-              ].map((k) => (
-                <View key={k.label} style={styles.kpiCard}>
-                  <Text style={styles.kpiLabel}>{k.label}</Text>
-                  <Text style={styles.kpiVal}>{k.value}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        )}
+      {showBottomNav && (
+        <View style={styles.bottomNav}>
+          {[
+            { id: 'Home', label: 'Home', icon: Home },
+            { id: 'Bookings', label: 'Bookings', icon: Calendar },
+            { id: 'Technicians', label: 'Techs', icon: Users },
+            { id: 'Revenue', label: 'Revenue', icon: Wallet },
+            { id: 'Profile', label: 'Profile', icon: User },
+          ].map((t) => {
+            const Icon = t.icon;
+            const active = screen === t.id;
+            return (
+              <TouchableOpacity
+                key={t.id}
+                style={[styles.navItem, active && styles.navItemActive]}
+                onPress={() => navigate(t.id)}
+              >
+                <Icon size={19} color={active ? COLORS.white : '#64748B'} strokeWidth={1.9} />
+                <Text style={[styles.navLabel, active && styles.navLabelActive]} numberOfLines={1}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
 
-        {tab === 'bookings' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionHeading}>Service Bookings</Text>
-            {bookings.map((b) => (
-              <View key={b.id} style={styles.card}>
-                <Text style={styles.cardTitle}>{b.customer} • {b.vehicle}</Text>
-                <Text style={styles.cardSub}>{b.id} • {b.status}</Text>
-                {b.status === 'Pending' && (
-                  <TouchableOpacity
-                    style={[styles.primaryBtn, { marginTop: 10 }]}
-                    onPress={() =>
-                      setBookings((prev) => prev.map((x) => (x.id === b.id ? { ...x, status: 'Confirmed' } : x)))
-                    }
-                  >
-                    <Text style={styles.primaryBtnText}>Accept Booking</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'emergency' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionHeading}>Emergency Bookings</Text>
-            {emergency.map((e) => (
-              <View key={e.id} style={styles.card}>
-                <Text style={styles.cardTitle}>{e.service} ({e.id})</Text>
-                <Text style={styles.cardSub}>{e.customer} • {e.status}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'operations' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionHeading}>Technicians & Inventory</Text>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Ramesh Kumar (TECH-101)</Text>
-              <Text style={styles.cardSub}>Available • Completed Jobs: 142</Text>
+      <Modal visible={exitModalVisible} transparent animationType="fade" onRequestClose={() => setExitModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Exit Application?</Text>
+            <Text style={styles.modalMessage}>Are you sure you want to exit the Franchise Owner App?</Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setExitModalVisible(false)}>
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirmBtn}
+                onPress={() => {
+                  setExitModalVisible(false);
+                  BackHandler.exitApp();
+                }}
+              >
+                <Text style={styles.modalConfirmText}>Exit</Text>
+              </TouchableOpacity>
             </View>
           </View>
-        )}
+        </View>
+      </Modal>
 
-        {tab === 'more' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionHeading}>Account & Finance</Text>
-            <TouchableOpacity style={styles.logoutBtn} onPress={() => setIsAuth(false)}>
-              <LogOut size={16} color="#DC2626" strokeWidth={1.75} />
-              <Text style={styles.logoutText}>Logout</Text>
-            </TouchableOpacity>
+      <Modal visible={logoutModalVisible} transparent animationType="fade" onRequestClose={() => setLogoutModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Logout?</Text>
+            <Text style={styles.modalMessage}>Are you sure you want to logout from your franchise account?</Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setLogoutModalVisible(false)}>
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.modalConfirmBtn}
+                onPress={() => {
+                  setLogoutModalVisible(false);
+                  setUser(null);
+                  navigate('Login', true);
+                }}
+              >
+                <Text style={styles.modalConfirmText}>Logout</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-        )}
-      </ScrollView>
-
-      <View style={styles.bottomNav}>
-        {[
-          { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-          { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
-          { id: 'emergency', label: 'Emergency', icon: AlertTriangle },
-          { id: 'operations', label: 'Ops', icon: Users },
-          { id: 'more', label: 'More', icon: Menu },
-        ].map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <TouchableOpacity key={t.id} style={styles.navItem} onPress={() => setTab(t.id)}>
-              <Icon size={20} color={active ? '#2563EB' : '#94A3B8'} strokeWidth={1.75} />
-              <Text style={[styles.navLabel, active && styles.navLabelActive]}>{t.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+        </View>
+      </Modal>
+      <FranchiseSidebarDrawer
+        visible={drawerOpen}
+        user={user}
+        activeScreen={screen}
+        onClose={() => setDrawerOpen(false)}
+        onSelectScreen={(target) => navigate(target)}
+        onLogout={() => {
+          setUser(null);
+          navigate('Login');
+        }}
+      />
+      <FranchiseDialog
+        visible={appDialog.visible}
+        title={appDialog.title}
+        message={appDialog.message}
+        type={appDialog.type}
+        onConfirm={() => setAppDialog((d) => ({ ...d, visible: false }))}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  authContainer: { flex: 1, backgroundColor: '#F8FAFC', justifyContent: 'center', padding: 20 },
-  authCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 24, borderWidth: 1, borderColor: '#E2E8F0' },
-  logoBox: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginBottom: 12 },
-  authTitle: { fontSize: 22, fontWeight: '800', color: '#0F172A', textAlign: 'center' },
-  authSub: { fontSize: 12, color: '#64748B', textAlign: 'center', marginBottom: 20 },
-  input: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, padding: 12, fontSize: 14, marginBottom: 12 },
-  primaryBtn: { backgroundColor: '#2563EB', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
-  primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  header: { height: 56, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E2E8F0', paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerTitle: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
-  sosBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF2F2', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 },
-  sosBadgeText: { color: '#DC2626', fontSize: 12, fontWeight: '700' },
-  content: { flex: 1 },
-  section: { padding: 16, gap: 12 },
-  heroCard: { backgroundColor: '#1E293B', borderRadius: 16, padding: 18 },
-  heroTitle: { fontSize: 20, fontWeight: '800', color: '#FFFFFF' },
-  heroSub: { fontSize: 12, color: '#CBD5E1', marginTop: 4 },
-  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
-  kpiCard: { width: '48%', backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E2E8F0' },
-  kpiLabel: { fontSize: 11, color: '#64748B', fontWeight: '600' },
-  kpiVal: { fontSize: 20, fontWeight: '800', color: '#0F172A', marginTop: 4 },
-  sectionHeading: { fontSize: 15, fontWeight: '800', color: '#0F172A' },
-  card: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: '#E2E8F0' },
-  cardTitle: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
-  cardSub: { fontSize: 12, color: '#64748B', marginTop: 4 },
-  logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, padding: 13 },
-  logoutText: { color: '#DC2626', fontWeight: '700', fontSize: 14 },
-  bottomNav: { height: 60, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  navItem: { alignItems: 'center', justifyContent: 'center' },
-  navLabel: { fontSize: 10, color: '#94A3B8', marginTop: 2 },
-  navLabelActive: { color: '#2563EB', fontWeight: '700' },
+  container: { flex: 1, backgroundColor: COLORS.background },
+  bottomNav: {
+    position: 'absolute',
+    bottom: 14,
+    left: 14,
+    right: 14,
+    backgroundColor: COLORS.white,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    elevation: 10,
+  },
+  navItem: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
+  navItemActive: { backgroundColor: COLORS.primary, paddingHorizontal: 14 },
+  navLabel: { fontSize: 10, color: '#64748B', marginTop: 2, fontWeight: '600' },
+  navLabelActive: { color: COLORS.white, fontWeight: '800' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  modalCard: { width: '100%', backgroundColor: COLORS.white, borderRadius: 24, padding: 22, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border },
+  modalTitle: { fontSize: 19, fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center' },
+  modalMessage: { fontSize: 13, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6, marginBottom: 20, lineHeight: 19 },
+  modalActions: { flexDirection: 'row', gap: 12, width: '100%' },
+  modalCancelBtn: { flex: 1, borderRadius: 22, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.background },
+  modalCancelText: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  modalConfirmBtn: { flex: 1, borderRadius: 22, paddingVertical: 12, alignItems: 'center', backgroundColor: COLORS.primary },
+  modalConfirmText: { fontSize: 14, fontWeight: '800', color: COLORS.white },
 });
