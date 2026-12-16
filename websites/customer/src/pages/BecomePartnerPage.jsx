@@ -115,7 +115,7 @@ export default function BecomePartnerPage() {
           alt="CCCP Automotive Workshop"
           className="absolute inset-0 w-full h-full object-cover opacity-35"
         />
-        <div className="relative max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 py-20 lg:py-24">
+        <div className="relative max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 py-20 lg:py-24">
           <span className="inline-block px-3.5 py-1 rounded-full bg-[#E5091B]/20 border border-[#E5091B]/40 text-red-300 text-xs font-bold uppercase tracking-wider mb-4">
             CCCP Franchise Partnership
           </span>
@@ -137,7 +137,7 @@ export default function BecomePartnerPage() {
 
       {/* Section 2: Why Become a CCCP Partner */}
       <section id="benefits" className="py-16 bg-[#F5F5F5]">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14">
           <h2 className="text-3xl font-bold text-[#171717] mb-8">Why Become a CCCP Partner?</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {[
@@ -165,7 +165,7 @@ export default function BecomePartnerPage() {
 
       {/* Section 3: Partnership Opportunities */}
       <section className="py-16 bg-white">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
           <h2 className="text-3xl font-bold text-[#171717] mb-8">Partnership Opportunities</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {[
@@ -188,7 +188,7 @@ export default function BecomePartnerPage() {
 
       {/* Section 4: How It Works */}
       <section className="py-14 bg-[#171717] text-white">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14">
           <h2 className="text-3xl font-bold mb-8 text-center">How Partnership Onboarding Works</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {[

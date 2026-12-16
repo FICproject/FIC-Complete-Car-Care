@@ -41,11 +41,13 @@ const MENU_GROUPS = [
       { to: '/franchise/vehicles', label: 'Cars', icon: Car },
       { to: '/franchise/customers', label: 'Customers', icon: Users },
       { to: '/franchise/technicians', label: 'Technicians', icon: Wrench },
+      { to: '/franchise/services', label: 'Service Management', icon: Wrench },
       { to: '/franchise/inventory', label: 'Spare Parts', icon: Package },
       { to: '/franchise/finance', label: 'Earnings', icon: TrendingUp },
       { to: '/franchise/analytics', label: 'Reports', icon: BarChart3 },
       { to: '/franchise/notifications', label: 'Alerts', icon: Bell },
       { to: '/franchise/settings', label: 'Garage Settings', icon: Building2 },
+      { to: '/franchise/profile', label: 'Profile', icon: Building2 },
     ],
   },
 ];
@@ -133,11 +135,6 @@ export default function FranchiseLayout() {
         <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-3 space-y-4">
           {MENU_GROUPS.map((group) => (
             <div key={group.title} className="space-y-1">
-              {!collapsed && (
-                <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  {group.title}
-                </p>
-              )}
               {group.items.map((item) => {
                 const Icon = item.icon;
                 return (

@@ -860,4 +860,37 @@ router.put('/me/password', verifyJWT, async (req, res) => {
   }
 });
 
+router.post('/check-availability', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const rawPhone = String(req.body?.phone || '').replace(/\D/g, '');
+    const normalizedPhone = rawPhone.length > 10 ? rawPhone.slice(-10) : rawPhone;
+
+    const [emailUser, phoneUser] = await Promise.all([
+      email ? User.findOne({ email }).select('_id').lean() : null,
+      normalizedPhone
+        ? User.findOne({
+            $or: [
+              { phone: normalizedPhone },
+              { phone: `+91${normalizedPhone}` },
+              { phone: `91${normalizedPhone}` },
+            ],
+          })
+            .select('_id')
+            .lean()
+        : null,
+    ]);
+
+    return res.json({
+      success: true,
+      data: {
+        emailExists: Boolean(emailUser),
+        phoneExists: Boolean(phoneUser),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message || 'Availability check failed' });
+  }
+});
+
 export default router;

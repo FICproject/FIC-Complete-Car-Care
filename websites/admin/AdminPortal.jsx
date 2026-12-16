@@ -1162,7 +1162,27 @@ export function AdminPortal() {
                         <div className="text-xs text-red-700">Remarks: {f.rejectionReason}</div>
                       )}
                     </div>
-                    <button
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                          f.kycStatus === 'verified'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : f.kycStatus === 'rejected'
+                            ? 'bg-red-50 text-red-700 border-red-200'
+                            : f.kycStatus === 'suspended'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {f.kycStatus === 'verified'
+                          ? 'Approved'
+                          : f.kycStatus === 'rejected'
+                          ? 'Rejected'
+                          : f.kycStatus === 'suspended'
+                          ? 'Suspended'
+                          : 'Dismissed'}
+                      </span>
+                      <button
                       type="button"
                       onClick={() => openFranchiseInspector(f, 'overview', false)}
                       title="Inspect Application Details"
@@ -1172,6 +1192,7 @@ export function AdminPortal() {
                       <Eye size={14} strokeWidth={1.75} />
                       <span>Inspect</span>
                     </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -3366,6 +3387,50 @@ export function AdminPortal() {
                       className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0F294A]"
                     />
                     <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={!(f.email || f.ownerId?.email)}
+                        onClick={() => {
+                          const to = f.email || f.ownerId?.email || '';
+                          if (!to) return;
+                          const ownerName = f.ownerName || f.ownerId?.name || 'Franchise Partner';
+                          const bizName = f.garageName || f.workshopName || 'CCCP Hub';
+                          const regId = f.franchiseCode || f.applicationCode || f._id || '';
+                          const loc = [f.address, f.city, f.state, f.pincode].filter(Boolean).join(', ');
+                          const subject = 'Franchise Owner Registration Approval – CCCP';
+                          const body = [
+                            `Dear ${ownerName},`,
+                            '',
+                            'Congratulations!',
+                            '',
+                            'Your Franchise Owner registration with FIC Complete Car Care Project (CCCP) has been successfully approved by our Admin team.',
+                            '',
+                            'You can now access your Franchise Owner dashboard using your registered email address and password.',
+                            '',
+                            'Registration Details:',
+                            `- Franchise Owner Name: ${ownerName}`,
+                            `- Business Name: ${bizName}`,
+                            `- Registration ID: ${regId}`,
+                            `- Registered Email: ${to}`,
+                            `- Business Location: ${loc}`,
+                            '- Approval Status: Approved',
+                            '',
+                            'Welcome to the CCCP Franchise Network!',
+                            '',
+                            'Best Regards,',
+                            'CCCP Admin Team',
+                            'FIC Complete Car Care Project.',
+                          ].join('\n');
+                          window.open(
+                            `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+                            '_blank',
+                            'noopener,noreferrer'
+                          );
+                        }}
+                        className="px-4 py-2 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold whitespace-nowrap transition disabled:opacity-50"
+                      >
+                        Send Mail
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleFranchiseKyc(f, 'rejected', rejectionNote)}

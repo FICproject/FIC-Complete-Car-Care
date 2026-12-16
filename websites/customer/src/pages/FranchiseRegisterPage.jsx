@@ -328,8 +328,33 @@ export default function FranchiseRegisterPage() {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     if (!validateStep(step)) return;
+    if (step === 1) {
+      try {
+        const res = await fetch('/api/v1/auth/check-availability', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: form.email, phone: form.phone }),
+        });
+        const json = await res.json().catch(() => null);
+        if (res.ok && json?.success && json?.data) {
+          const dupErrors = {};
+          if (json.data.emailExists) {
+            dupErrors.email = 'This email address is already registered. Please use another email.';
+          }
+          if (json.data.phoneExists) {
+            dupErrors.phone = 'This mobile number is already registered. Please use another number.';
+          }
+          if (Object.keys(dupErrors).length > 0) {
+            setErrors((prev) => ({ ...prev, ...dupErrors }));
+            return;
+          }
+        }
+      } catch {
+        // Proceed if offline; backend submit will still validate
+      }
+    }
     setStep((s) => Math.min(4, s + 1));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -870,7 +895,27 @@ export default function FranchiseRegisterPage() {
                         type="text"
                         maxLength={6}
                         value={form.pincode}
-                        onChange={(e) => updateField('pincode', e.target.value.replace(/\D/g, ''))}
+                        onChange={async (e) => {
+                          const pin = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          updateField('pincode', pin);
+                          if (pin.length === 6) {
+                            try {
+                              const r = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
+                              const d = await r.json();
+                              const first = Array.isArray(d) ? d[0] : null;
+                              if (first?.Status === 'Success' && first.PostOffice?.length > 0) {
+                                const po = first.PostOffice[0];
+                                updateField('state', po.State || form.state);
+                                updateField('district', po.District || form.district);
+                                updateField('city', (po.Block && po.Block !== 'NA' ? po.Block : po.Division || po.District) || form.city);
+                              } else {
+                                setErrors((prev) => ({ ...prev, pincode: 'Invalid PIN Code. Please enter a valid Indian PIN Code.' }));
+                              }
+                            } catch {
+                              // Allow manual entry on network error
+                            }
+                          }
+                        }}
                         placeholder="560102"
                         className={`${INPUT_CLASS} pl-9 font-mono`}
                       />

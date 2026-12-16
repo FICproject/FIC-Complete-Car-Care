@@ -39,8 +39,18 @@ import {
 } from './pages/AccountAndBookingPages';
 
 function ProtectedRoute({ children }) {
-  const { isAuthenticated } = useCustomer();
+  const { isAuthenticated, isAuthChecking } = useCustomer();
   const location = useLocation();
+  if (isAuthChecking) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-slate-500">
+          <div className="w-8 h-8 border-2 border-[#E5091B] border-t-transparent rounded-full animate-spin" />
+          <p className="text-sm font-medium">Restoring your session...</p>
+        </div>
+      </div>
+    );
+  }
   if (!isAuthenticated) {
     const returnTo = `${location.pathname}${location.search}`;
     sessionStorage.setItem('cccp_return_to', returnTo);

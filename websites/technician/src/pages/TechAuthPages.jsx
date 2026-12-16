@@ -42,7 +42,7 @@ export function TechLoginPage() {
       {/* Left Hero Panel */}
       <div
         className="lg:col-span-7 relative bg-[#121A1D] text-white p-8 sm:p-12 flex flex-col justify-between overflow-hidden bg-cover bg-center min-h-[380px] lg:min-h-screen"
-        style={{ backgroundImage: "url('/images/tech-bg.jpg')" }}
+        style={{ backgroundImage: `url('${import.meta.env.BASE_URL}images/tech-bg.jpg')` }}
       >
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#121A1D]/95 via-[#121A1D]/70 to-[#109B76]/30" />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#121A1D]/90 via-transparent to-[#121A1D]/60" />

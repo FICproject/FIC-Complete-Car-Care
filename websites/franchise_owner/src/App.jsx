@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Building2,
   Eye,
@@ -23,6 +23,9 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { FranchiseProvider, useFranchise } from './store/franchiseStore';
+import { FranchiseRegisterPage } from './pages/FranchiseRegisterPage';
+import { ServiceManagementPage } from './pages/ServiceManagementPage';
+import FranchiseRegisterPageNew from './pages/FranchiseRegisterPage';
 import FranchiseLayout from './components/FranchiseLayout';
 import DashboardPage from './pages/DashboardPage';
 import { ServiceBookingsPage, JobManagementPage } from './pages/BookingsAndJobsPages';
@@ -147,7 +150,7 @@ function FranchiseLoginPage() {
       <div
         className="lg:col-span-7 relative bg-[#0A2A5E] text-white p-8 sm:p-12 flex flex-col justify-between overflow-hidden bg-no-repeat min-h-[420px] lg:min-h-screen"
         style={{
-          backgroundImage: "url('/images/franchise-bg.jpg')",
+          backgroundImage: `url('${import.meta.env.BASE_URL}images/franchise-bg.jpg')`,
           backgroundSize: '165% auto',
           backgroundPosition: 'left center',
         }}
@@ -220,7 +223,7 @@ function FranchiseLoginPage() {
           {/* Card Logo */}
           <div className="flex justify-center">
             <img
-              src="/images/franchise-logo.jpg"
+              src={`${import.meta.env.BASE_URL}images/franchise-logo.jpg`}
               alt="Car Care Franchise Partner"
               className="h-20 w-auto object-contain"
             />
@@ -662,12 +665,12 @@ function FranchiseLoginPage() {
                     </p>
                     <p className="text-xs text-slate-600">
                       New franchise partner?{' '}
-                      <a
-                        href="/franchise-register"
+                      <Link
+                        to="/franchise/register"
                         className="font-semibold text-[#0A2A5E] hover:text-[#2563EB] underline underline-offset-2"
                       >
                         Register Your Workshop
-                      </a>
+                      </Link>
                     </p>
                   </div>
                 </form>
@@ -693,6 +696,7 @@ export default function App() {
           <Route path="/franchise/login" element={<FranchiseLoginPage />} />
           <Route path="/franchise/forgot-password" element={<FranchiseForgotPasswordPage />} />
           <Route path="/franchise/reset-password" element={<FranchiseResetPasswordPage />} />
+          <Route path="/franchise/register" element={<FranchiseRegisterPageNew />} />
           <Route
             path="/franchise"
             element={
@@ -708,6 +712,7 @@ export default function App() {
             <Route path="bookings" element={<ServiceBookingsPage />} />
             <Route path="jobs" element={<JobManagementPage />} />
             <Route path="technicians" element={<TechniciansHub />} />
+            <Route path="services" element={<ServiceManagementPage />} />
             <Route path="schedule" element={<ScheduleManagementPage />} />
             <Route path="vehicles" element={<VehicleManagementPage />} />
             <Route path="inventory" element={<InventoryPage />} />

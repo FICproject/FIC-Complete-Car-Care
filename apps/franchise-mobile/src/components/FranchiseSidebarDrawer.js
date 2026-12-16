@@ -37,6 +37,7 @@ const MENU_ITEMS = [
   { id: 'Vehicles', label: 'Vehicles', icon: Car, target: 'Vehicles' },
   { id: 'Customers', label: 'Customers', icon: Users, target: 'Customers' },
   { id: 'Technicians', label: 'Technicians', icon: Wrench, target: 'Technicians' },
+  { id: 'ServiceManagement', label: 'Service Management', icon: Wrench, target: 'ServiceManagement' },
   { id: 'Inventory', label: 'Franchise Store', icon: ShoppingBag, target: 'Inventory' },
   { id: 'Finance', label: 'Finance', icon: Wallet, target: 'Revenue' },
   { id: 'Reports', label: 'Reports & Analytics', icon: BarChart2, target: 'Reports' },

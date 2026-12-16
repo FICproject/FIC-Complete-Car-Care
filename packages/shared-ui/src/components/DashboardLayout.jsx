@@ -267,7 +267,7 @@ export function DashboardLayout({
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
       {/* Tall Rich Royal-Indigo Executive Header (No Breadcrumb Path) */}
-      <header className="sticky top-0 z-30 h-20 bg-gradient-to-r from-[#232A60] via-[#2D367A] to-[#3B3391] dark:from-[#0F172A] dark:via-[#162044] dark:to-[#1E1B4B] text-white border-b border-indigo-400/20 dark:border-slate-800 shadow-md px-5 lg:px-7 flex items-center justify-between gap-6 transition-colors">
+      <header className={`sticky top-0 z-30 ${user?.role === 'service_sup' ? 'h-16' : 'h-20'} bg-gradient-to-r from-[#232A60] via-[#2D367A] to-[#3B3391] dark:from-[#0F172A] dark:via-[#162044] dark:to-[#1E1B4B] text-white border-b border-indigo-400/20 dark:border-slate-800 shadow-md w-full px-4 sm:px-6 flex items-center justify-between gap-6 transition-colors`}>
         {/* Zone 1: Brand Only (Clean, No Breadcrumb Path) */}
         <div className="flex items-center gap-3.5 min-w-0">
           {!hideSidebar && (
@@ -289,10 +289,10 @@ export function DashboardLayout({
               src="/fic-logo.jpg"
               alt="FIC CCCP"
               referrerPolicy="no-referrer"
-              className="h-10 w-10 rounded-full object-cover bg-white p-0.5 border-2 border-white/30 shrink-0 shadow-sm"
+              className={`${user?.role === 'service_sup' ? 'h-8 w-8' : 'h-10 w-10'} rounded-full object-cover bg-white p-0.5 border-2 border-white/30 shrink-0 shadow-sm`}
             />
             <div className="leading-tight">
-              <span className="font-display font-extrabold text-xl tracking-tight text-white block">
+              <span className={`font-display font-extrabold ${user?.role === 'service_sup' ? 'text-lg' : 'text-xl'} tracking-tight text-white block`}>
                 FIC CCCP
               </span>
               <span className="text-xs font-medium text-indigo-200/90 hidden sm:block">
@@ -307,7 +307,7 @@ export function DashboardLayout({
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="hidden sm:inline-flex items-center gap-2.5 h-11 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-sm text-indigo-100 border border-white/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className={`hidden sm:inline-flex items-center gap-2.5 ${user?.role === 'service_sup' ? 'h-8 px-3' : 'h-11 px-4'} rounded-xl bg-white/10 hover:bg-white/20 text-sm text-indigo-100 border border-white/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer`}
           >
             <Search size={16} strokeWidth={1.75} className="text-indigo-200" />
             <span>Search pages...</span>
@@ -327,11 +327,11 @@ export function DashboardLayout({
               }}
               aria-label="Notifications"
               title="Notifications"
-              className="relative h-11 w-11 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+              className={`relative ${user?.role === 'service_sup' ? 'h-8 w-8' : 'h-11 w-11'} rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer`}
             >
               <Bell size={18} strokeWidth={1.75} />
               {unreadCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-rose-500 text-white font-mono text-[11px] font-bold flex items-center justify-center border-2 border-[#2D367A] dark:border-[#162044] tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-rose-500 text-white font-mono text-[11px] font-bold flex items-center justify-center border-2 border-[#2D367A] dark:border-[#162044] tabular-nums">
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
@@ -673,7 +673,7 @@ export function DashboardLayout({
         {/* Left Structured Workflow Sidebar — Soft Indigo-Slate Tinted Surface + Larger Fonts */}
         {!hideSidebar && (
           <aside
-            className={`fixed lg:sticky lg:top-20 lg:h-[calc(100vh-5rem)] inset-y-0 left-0 z-20 bg-[#EEF2FF] dark:bg-[#0F172A] border-r border-indigo-200/80 dark:border-slate-800 pt-24 lg:pt-5 pb-4 px-3.5 flex flex-col justify-between transition-all duration-200 ease-out shrink-0 ${
+            className={`fixed lg:sticky ${user?.role === 'service_sup' ? 'lg:top-16 lg:h-[calc(100vh-4rem)]' : 'lg:top-20 lg:h-[calc(100vh-5rem)]'} inset-y-0 left-0 z-20 bg-[#EEF2FF] dark:bg-[#0F172A] border-r border-indigo-200/80 dark:border-slate-800 pt-24 lg:pt-5 pb-4 px-3.5 flex flex-col justify-between transition-all duration-200 ease-out shrink-0 ${
               sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-[272px]'
             } w-[272px] ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
           >
@@ -776,7 +776,7 @@ export function DashboardLayout({
                 title="Sign Out"
                 className={`w-full flex items-center ${
                   sidebarCollapsed ? 'lg:justify-center px-2.5' : 'px-3.5'
-                } gap-3 py-3 rounded-xl text-[15px] font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/90 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 dark:text-rose-300 dark:border-rose-500/30 transition-colors cursor-pointer`}
+                } gap-3 py-3 rounded-xl text-[15px] font-semibold bg-red-600 hover:bg-red-700 text-white border border-red-600 transition-colors cursor-pointer`}
               >
                 <LogOut size={18} strokeWidth={1.75} className="shrink-0" />
                 <span className={sidebarCollapsed ? 'lg:hidden' : ''}>Sign Out</span>

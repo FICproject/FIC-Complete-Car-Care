@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Download, Star, Bell, Building2, CheckCircle2, Eye, X } from 'lucide-react';
+import { Download, Star, Bell, Building2, CheckCircle2, Eye, X, FileText, CreditCard } from 'lucide-react';
 import { useFranchise } from '../store/franchiseStore';
 import { UserProfilePanel } from '@cccp/shared-ui';
 
@@ -28,6 +28,17 @@ export function BillingPage() {
         </select>
         <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium">+ Generate Invoice</button>
       </form>
+      {data.invoices.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
+          <div className="w-14 h-14 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mb-4">
+            <FileText className="w-7 h-7" strokeWidth={1.75} />
+          </div>
+          <h2 className="text-base font-semibold text-[#0F172A]">No Invoices Found</h2>
+          <p className="text-sm text-slate-500 max-w-md mt-1.5 leading-relaxed">
+            There are currently no invoices generated for this franchise. Generate an invoice from a booking above to get started.
+          </p>
+        </div>
+      ) : (
       <div className="space-y-3">
         {data.invoices.map((inv) => (
           <div key={inv.id} className="bg-white rounded-2xl border border-slate-200 p-5 flex justify-between items-center">
@@ -45,6 +56,7 @@ export function BillingPage() {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }
@@ -54,6 +66,17 @@ export function PaymentsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-[#0F172A]">Payments & Transactions</h1>
+      {data.invoices.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
+          <div className="w-14 h-14 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mb-4">
+            <CreditCard className="w-7 h-7" strokeWidth={1.75} />
+          </div>
+          <h2 className="text-base font-semibold text-[#0F172A]">No Payments Found</h2>
+          <p className="text-sm text-slate-500 max-w-md mt-1.5 leading-relaxed">
+            There are currently no payment transactions recorded for this franchise. Transactions will appear here once invoices are generated or paid.
+          </p>
+        </div>
+      ) : (
       <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
         {data.invoices.map((inv) => (
           <div key={inv.id} className="p-4 flex justify-between items-center text-xs">
@@ -65,6 +88,7 @@ export function PaymentsPage() {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }
@@ -338,6 +362,17 @@ export function NotificationsPage() {
         <h1 className="text-2xl font-semibold text-[#0F172A]">Notifications</h1>
         <button onClick={markAllNotificationsRead} className="px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-medium">Mark All as Read</button>
       </div>
+      {data.notifications.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
+          <div className="w-14 h-14 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mb-4">
+            <Bell className="w-7 h-7" strokeWidth={1.75} />
+          </div>
+          <h2 className="text-base font-semibold text-[#0F172A]">No Notifications</h2>
+          <p className="text-sm text-slate-500 max-w-md mt-1.5 leading-relaxed">
+            You're all caught up! New alerts and updates for this franchise will appear here.
+          </p>
+        </div>
+      ) : (
       <div className="space-y-3">
         {data.notifications.map((n) => (
           <div key={n.id} onClick={() => { markNotificationRead(n.id); navigate(n.to); }} className={`p-4 rounded-2xl border cursor-pointer ${n.read ? 'bg-white border-slate-200' : 'bg-indigo-50/40 border-orange-200'}`}>
@@ -346,6 +381,7 @@ export function NotificationsPage() {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }

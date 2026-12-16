@@ -157,7 +157,7 @@ export default function DashboardPage() {
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
         {/* 1. Automotive Image Welcome Banner */}
         <div
           className="relative rounded-2xl overflow-hidden bg-cover bg-center text-white shadow-md"

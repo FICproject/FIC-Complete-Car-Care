@@ -9,7 +9,7 @@ export default {
   resolve: {
     alias: {
       '@cccp/shared-ui': path.resolve(__dirname, '../../packages/shared-ui/index.js'),
-      'react-dom': path.resolve(__dirname, '../customer/node_modules/react-dom'),
+      'react-dom': path.resolve(__dirname, '../../node_modules/react-dom'),
     },
   },
   server: {

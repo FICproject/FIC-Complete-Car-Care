@@ -4,8 +4,8 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "dev": "node ../customer/node_modules/vite/bin/vite.js --port 5179",
-    "build": "node ../customer/node_modules/vite/bin/vite.js build"
+    "dev": "vite --port 5179",
+    "build": "vite build"
   },
   "dependencies": {
     "@cccp/shared-ui": "*",

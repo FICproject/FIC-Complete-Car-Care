@@ -86,9 +86,85 @@ const EMERGENCY_SERVICES = {
   },
 };
 
+const DEFAULT_CAR_SERVICES = [
+  {
+    id: 'default-general-service',
+    name: 'General Car Service',
+    category: 'PERIODIC',
+    shortDesc: 'Complete 40-point inspection, engine oil & filter replacement, fluid top-ups, and brake check.',
+    description: 'Comprehensive periodic maintenance including synthetic engine oil change, oil & air filter replacement, coolant & brake fluid top-up, and 40-point safety inspection.',
+    image: '/images/service-center.jpg',
+    duration: '120 mins',
+    price: 2499,
+    startingPrice: 2499,
+  },
+  {
+    id: 'default-engine-diagnostics',
+    name: 'Engine Diagnostics & Tune-Up',
+    category: 'ENGINE',
+    shortDesc: 'OBD-II computerized fault scanning, spark plug check, and fuel injector cleaning.',
+    description: 'Full OBD-II diagnostic scan, ignition & spark plug inspection, throttle body cleaning, and engine performance tuning.',
+    image: '/images/service-center.jpg',
+    duration: '90 mins',
+    price: 1499,
+    startingPrice: 1499,
+  },
+  {
+    id: 'default-ac-gas-refill',
+    name: 'AC Gas Refill & Cooling Check',
+    category: 'AC & ELECTRICAL',
+    shortDesc: 'AC refrigerant top-up, compressor pressure test, and cabin filter sanitization.',
+    description: 'Complete AC system leak test, R134a refrigerant refill, condenser cleaning, and cooling coil sanitization.',
+    image: '/images/service-center.jpg',
+    duration: '75 mins',
+    price: 1799,
+    startingPrice: 1799,
+  },
+  {
+    id: 'default-full-detailing',
+    name: 'Full Exterior & Interior Car Detailing',
+    category: 'DETAILING',
+    shortDesc: 'Multi-stage exterior machine polish, wax protection, and deep interior steam sanitization.',
+    description: 'Restorative exterior rubbing & polishing, UV wax coating, upholstery shampooing, and interior steam sanitization.',
+    image: '/images/service-center.jpg',
+    duration: '240 mins',
+    price: 2999,
+    startingPrice: 2999,
+  },
+  {
+    id: 'default-wheel-alignment',
+    name: '3D Wheel Alignment & Balancing',
+    category: 'WHEELS & TYRES',
+    shortDesc: 'Precision 3D laser wheel alignment, 4-wheel computerized balancing, and tyre rotation.',
+    description: 'Computerized 3D wheel alignment, weight balancing for all 4 wheels, and tyre tread & pressure check.',
+    image: '/images/service-center.jpg',
+    duration: '60 mins',
+    price: 999,
+    startingPrice: 999,
+  },
+  {
+    id: 'default-brake-overhaul',
+    name: 'Brake Pad & Rotor Service',
+    category: 'BRAKES & SUSPENSION',
+    shortDesc: 'Front & rear brake pad inspection, caliper greasing, and brake disc skimming.',
+    description: 'Complete brake system inspection, pad replacement/cleaning, caliper pin lubrication, and brake fluid bleed.',
+    image: '/images/service-center.jpg',
+    duration: '90 mins',
+    price: 1899,
+    startingPrice: 1899,
+  },
+];
+
+function mergeServices(liveList = []) {
+  const base = Array.isArray(liveList) ? liveList : [];
+  const seen = new Set(base.map((s) => (s.name || '').trim().toLowerCase()));
+  const extras = DEFAULT_CAR_SERVICES.filter((d) => !seen.has(d.name.trim().toLowerCase()));
+  return [...base, ...extras];
+}
+
 export function HomePage() {
   const navigate = useNavigate();
-  const { isAuthenticated } = useCustomer();
+  const { isAuthenticated, liveCatalog, liveFranchises } = useCustomer();
   const [openFaq, setOpenFaq] = useState(0);
   const [selectedEmergency, setSelectedEmergency] = useState(null);
   const [liveInsurancePlans, setLiveInsurancePlans] = useState([]);
@@ -176,7 +252,7 @@ export function HomePage() {
 
       {/* Floating Quick-Category Strip (no RTO or Shop) */}
       <section className="relative z-10 -mt-12 px-5 sm:px-8 lg:px-14 mb-8">
-        <div className="max-w-[1600px] mx-auto w-full min-h-[172px] bg-white rounded-2xl shadow-xl border border-neutral-200 px-6 py-4 overflow-hidden flex items-center">
+        <div className="max-w-7xl mx-auto w-full min-h-[172px] bg-white rounded-2xl shadow-xl border border-neutral-200 px-6 py-4 overflow-hidden flex items-center">
           <div className="animate-marquee-ltr gap-8 items-center">
             {[...Array(4)].flatMap((_, copyIdx) =>
               [
@@ -205,28 +281,28 @@ export function HomePage() {
         </div>
       </section>
 
-      <section id="services" className="scroll-mt-20 py-16 bg-[#F5F5F5]">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
-          <div className="flex justify-between items-end mb-10">
+      <section id="services" className="scroll-mt-20 py-10 bg-[#F5F5F5]">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
+          <div className="flex justify-between items-end mb-6">
             <div>
               <h2 className="text-3xl font-bold text-[#171717]">Popular Car Services</h2>
               <p className="text-slate-600 mt-1">Transparent starting prices with OEM-grade quality.</p>
             </div>
             <Link to="/services" className="text-sm font-semibold text-[#E5091B] inline-flex items-center gap-1">
-              View All 12 Services <ArrowRight className="w-4 h-4" />
+              View All {mergeServices(liveCatalog).length} Services <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {SERVICES_CATALOG.slice(0, 4).map((srv) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mt-6">
+            {mergeServices(liveCatalog).slice(0, 4).map((srv) => (
               <div key={srv.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col">
-                <img src={srv.image} alt={srv.name} className="h-44 w-full object-cover" />
+                <img src={srv.image || '/images/service-center.jpg'} alt={srv.name} className="h-44 w-full object-cover rounded-t-xl" />
                 <div className="p-5 flex-1 flex flex-col">
                   <span className="text-xs font-semibold text-[#E5091B] uppercase">{srv.category}</span>
                   <h3 className="text-lg font-bold text-[#171717] mt-1">{srv.name}</h3>
-                  <p className="text-sm text-slate-600 mt-2 flex-1">{srv.shortDesc}</p>
+                  <p className="text-sm text-slate-600 mt-2 flex-1 line-clamp-2">{srv.shortDesc || srv.description}</p>
                   <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-lg font-bold text-[#171717]">₹{srv.price.toLocaleString()}</span>
-                    <Link to={`/services/${srv.id}`} className="px-3.5 py-2 rounded-lg bg-[#171717] text-white text-xs font-semibold">
+                    <span className="text-lg font-bold text-[#171717]">₹{Number(srv.price || srv.startingPrice || 0).toLocaleString()}</span>
+                    <Link to={`/services/${srv.id}`} className="px-4 py-2 rounded-full bg-[#1E293B] text-white text-xs font-semibold">
                       View Details
                     </Link>
                   </div>
@@ -238,7 +314,7 @@ export function HomePage() {
       </section>
 
       <section className="py-20 bg-white">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="w-full px-4 sm:px-6 lg:px-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {[
             {
               icon: ShieldCheck,
@@ -287,7 +363,7 @@ export function HomePage() {
 
       {/* Car Insurance Services */}
       <section id="insurance" className="scroll-mt-20 py-16 bg-slate-50 border-y border-slate-200/80">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-10">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-10">
           {/* Header & Primary CTAs */}
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl">
@@ -639,7 +715,7 @@ export function HomePage() {
 
       {/* How It Works */}
       <section className="py-14 bg-[#171717] text-white">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-10">
             <h2 className="text-3xl font-bold">How CCCP Works</h2>
             <p className="text-slate-300 mt-1 text-sm">Four simple steps to a stress-free car service.</p>
@@ -663,7 +739,7 @@ export function HomePage() {
 
       {/* Customer Testimonials */}
       <section className="py-16 bg-white">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-10">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Testimonials</span>
             <h2 className="text-3xl font-bold text-[#171717] mt-1">What Our Customers Say</h2>
@@ -699,8 +775,8 @@ export function HomePage() {
 
       {/* About Us Section */}
       <section id="centers" className="scroll-mt-20 py-16 bg-[#F5F5F5]">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Service Centers</span>
               <h2 className="text-3xl font-bold text-[#171717] mt-1">Certified CCCP Workshops</h2>
@@ -709,24 +785,64 @@ export function HomePage() {
               Find All Centers <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            {SERVICE_CENTERS.slice(0, 3).map((ctr) => (
-              <div key={ctr.id} className="bg-white p-6 rounded-2xl border border-neutral-200 shadow-sm hover:-translate-y-1 transition-all">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-red-50 text-[#E5091B] text-xs font-semibold">{ctr.city}</span>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-600"><Star className="w-3.5 h-3.5 fill-amber-400" /> {ctr.rating}</span>
+          <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+            {(() => {
+              const defaults = [
+                {
+                  id: 'default-indiranagar',
+                  city: 'Bengaluru',
+                  rating: '4.8',
+                  name: 'CCCP Hub – Indiranagar',
+                  address: 'Indiranagar, Bengaluru, Karnataka – 560038',
+                  hours: 'Mon – Sun: 8:00 AM – 8:00 PM',
+                },
+                {
+                  id: 'default-koramangala',
+                  city: 'Bengaluru',
+                  rating: '4.7',
+                  name: 'CCCP Express – Koramangala',
+                  address: 'Koramangala, Bengaluru, Karnataka – 560034',
+                  hours: 'Mon – Sun: 8:00 AM – 8:00 PM',
+                },
+                {
+                  id: 'default-whitefield',
+                  city: 'Bengaluru',
+                  rating: '4.9',
+                  name: 'CCCP Flagship – Whitefield',
+                  address: 'Whitefield, Bengaluru, Karnataka – 560066',
+                  hours: 'Mon – Sun: 8:00 AM – 8:00 PM',
+                },
+              ];
+              const approved = (liveFranchises || []).map((f) => ({
+                id: f._id || f.id,
+                city: f.city || 'Bengaluru',
+                rating: f.rating || '4.8',
+                name: f.garageName || f.workshopName || f.name,
+                address: [f.address, f.city, f.state, f.pincode].filter(Boolean).join(', '),
+                hours: f.workingHours || 'Mon – Sun: 8:00 AM – 8:00 PM',
+              }));
+              const seen = new Set(defaults.map((d) => d.name.toLowerCase()));
+              const merged = [...defaults, ...approved.filter((a) => a.name && !seen.has(a.name.toLowerCase()))];
+              return merged.map((ctr) => (
+                <div key={ctr.id} className="bg-[#F8FAFC] border border-slate-200/80 rounded-xl p-6">
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-xs font-semibold text-[#E5091B]">{ctr.city}</span>
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-500">
+                      <Star className="w-3.5 h-3.5 fill-amber-400" /> {ctr.rating}
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-bold text-[#171717]">{ctr.name}</h3>
+                  <p className="text-xs text-slate-600 mt-2">{ctr.address}</p>
+                  <p className="text-xs text-slate-400 mt-3">{ctr.hours}</p>
                 </div>
-                <h3 className="text-lg font-bold text-[#171717]">{ctr.name}</h3>
-                <p className="text-xs text-neutral-600 mt-2">{ctr.address}</p>
-                <p className="text-xs text-neutral-400 mt-2">{ctr.hours}</p>
-              </div>
-            ))}
+              ));
+            })()}
           </div>
         </div>
       </section>
 
       <section id="emergency" className="scroll-mt-20 py-20 bg-[#171717] text-white">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-2 gap-10 items-center">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-2 gap-10 items-center">
           <div className="space-y-5">
             <span className="inline-block px-3 py-1 rounded-full bg-[#E5091B]/20 border border-[#E5091B]/40 text-red-300 text-[11px] font-bold uppercase tracking-wider">
               Emergency Assistance
@@ -820,7 +936,7 @@ export function HomePage() {
         )}
 
       <section id="about" className="scroll-mt-20 py-16 bg-white">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
           <div className="max-w-3xl mb-8">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">About Us</span>
             <h2 className="text-3xl font-bold text-[#171717] mt-1">About CCCP – Complete Car Care</h2>
@@ -848,7 +964,7 @@ export function HomePage() {
 
       {/* Contact Us Section */}
       <section id="contact" className="scroll-mt-20 py-16 bg-[#F5F5F5]">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-3 gap-8">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-sm">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Contact Us</span>
             <h2 className="text-2xl font-bold text-[#171717] mt-1 mb-4">Get in Touch</h2>
@@ -896,7 +1012,7 @@ export function AboutPage() {
   return (
     <div className="bg-[#F5F5F5] min-h-screen text-slate-800">
       <section className="bg-[#171717] text-white py-14">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+        <div className="w-full px-4 sm:px-6 lg:px-8">
           <div className="max-w-4xl">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">About Us</span>
             <h1 className="text-3xl sm:text-4xl font-extrabold mt-1">About CCCP – Complete Car Care</h1>
@@ -906,7 +1022,7 @@ export function AboutPage() {
           </div>
         </div>
       </section>
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 py-12 grid md:grid-cols-2 gap-6">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 py-12 grid md:grid-cols-2 gap-6">
         <div className="p-8 rounded-2xl border border-slate-200 bg-white shadow-sm hover:-translate-y-1 transition-all">
           <h2 className="text-xl font-bold text-[#171717] mb-2">Our Mission</h2>
           <p className="text-sm text-slate-600 leading-relaxed">To eliminate uncertainty in automotive maintenance by delivering honest diagnostics, standardized pricing, and real-time visibility.</p>
@@ -924,14 +1040,35 @@ export function ServicesPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
-  const categories = ['All', ...Array.from(new Set(SERVICES_CATALOG.map((s) => s.category)))];
-  const filtered = SERVICES_CATALOG.filter(
-    (s) => (category === 'All' || s.category === category) && s.name.toLowerCase().includes(search.toLowerCase())
+  const [services, setServices] = useState(() => mergeServices(SERVICES_CATALOG));
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/services/public')
+      .then((r) => r.json())
+      .then((json) => {
+        if (active && json?.success && Array.isArray(json.data)) {
+          setServices(mergeServices(json.data));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const categories = ['All', ...Array.from(new Set(services.map((s) => s.category)))];
+  const filtered = services.filter(
+    (s) => (category === 'All' || s.category === category) && (s.name || '').toLowerCase().includes(search.toLowerCase())
   );
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14">
         <h1 className="text-3xl font-extrabold text-[#171717] mb-6">Our Car Care Services</h1>
         <div className="bg-white p-4 rounded-2xl border border-slate-200 mb-8 flex flex-col md:flex-row gap-4 justify-between">
           <div className="relative w-full md:w-80">
@@ -946,6 +1083,31 @@ export function ServicesPage() {
             ))}
           </div>
         </div>
+        {filtered.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[320px] flex flex-col items-center justify-center text-center p-8">
+            <div className="w-14 h-14 rounded-full bg-red-50 text-[#E5091B] flex items-center justify-center mb-4">
+              <Search className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-bold text-[#171717]">No services found</h2>
+            <p className="text-sm text-slate-500 max-w-md mt-1.5">
+              {search || category !== 'All'
+                ? 'No services match your current search or category filter.'
+                : 'There are currently no car care services available.'}
+            </p>
+            {(search || category !== 'All') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setCategory('All');
+                }}
+                className="mt-4 px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold hover:bg-red-700 transition-colors"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {filtered.map((srv) => (
             <div
@@ -971,6 +1133,7 @@ export function ServicesPage() {
             </div>
           ))}
         </div>
+        )}
       </div>
     </div>
   );
@@ -978,26 +1141,117 @@ export function ServicesPage() {
 
 export function ServiceDetailsPage() {
   const { id } = useParams();
-  const service = SERVICES_CATALOG.find((s) => s.id === id) || SERVICES_CATALOG[0];
+  const [liveService, setLiveService] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/services/public')
+      .then((r) => r.json())
+      .then((json) => {
+        if (!active) return;
+        const list = Array.isArray(json?.data) ? json.data : [];
+        const match = list.find(
+          (s) => String(s.id) === String(id) || String(s.masterServiceId) === String(id)
+        );
+        if (match) setLiveService(match);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const service =
+    liveService ||
+    SERVICES_CATALOG.find((s) => String(s.id) === String(id)) ||
+    (!loading ? SERVICES_CATALOG[0] : null);
+
+  if (loading && !service) {
+    return (
+      <div className="bg-[#F5F5F5] min-h-screen py-10">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14">
+          <div className="bg-white rounded-2xl border p-8 text-sm text-slate-500">Loading service details...</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!service) {
+    return (
+      <div className="bg-[#F5F5F5] min-h-screen py-10">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-4">
+          <Link to="/services" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600">
+            <ArrowLeft className="w-4 h-4" /> Back to Services
+          </Link>
+          <div className="bg-white rounded-2xl border p-8 text-sm text-slate-600">Service not found.</div>
+        </div>
+      </div>
+    );
+  }
+
+  const includedList = Array.isArray(service.included) ? service.included : [];
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
-        <Link to="/services" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 mb-6">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8">
+        <Link to="/services" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 mb-6 hover:text-[#171717]">
           <ArrowLeft className="w-4 h-4" /> Back to Services
         </Link>
-        <div className="bg-white rounded-2xl border overflow-hidden grid lg:grid-cols-2">
-          <img src={service.image} alt={service.name} className="h-72 lg:h-full w-full object-cover" />
-          <div className="p-8 space-y-4">
-            <span className="px-3 py-1 rounded-full bg-red-50 text-[#E5091B] text-xs font-semibold">{service.category}</span>
-            <h1 className="text-3xl font-extrabold text-[#171717]">{service.name}</h1>
-            <p className="text-slate-600">{service.shortDesc}</p>
-            <p className="text-2xl font-extrabold text-[#171717]">₹{service.price.toLocaleString()} <span className="text-xs font-normal text-slate-500">â€¢ {service.duration}</span></p>
-            <ul className="space-y-1.5 text-sm text-slate-700">
-              {service.included.map((i) => (
-                <li key={i} className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600" /> {i}</li>
-              ))}
-            </ul>
-            <Link to={`/book?service=${service.id}`} className="inline-block w-full text-center py-3 rounded-xl bg-[#E5091B] text-white font-semibold">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 lg:p-8 grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+          <div className="w-full max-h-[440px] rounded-xl overflow-hidden bg-slate-50 flex items-center justify-center">
+            <img
+              src={service.image || '/images/service-center.jpg'}
+              alt={service.name}
+              onError={(e) => { e.currentTarget.src = '/images/service-center.jpg'; }}
+              className="w-full max-h-[440px] object-contain rounded-xl"
+            />
+          </div>
+          <div className="flex flex-col justify-center space-y-4">
+            <div>
+              <span className="inline-block px-3 py-1 rounded-full bg-red-50 text-[#DC2626] text-sm font-semibold">{service.category}</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-[#171717] leading-tight">{service.name}</h1>
+            <p className="text-base text-slate-600 leading-relaxed">{service.shortDesc || service.description}</p>
+            <div className="flex items-baseline gap-2 pt-1">
+              <span className="text-2xl font-bold text-[#171717]">
+                ₹{Number(service.price || service.startingPrice || 0).toLocaleString()}
+              </span>
+              <span className="text-sm text-slate-500">• {service.duration || '90 mins'}</span>
+            </div>
+            {includedList.length > 0 && (
+              <ul className="space-y-1.5 text-sm text-slate-700">
+                {includedList.map((i) => (
+                  <li key={i} className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" /> {i}</li>
+                ))}
+              </ul>
+            )}
+            {Array.isArray(service.centers) && service.centers.length > 0 && (
+              <div className="pt-2 space-y-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Available Service Centers</p>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {service.centers.map((c, idx) => (
+                    <div key={c.franchiseServiceId || idx} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-start justify-between gap-3">
+                      <div className="text-xs space-y-0.5">
+                        <p className="font-semibold text-[#171717]">{c.centerName}</p>
+                        {(c.address || c.city) && (
+                          <p className="text-slate-600">{[c.address, c.city].filter(Boolean).join(', ')}</p>
+                        )}
+                        {c.phone && <p className="text-slate-500">Phone: {c.phone}</p>}
+                      </div>
+                      <span className="text-xs font-bold text-[#171717] shrink-0">₹{Number(c.price || 0).toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <Link
+              to={`/book?service=${service.id}`}
+              className="w-full h-[52px] flex items-center justify-center rounded-xl bg-[#DC2626] hover:bg-red-700 text-white font-semibold transition-colors"
+            >
               Book This Service
             </Link>
           </div>
@@ -1016,7 +1270,7 @@ export function ServiceCentersPage() {
   );
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         <h1 className="text-3xl font-extrabold text-[#171717]">CCCP Service Centers</h1>
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by city or pincode..." className="w-full max-w-md px-4 py-2.5 rounded-xl border bg-white text-sm" />
         <div className="grid md:grid-cols-2 gap-6">
@@ -1043,7 +1297,7 @@ export function OffersPage() {
   const [copied, setCopied] = useState(null);
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         <h1 className="text-3xl font-extrabold text-[#171717]">Offers & Service Packages</h1>
         <div className="grid md:grid-cols-2 gap-6">
           {OFFERS_DATA.map((off) => (
@@ -1070,7 +1324,7 @@ export function ContactPage() {
   const [sent, setSent] = useState(false);
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-3 gap-8">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 bg-white rounded-2xl border p-8">
           <h1 className="text-2xl font-extrabold text-[#171717] mb-4">Contact Us</h1>
           {sent ? (

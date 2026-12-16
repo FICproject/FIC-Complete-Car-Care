@@ -659,7 +659,7 @@ export function DashboardPage() {
   const { customer, vehicles, bookings, notifications } = useCustomer();
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         <div className="bg-[#171717] text-white rounded-2xl p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h1 className="text-2xl font-extrabold">Welcome back, {customer.name}</h1>
@@ -842,7 +842,7 @@ export function ProfilePage() {
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-6">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-5">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-5">
         {/* Identity Header */}
         <div className="bg-white rounded-2xl border border-[#EBEBEB] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
@@ -1207,7 +1207,7 @@ export function VehiclesPage() {
   const [form, setForm] = useState({ regNumber: '', brand: '', model: '', year: 2023, fuelType: 'Petrol', transmission: 'Manual' });
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         <div className="flex justify-between items-center">
           <h1 className="text-3xl font-extrabold text-[#171717]">My Vehicles</h1>
           <button onClick={() => setShowAdd((s) => !s)} className="inline-flex items-center gap-1 px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-sm font-semibold"><Plus className="w-4 h-4" /> Add Vehicle</button>
@@ -1448,15 +1448,78 @@ export function BookServicePage() {
                     </div>
                   </div>
                   {serviceMode === 'doorstep' && (
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Doorstep / Pickup Address</label>
-                      <input
-                        type="text"
-                        value={serviceAddress}
-                        onChange={(e) => setServiceAddress(e.target.value)}
-                        placeholder="Flat / Street / Landmark for technician arrival"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
-                      />
+                    <div className="sm:col-span-2 space-y-3 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-xs font-semibold text-slate-700">Doorstep / Pickup Address</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!navigator.geolocation) return;
+                            const btn = document.getElementById('detect-loc-btn');
+                            if (btn) btn.dataset.loading = 'true';
+                            navigator.geolocation.getCurrentPosition(
+                              async (pos) => {
+                                try {
+                                  const { latitude, longitude } = pos.coords;
+                                  const r = await fetch(
+                                    `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+                                  );
+                                  const d = await r.json().catch(() => null);
+                                  const a = d?.address || {};
+                                  const street = [a.house_number, a.road, a.suburb || a.neighbourhood].filter(Boolean).join(', ');
+                                  const landmark = a.amenity || a.building || '';
+                                  const city = a.city || a.town || a.village || '';
+                                  const district = a.state_district || a.county || '';
+                                  const state = a.state || '';
+                                  const pin = a.postcode || servicePincode || '';
+                                  if (pin && /^\d{6}$/.test(pin)) setServicePincode(pin);
+                                  const parts = [street, landmark, city, district, state, pin].filter(Boolean);
+                                  setServiceAddress(parts.join(', '));
+                                  ['addr-street', 'addr-landmark', 'addr-city', 'addr-district', 'addr-state', 'addr-pin'].forEach((id, idx) => {
+                                    const el = document.getElementById(id);
+                                    if (el) el.value = [street, landmark, city, district, state, pin][idx] || '';
+                                  });
+                                } finally {
+                                  if (btn) btn.dataset.loading = 'false';
+                                }
+                              },
+                              () => {
+                                if (btn) btn.dataset.loading = 'false';
+                              }
+                            );
+                          }}
+                          id="detect-loc-btn"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 text-[#E5091B] hover:bg-red-100 text-xs font-semibold transition-colors"
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          Detect Live Location
+                        </button>
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-2.5">
+                        {[
+                          { id: 'addr-street', placeholder: 'Street / Area (Flat, House No., Street)' },
+                          { id: 'addr-landmark', placeholder: 'Building / Landmark (Apartment, Nearby)' },
+                          { id: 'addr-city', placeholder: 'City' },
+                          { id: 'addr-district', placeholder: 'District' },
+                          { id: 'addr-state', placeholder: 'State' },
+                          { id: 'addr-pin', placeholder: 'PIN Code', defaultVal: servicePincode },
+                        ].map((f) => (
+                          <input
+                            key={f.id}
+                            id={f.id}
+                            type="text"
+                            defaultValue={f.defaultVal || ''}
+                            placeholder={f.placeholder}
+                            onChange={() => {
+                              const vals = ['addr-street', 'addr-landmark', 'addr-city', 'addr-district', 'addr-state', 'addr-pin']
+                                .map((id) => document.getElementById(id)?.value?.trim())
+                                .filter(Boolean);
+                              setServiceAddress(vals.join(', '));
+                            }}
+                            className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                          />
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1612,7 +1675,7 @@ export function MyBookingsPage() {
   const { bookings } = useCustomer();
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-4">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-3xl font-extrabold text-[#171717]">My Bookings</h1>
@@ -1661,7 +1724,7 @@ export function BookingDetailsPage() {
   if (!b) return null;
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-5">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-5">
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div className="px-6 py-4 bg-[#FAFAFA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -2226,7 +2289,7 @@ export function InsuranceDetailsPage() {
   if (!isAuthenticated) {
     return (
       <div className="bg-[#F5F5F5] min-h-screen py-12">
-        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Car Insurance Services</span>
@@ -2291,7 +2354,7 @@ export function InsuranceDetailsPage() {
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-8 sm:py-10">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         {/* Top Banner */}
         <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0B2545] via-[#13325C] to-[#1E3A5F] text-white p-6 md:p-7 shadow-md">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">

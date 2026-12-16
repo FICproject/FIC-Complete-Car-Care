@@ -436,6 +436,19 @@ export function VehicleManagementPage() {
         <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by Registration Number..." className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
       </div>
+      {list.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
+          <div className="w-14 h-14 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mb-4">
+            <Car className="w-7 h-7" strokeWidth={1.75} />
+          </div>
+          <h2 className="text-base font-semibold text-[#0F172A]">No Vehicles Found</h2>
+          <p className="text-sm text-slate-500 max-w-md mt-1.5 leading-relaxed">
+            {q
+              ? `No vehicles matched "${q}". Try a different registration number.`
+              : 'There are currently no vehicle records available for this franchise. New vehicles will appear here once customers book a service.'}
+          </p>
+        </div>
+      ) : (
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {list.map((b) => (
           <div key={b.id} className="bg-white rounded-2xl border border-slate-200 p-5 space-y-1.5">
@@ -446,6 +459,7 @@ export function VehicleManagementPage() {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }
@@ -549,6 +563,17 @@ export function CustomerManagementPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-[#0F172A]">Customer Management</h1>
+      {data.bookings.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
+          <div className="w-14 h-14 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mb-4">
+            <Users className="w-7 h-7" strokeWidth={1.75} />
+          </div>
+          <h2 className="text-base font-semibold text-[#0F172A]">No Customers Found</h2>
+          <p className="text-sm text-slate-500 max-w-md mt-1.5 leading-relaxed">
+            There are currently no customer records available for this franchise. New customers will appear here once they book a service or get added.
+          </p>
+        </div>
+      ) : (
       <div className="grid sm:grid-cols-2 gap-4">
         {data.bookings.map((b) => {
           const visits = data.bookings.filter((x) => x.customerName === b.customerName).length;
@@ -599,6 +624,7 @@ export function CustomerManagementPage() {
           );
         })}
       </div>
+      )}
 
       {selectedCustomer && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">

@@ -91,7 +91,7 @@ export default function ServiceCentersPage() {
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         {/* Header */}
         <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-sm space-y-5">
           <div>

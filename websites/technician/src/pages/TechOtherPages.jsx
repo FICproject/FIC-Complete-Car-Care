@@ -73,6 +73,17 @@ export function TechReportsPage() {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-extrabold text-[#0B1F3A]">Service Reports</h1>
+      {state.reports.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm min-h-[360px] flex flex-col items-center justify-center text-center p-8">
+          <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+            <FileText className="w-7 h-7" strokeWidth={1.75} />
+          </div>
+          <h2 className="text-base font-bold text-[#0B1F3A]">No service reports found</h2>
+          <p className="text-sm text-slate-500 max-w-md mt-1.5 leading-relaxed">
+            Completed job reports and inspection summaries will appear here once submitted.
+          </p>
+        </div>
+      ) : (
       <div className="grid md:grid-cols-2 gap-4">
         {state.reports.map((r) => (
           <div key={r.id} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-2 text-sm">
@@ -95,6 +106,7 @@ export function TechReportsPage() {
           </div>
         ))}
       </div>
+      )}
     </div>
   );
 }

@@ -110,8 +110,9 @@ function mapBackendVehicle(v) {
 }
 
 export function CustomerProvider({ children }) {
-  const [authToken, setAuthToken] = useState(null);
+  const [authToken, setAuthToken] = useState(() => localStorage.getItem('cccp_customer_token') || null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthChecking, setIsAuthChecking] = useState(() => Boolean(localStorage.getItem('cccp_customer_token')));
   const [customer, setCustomer] = useState(INITIAL_CUSTOMER);
   const [vehicles, setVehicles] = useState(INITIAL_VEHICLES);
   const [bookings, setBookings] = useState(INITIAL_BOOKINGS);
@@ -142,12 +143,55 @@ export function CustomerProvider({ children }) {
     [authToken]
   );
 
+  // Restore authenticated session on mount/refresh
+  useEffect(() => {
+    const savedToken = localStorage.getItem('cccp_customer_token');
+    if (!savedToken) {
+      setIsAuthChecking(false);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/auth/me`, {
+          headers: { Authorization: `Bearer ${savedToken}` },
+        });
+        const payload = await res.json().catch(() => null);
+        if (!cancelled && res.ok && payload?.success && payload?.data?.user) {
+          setAuthToken(savedToken);
+          hydrateUserProfile(payload.data.user);
+          setIsAuthenticated(true);
+          await syncCustomerData(savedToken);
+        } else if (!cancelled && (res.status === 401 || res.status === 403)) {
+          localStorage.removeItem('cccp_customer_token');
+          setAuthToken(null);
+          setIsAuthenticated(false);
+        }
+      } catch {
+        // Keep token on transient network errors
+      } finally {
+        if (!cancelled) setIsAuthChecking(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Load public catalog & verified workshops on mount
   useEffect(() => {
-    fetch(`${API_BASE}/public/catalog`)
+    fetch(`${API_BASE}/services/public`)
       .then((r) => r.json())
       .then((res) => {
-        if (res?.success && Array.isArray(res.data)) setLiveCatalog(res.data);
+        if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
+          setLiveCatalog(res.data);
+          return;
+        }
+        return fetch(`${API_BASE}/public/catalog`)
+          .then((r) => r.json())
+          .then((catRes) => {
+            if (catRes?.success && Array.isArray(catRes.data)) setLiveCatalog(catRes.data);
+          });
       })
       .catch(() => {});
 
@@ -380,6 +424,7 @@ export function CustomerProvider({ children }) {
         };
       }
       const { token, user } = payload.data;
+      localStorage.setItem('cccp_customer_token', token);
       setAuthToken(token);
       hydrateUserProfile(user, { email: emailOrMobile });
       setIsAuthenticated(true);
@@ -418,6 +463,7 @@ export function CustomerProvider({ children }) {
 
       const token = payload.data?.token || null;
       const user = payload.data?.user || {};
+      if (token) localStorage.setItem('cccp_customer_token', token);
       setAuthToken(token);
       hydrateUserProfile(user, data);
 
@@ -448,6 +494,7 @@ export function CustomerProvider({ children }) {
   };
 
   const logout = () => {
+    localStorage.removeItem('cccp_customer_token');
     setAuthToken(null);
     setIsAuthenticated(false);
     setCustomer(INITIAL_CUSTOMER);
@@ -731,6 +778,7 @@ export function CustomerProvider({ children }) {
     <CustomerContext.Provider
       value={{
         isAuthenticated,
+        isAuthChecking,
         customer,
         vehicles,
         bookings,

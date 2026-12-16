@@ -16,6 +16,7 @@ import storeRoutes from './routes/store.js';
 import franchiseRoutes from './routes/franchise.js';
 import emergencyRoutes from './routes/emergency.js';
 import notificationsRoutes from './routes/notifications.js';
+import servicesRoutes from './routes/services.js';
 import { offlineDemoMiddleware } from './offlineDemoRouter.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -38,6 +39,7 @@ app.use('/api/v1', offlineDemoMiddleware);
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/franchise', franchiseRoutes);
 app.use('/api/v1/notifications', notificationsRoutes);
+app.use('/api/v1/services', servicesRoutes);
 app.use('/api/v1', emergencyRoutes);
 app.use('/api/v1', bookingsRoutes);
 app.use('/api/v1', insuranceRoutes);
@@ -140,6 +142,11 @@ for (const portal of SUB_PORTALS) {
     return res.status(200).type('html').send(renderBuildingPage(portal.name));
   });
 }
+
+// Serve uploaded files (service images, supporting documents, etc.)
+const uploadsDir = path.join(ROOT_DIR, 'apps/api/uploads');
+fs.mkdirSync(uploadsDir, { recursive: true });
+app.use('/uploads', express.static(uploadsDir));
 
 // Serve shared public assets (logos/backgrounds referenced via root-relative URLs)
 app.use(express.static(path.join(ROOT_DIR, 'websites/franchise_owner/public')));

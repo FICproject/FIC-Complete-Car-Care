@@ -4,12 +4,12 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default {
-  base: '/service-sup-portal/',
+  base: '/',
   esbuild: { jsx: 'automatic' },
   resolve: {
     alias: {
       '@cccp/shared-ui': path.resolve(__dirname, '../../packages/shared-ui/index.js'),
-      'react-dom': path.resolve(__dirname, '../customer/node_modules/react-dom'),
+      'react-dom': path.resolve(__dirname, '../../node_modules/react-dom'),
     },
   },
   server: {
