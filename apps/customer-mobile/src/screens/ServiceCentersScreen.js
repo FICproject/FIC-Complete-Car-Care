@@ -17,11 +17,12 @@ import {
   Phone,
   Navigation,
   X,
+  Crosshair,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
-import { SERVICE_CENTERS } from '../data/mockData';
+import { SERVICE_CENTERS, SERVICES_CATALOG } from '../data/mockData';
 
-export default function ServiceCentersScreen({ onBack }) {
+export default function ServiceCentersScreen({ onBack, selectedService = null, onBookService }) {
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'map'
   const [openOnly, setOpenOnly] = useState(false);
@@ -40,6 +41,107 @@ export default function ServiceCentersScreen({ onBack }) {
       return matchQ && matchOpen;
     });
   }, [search, openOnly]);
+
+  if (selectedCenter) {
+    const centerServiceNames = selectedCenter.services || [];
+    const offeredServices = SERVICES_CATALOG.filter(
+      (s) => centerServiceNames.length === 0 || centerServiceNames.some((n) => s.name.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(s.name.toLowerCase()))
+    );
+    const displayServices = offeredServices.length > 0 ? offeredServices : SERVICES_CATALOG.slice(0, 6);
+
+    return (
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => setSelectedCenter(null)} style={styles.backBtn}>
+            <ChevronLeft size={22} color={COLORS.textPrimary} strokeWidth={2} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle} numberOfLines={1}>{selectedCenter.name}</Text>
+          <View style={{ width: 34 }} />
+        </View>
+
+        <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: 100 }]} showsVerticalScrollIndicator={false}>
+          <View style={styles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>{selectedCenter.name}</Text>
+              <View style={styles.openBadge}>
+                <Text style={styles.openText}>{selectedCenter.isOpen === false ? 'Closed' : 'Open'}</Text>
+              </View>
+            </View>
+            <Text style={styles.addressText}>{selectedCenter.address || `${selectedCenter.area}, ${selectedCenter.city}`}</Text>
+            <View style={styles.metaRow}>
+              <View style={styles.row}>
+                <Star size={14} color={COLORS.primary} strokeWidth={2} />
+                <Text style={styles.metaText}>{selectedCenter.rating || '4.8'} ({selectedCenter.reviews || 120} reviews)</Text>
+              </View>
+              <Text style={[styles.metaText, { color: COLORS.primary }]}>{selectedCenter.distance || '2.4 km'} away</Text>
+            </View>
+            <View style={{ backgroundColor: COLORS.background, padding: 12, borderRadius: 12, gap: 4 }}>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textPrimary }}>
+                Hours: {selectedCenter.hours || 'Mon - Sun: 8:00 AM - 8:00 PM'}
+              </Text>
+              <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
+                Phone: {selectedCenter.phone || '+91 98765 43210'}
+              </Text>
+            </View>
+            <View style={styles.actionsRow}>
+              <TouchableOpacity
+                style={styles.outlineBtn}
+                onPress={() => Linking.openURL(`tel:${selectedCenter.phone || '+919876543210'}`)}
+              >
+                <Phone size={15} color={COLORS.textPrimary} strokeWidth={1.75} />
+                <Text style={styles.outlineText}>Call Center</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={() =>
+                  Linking.openURL(
+                    `https://maps.google.com/?q=${encodeURIComponent(selectedCenter.address || selectedCenter.name || '')}`
+                  )
+                }
+              >
+                <Navigation size={15} color={COLORS.white} strokeWidth={1.75} />
+                <Text style={styles.primaryText}>Get Directions</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 }}>Available Services</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 }}>
+            {displayServices.map((srv) => (
+              <View
+                key={srv.id}
+                style={{
+                  width: '48.4%',
+                  backgroundColor: COLORS.white,
+                  borderRadius: 16,
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
+                  justifyContent: 'space-between',
+                  gap: 6,
+                }}
+              >
+                <View>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#F97316', textTransform: 'uppercase' }}>{srv.category}</Text>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary, marginTop: 2 }} numberOfLines={1}>{srv.name}</Text>
+                  <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 2 }} numberOfLines={2}>{srv.description}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>₹{srv.price}</Text>
+                  <TouchableOpacity
+                    style={{ backgroundColor: '#F97316', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                    onPress={() => onBookService && onBookService(selectedCenter, srv)}
+                  >
+                    <Text style={{ color: COLORS.white, fontSize: 11, fontWeight: '800' }}>Book</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -61,41 +163,25 @@ export default function ServiceCentersScreen({ onBack }) {
             placeholder="Search city, area, or PIN code..."
             placeholderTextColor={COLORS.textSecondary}
           />
-        </View>
-
-        <View style={styles.filterRow}>
           <TouchableOpacity
-            onPress={() => setOpenOnly((o) => !o)}
-            style={[styles.chip, openOnly && styles.chipActive]}
+            onPress={() => setSearch('Indiranagar')}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              backgroundColor: '#FFF7ED',
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 8,
+            }}
           >
-            <Text style={[styles.chipText, openOnly && styles.chipTextActive]}>Open Now</Text>
+            <Crosshair size={14} color="#EA580C" strokeWidth={2} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#EA580C' }}>Near Me</Text>
           </TouchableOpacity>
-
-          <View style={styles.toggleRow}>
-            {['list', 'map'].map((m) => (
-              <TouchableOpacity
-                key={m}
-                onPress={() => setViewMode(m)}
-                style={[styles.toggleBtn, viewMode === m && styles.toggleBtnActive]}
-              >
-                <Text style={[styles.toggleText, viewMode === m && styles.toggleTextActive]}>
-                  {m === 'list' ? 'List' : 'Map'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
         </View>
       </View>
 
-      {viewMode === 'map' ? (
-        <View style={styles.mapPlaceholder}>
-          <MapPin size={36} color={COLORS.primary} strokeWidth={1.75} />
-          <Text style={styles.mapTitle}>{filtered.length} Service Centers Nearby</Text>
-          <Text style={styles.mapSub}>Tap a center below or switch to List view for full details.</Text>
-        </View>
-      ) : null}
-
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: 100 }]}>
         {filtered.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>No service centers found near your search.</Text>
@@ -146,76 +232,6 @@ export default function ServiceCentersScreen({ onBack }) {
           ))
         )}
       </ScrollView>
-
-      <Modal visible={!!selectedCenter} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.cardTitle}>{selectedCenter?.name}</Text>
-              <View style={styles.openBadge}>
-                <Text style={styles.openText}>Open</Text>
-              </View>
-              <TouchableOpacity onPress={() => setSelectedCenter(null)} style={{ padding: 4 }}>
-                <X size={20} color={COLORS.textPrimary} strokeWidth={2} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.addressText}>
-              {selectedCenter?.address || `${selectedCenter?.area}, ${selectedCenter?.city}`}
-            </Text>
-
-            <View style={styles.metaRow}>
-              <View style={styles.row}>
-                <Star size={14} color={COLORS.primary} strokeWidth={2} />
-                <Text style={styles.metaText}>
-                  {selectedCenter?.rating || '4.8'} ({selectedCenter?.reviews || 120} reviews)
-                </Text>
-              </View>
-              <Text style={[styles.metaText, { color: COLORS.primary }]}>
-                {selectedCenter?.distance || '2.4 km'} away
-              </Text>
-            </View>
-
-            <View style={{ backgroundColor: COLORS.background, padding: 12, borderRadius: 14, gap: 4 }}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textPrimary }}>
-                Hours: {selectedCenter?.hours || 'Mon - Sun: 8:00 AM - 8:00 PM'}
-              </Text>
-              <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
-                Phone: {selectedCenter?.phone || '+91 98765 43210'}
-              </Text>
-            </View>
-
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {(selectedCenter?.services || ['General Service', 'AC Repair', 'Brake Service', 'Battery']).map((srv) => (
-                <View key={srv} style={{ backgroundColor: '#FFF4E5', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}>
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: COLORS.primary }}>{srv}</Text>
-                </View>
-              ))}
-            </View>
-
-            <View style={[styles.actionsRow, { marginTop: 6, paddingBottom: 12 }]}>
-              <TouchableOpacity
-                style={styles.outlineBtn}
-                onPress={() => Linking.openURL(`tel:${selectedCenter?.phone || '+919876543210'}`)}
-              >
-                <Phone size={15} color={COLORS.textPrimary} strokeWidth={1.75} />
-                <Text style={styles.outlineText}>Call Center</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={() =>
-                  Linking.openURL(
-                    `https://maps.google.com/?q=${encodeURIComponent(selectedCenter?.address || selectedCenter?.name || '')}`
-                  )
-                }
-              >
-                <Navigation size={15} color={COLORS.white} strokeWidth={1.75} />
-                <Text style={styles.primaryText}>Get Directions</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }

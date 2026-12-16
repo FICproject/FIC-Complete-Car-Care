@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { SafeAreaView, View, Text, TouchableOpacity, StyleSheet, StatusBar, BackHandler, Modal, Image, PermissionsAndroid, Platform } from 'react-native';
-import { Home, Wrench, MapPin, Calendar, User } from 'lucide-react-native';
+import { Home, Wrench, Car, Calendar, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
+import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { initPushNotifications } from './src/services/pushNotificationService';
 import {
   SplashScreen,
   LoginScreen,
@@ -14,22 +16,83 @@ import DashboardScreen from './src/screens/DashboardScreen';
 import { TowingServiceScreen, LiveTrackingScreen, ServiceRequestScreen } from './src/screens/ServiceAndTrackingScreens';
 import { MyBookingsScreen, NotificationsScreen } from './src/screens/BookingsAndNotificationsScreens';
 import ServiceCentersScreen from './src/screens/ServiceCentersScreen';
+import { MyVehicleScreen, AddVehicleScreen } from './src/screens/MyVehicleScreens';
+import { ServicesCatalogScreen, ServiceDetailsScreen } from './src/screens/ServicesCatalogScreens';
+import {
+  InsuranceDashboardScreen,
+  AddInsuranceScreen,
+  InsuranceDetailsScreen,
+  getInsuranceStatusInfo,
+} from './src/screens/InsuranceScreens';
+import SidebarDrawer from './src/components/SidebarDrawer';
+import SettingsScreen from './src/screens/SettingsScreen';
+import PaymentHistoryScreen from './src/screens/PaymentHistoryScreen';
+import EmergencyAssistanceScreen from './src/screens/EmergencyAssistanceScreen';
 import {
   ProfileScreen,
+  EditProfileScreen,
   HelpSupportScreen,
   OffersRewardsScreen,
   SafetyTipsScreen,
 } from './src/screens/ProfileAndSupportScreens';
 
-export default function App() {
+function AppContent() {
+  const { theme } = useTheme();
   const [screen, setScreen] = useState('Splash');
   const [history, setHistory] = useState([]);
   const [user, setUser] = useState(null);
   const [resetContact, setResetContact] = useState('');
   const [exitModalVisible, setExitModalVisible] = useState(false);
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [openEmergencyTick, setOpenEmergencyTick] = useState(0);
+  const [editingVehicle, setEditingVehicle] = useState(null);
+  const [selectedServiceForDetails, setSelectedServiceForDetails] = useState(null);
+  const [selectedServiceForBooking, setSelectedServiceForBooking] = useState(null);
+  const [selectedServiceForCenters, setSelectedServiceForCenters] = useState(null);
+  const [selectedCenterForBooking, setSelectedCenterForBooking] = useState(null);
+  const [editingPolicy, setEditingPolicy] = useState(null);
+  const [selectedPolicy, setSelectedPolicy] = useState(null);
+  const [insurancePolicies, setInsurancePolicies] = useState([
+    {
+      id: 'ins-1',
+      vehicleId: 'v1',
+      vehicleReg: 'KA 01 AB 1234',
+      vehicleModel: 'Hyundai Creta SX',
+      provider: 'CCCP Protect',
+      policyNumber: 'POL-2026-7890',
+      insuranceType: 'Comprehensive',
+      startDate: '2026-01-01',
+      expiryDate: '2027-01-01',
+      premium: '12500',
+    },
+  ]);
+  const [vehicles, setVehicles] = useState([
+    {
+      id: 'v1',
+      reg: 'KA 01 AB 1234',
+      brand: 'Hyundai',
+      model: 'Creta SX',
+      type: 'SUV',
+      fuel: 'Petrol',
+      year: '2023',
+      color: 'Polar White',
+      isDefault: true,
+    },
+    {
+      id: 'v2',
+      reg: 'KA 05 MN 9876',
+      brand: 'Maruti',
+      model: 'Swift ZXI',
+      type: 'Hatchback',
+      fuel: 'Petrol',
+      year: '2021',
+      color: 'Metallic Silver',
+      isDefault: false,
+    },
+  ]);
 
-  const MAIN_SCREENS = ['Home', 'ServiceRequest', 'ServiceCenters', 'Bookings', 'Profile', 'Login'];
+  const MAIN_SCREENS = ['Home', 'Services', 'MyVehicle', 'Bookings', 'Profile', 'Login'];
 
   const navigate = (nextScreen, resetHistory = false) => {
     if (resetHistory) {
@@ -51,7 +114,21 @@ export default function App() {
   };
 
   useEffect(() => {
+    let cleanup = () => {};
+    initPushNotifications((data) => {
+      if (data?.screen) navigate(data.screen);
+    }).then((fn) => {
+      if (typeof fn === 'function') cleanup = fn;
+    });
+    return () => cleanup();
+  }, []);
+
+  useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (drawerOpen) {
+        setDrawerOpen(false);
+        return true;
+      }
       if (screen === 'Splash') {
         BackHandler.exitApp();
         return true;
@@ -69,8 +146,32 @@ export default function App() {
     if (Platform.OS === 'android' && Platform.Version >= 33) {
       PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
     }
-    return () => subscription.remove();
-  }, [screen, history]);
+    const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
+
+  return () => subscription.remove();
+  }, [screen, history, drawerOpen]);
 
   const [bookings, setBookings] = useState([
     {
@@ -99,7 +200,31 @@ export default function App() {
   ]);
 
   if (screen === 'Splash') {
-    return (
+    const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
+
+  return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <SplashScreen onContinue={() => setScreen('Login')} />
@@ -108,7 +233,31 @@ export default function App() {
   }
 
   if (screen === 'Register') {
-    return (
+    const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
+
+  return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <RegisterScreen
@@ -120,7 +269,31 @@ export default function App() {
   }
 
   if (screen === 'ForgotPassword') {
-    return (
+    const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
+
+  return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <ForgotPasswordScreen
@@ -135,7 +308,31 @@ export default function App() {
   }
 
   if (screen === 'OtpVerify') {
-    return (
+    const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
+
+  return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <OtpVerificationScreen
@@ -148,7 +345,31 @@ export default function App() {
   }
 
   if (screen === 'ResetPassword') {
-    return (
+    const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
+
+  return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <ResetPasswordScreen
@@ -160,7 +381,31 @@ export default function App() {
   }
 
   if (screen === 'Login' || !user) {
-    return (
+    const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
+
+  return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <LoginScreen
@@ -177,10 +422,34 @@ export default function App() {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const activeBooking = bookings.find((b) => b.status === 'Active');
-  const showBottomNav = ['Home', 'ServiceRequest', 'ServiceCenters', 'Bookings', 'Profile'].includes(screen);
+  const showBottomNav = Boolean(user) && !drawerOpen && !['Splash', 'Login', 'Register', 'ForgotPassword', 'OtpVerify', 'ResetPassword'].includes(screen);
+
+  const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
 
       <View style={{ flex: 1 }}>
@@ -189,7 +458,12 @@ export default function App() {
             user={user}
             unreadCount={unreadCount}
             activeBooking={activeBooking}
-            onNavigate={(next) => navigate(next)}
+            bookings={bookings}
+            vehicles={vehicles}
+            insuranceCount={insurancePolicies.length}
+            openEmergencyTick={openEmergencyTick}
+            onNavigate={(next) => navigate(next === 'OffersRewards' ? 'Insurance' : next)}
+            onOpenMenu={() => setDrawerOpen(true)}
           />
         )}
         {screen === 'TowingService' && (
@@ -198,17 +472,58 @@ export default function App() {
             onRequestTowing={() => navigate('ServiceRequest')}
           />
         )}
+        {screen === 'Services' && (
+          <ServicesCatalogScreen
+            onBack={() => navigate('Home', true)}
+            onViewDetails={(srv) => {
+              setSelectedServiceForDetails(srv);
+              navigate('ServiceDetails');
+            }}
+            onFindCenters={(srv) => {
+              setSelectedServiceForCenters(srv);
+              navigate('ServiceCenters');
+            }}
+            onBookNow={(srv) => {
+              setSelectedServiceForBooking(srv);
+              navigate('ServiceRequest');
+            }}
+          />
+        )}
+        {screen === 'ServiceDetails' && (
+          <ServiceDetailsScreen
+            service={selectedServiceForDetails}
+            onBack={() => goBack() || navigate('Services', true)}
+            onFindCenters={(srv) => {
+              setSelectedServiceForCenters(srv);
+              navigate('ServiceCenters');
+            }}
+            onBookNow={(srv) => {
+              setSelectedServiceForBooking(srv);
+              navigate('ServiceRequest');
+            }}
+          />
+        )}
         {screen === 'ServiceRequest' && (
           <ServiceRequestScreen
+            vehicles={vehicles}
+            initialService={selectedServiceForBooking}
+            initialCenter={selectedCenterForBooking}
+            onAddVehicle={(v) => setVehicles((prev) => [v, ...prev])}
             onBack={() => goBack() || navigate('Home', true)}
-            onConfirm={(serviceName) => {
-              const newId = `CCCP${Math.floor(10000 + Math.random() * 90000)}`;
+            onConfirm={(booking) => {
               setBookings((prev) => [
-                { id: newId, service: serviceName, date: 'Today', time: 'Now', eta: 'On the Way • ETA 15 min', status: 'Active' },
+                {
+                  id: booking.id,
+                  service: booking.serviceName,
+                  date: booking.date,
+                  time: booking.time,
+                  eta: `Confirmed • ${booking.centerName || 'Service Center'}`,
+                  status: 'Active',
+                },
                 ...prev,
               ]);
-              navigate('LiveTracking');
             }}
+            onViewBookings={() => navigate('Bookings', true)}
           />
         )}
         {screen === 'LiveTracking' && (
@@ -219,10 +534,80 @@ export default function App() {
             bookings={bookings}
             onBack={() => navigate('Home', true)}
             onTrack={() => navigate('LiveTracking')}
+            onBookAgain={() => navigate('Services')}
+            onCancelBooking={(bookingId) =>
+              setBookings((prev) =>
+                prev.map((b) =>
+                  b.id === bookingId ? { ...b, status: 'Cancelled', bookingStatus: 'Cancelled' } : b
+                )
+              )
+            }
+            onPayBalance={(bookingId, method, txnId) =>
+              setBookings((prev) =>
+                prev.map((b) =>
+                  b.id === bookingId
+                    ? { ...b, paymentStatus: 'Fully Paid', remainingAmount: 0, balanceMethod: method, balanceTxnId: txnId }
+                    : b
+                )
+              )
+            }
           />
         )}
         {screen === 'ServiceCenters' && (
-          <ServiceCentersScreen onBack={() => navigate('Home', true)} />
+          <ServiceCentersScreen
+            selectedService={selectedServiceForCenters}
+            onBack={() => goBack() || navigate('Home', true)}
+            onBookService={(center, srv) => {
+              setSelectedCenterForBooking(center);
+              if (srv) setSelectedServiceForBooking(srv);
+              navigate('ServiceRequest');
+            }}
+          />
+        )}
+        {screen === 'MyVehicle' && (
+          <MyVehicleScreen
+            vehicles={vehicles}
+            onBack={() => navigate('Home', true)}
+            onAddPress={() => {
+              setEditingVehicle(null);
+              navigate('AddVehicle');
+            }}
+            onEditPress={(v) => {
+              setEditingVehicle(v);
+              navigate('AddVehicle');
+            }}
+            onDeleteVehicle={(id) =>
+              setVehicles((prev) => {
+                const next = prev.filter((item) => item.id !== id);
+                if (next.length > 0 && !next.some((item) => item.isDefault)) {
+                  next[0] = { ...next[0], isDefault: true };
+                }
+                return next;
+              })
+            }
+            onSetDefault={(id) =>
+              setVehicles((prev) =>
+                prev.map((item) => ({ ...item, isDefault: item.id === id }))
+              )
+            }
+          />
+        )}
+        {screen === 'AddVehicle' && (
+          <AddVehicleScreen
+            initialVehicle={editingVehicle}
+            onBack={() => goBack() || navigate('MyVehicle', true)}
+            onSave={(saved) => {
+              setVehicles((prev) => {
+                const exists = prev.some((item) => item.id === saved.id);
+                if (exists) {
+                  return prev.map((item) => (item.id === saved.id ? saved : item));
+                }
+                return [{ ...saved, isDefault: prev.length === 0 }, ...prev];
+              });
+              setEditingVehicle(null);
+              goBack() || navigate('MyVehicle', true);
+            }}
+          />
         )}
         {screen === 'Notifications' && (
           <NotificationsScreen
@@ -231,36 +616,145 @@ export default function App() {
             onMarkRead={(id) =>
               setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
             }
+            onNotificationPress={handleNotificationPress}
+          />
+        )}
+        {screen === 'Insurance' && (
+          <InsuranceDashboardScreen
+            policies={insurancePolicies}
+            onBack={() => goBack() || navigate('Home', true)}
+            onAddPress={() => {
+              setEditingPolicy(null);
+              navigate('AddInsurance');
+            }}
+            onViewDetails={(p) => {
+              setSelectedPolicy(p);
+              navigate('InsuranceDetails');
+            }}
+          />
+        )}
+        {screen === 'AddInsurance' && (
+          <AddInsuranceScreen
+            vehicles={vehicles}
+            initialPolicy={editingPolicy}
+            onBack={() => goBack() || navigate('Insurance')}
+            onSave={(saved) => {
+              setInsurancePolicies((prev) => {
+                const exists = prev.some((item) => item.id === saved.id);
+                return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
+              });
+              setEditingPolicy(null);
+              goBack() || navigate('Insurance');
+            }}
+          />
+        )}
+        {screen === 'InsuranceDetails' && (
+          <InsuranceDetailsScreen
+            policy={selectedPolicy}
+            onBack={() => goBack() || navigate('Insurance')}
+            onEdit={(p) => {
+              setEditingPolicy(p);
+              navigate('AddInsurance');
+            }}
+            onDelete={(id) => {
+              setInsurancePolicies((prev) => prev.filter((item) => item.id !== id));
+              goBack() || navigate('Insurance');
+            }}
           />
         )}
         {screen === 'Profile' && (
           <ProfileScreen
             user={user}
+            vehicles={vehicles}
+            bookings={bookings}
             onBack={() => navigate('Home', true)}
             onNavigate={(next) => navigate(next)}
+            onEditProfile={() => navigate('EditProfile')}
             onLogout={() => setLogoutModalVisible(true)}
           />
         )}
+        {screen === 'EditProfile' && (
+          <EditProfileScreen
+            user={user}
+            onBack={() => goBack() || navigate('Profile', true)}
+            onSave={(updatedUser) => {
+              setUser(updatedUser);
+              goBack() || navigate('Profile', true);
+            }}
+          />
+        )}
         {screen === 'HelpSupport' && <HelpSupportScreen onBack={() => goBack() || navigate('Home', true)} />}
+        {screen === 'Settings' && (
+          <SettingsScreen
+            onBack={() => goBack() || navigate('Home', true)}
+            onNavigate={(s) => navigate(s)}
+            onEditProfile={() => navigate('EditProfile')}
+            onLogout={() => setLogoutModalVisible(true)}
+          />
+        )}
+        {screen === 'PaymentHistory' && (
+          <PaymentHistoryScreen
+            bookings={bookings}
+            onBack={() => goBack() || navigate('Home', true)}
+          />
+        )}
+        {screen === 'EmergencyAssistance' && (
+          <EmergencyAssistanceScreen
+            user={user}
+            vehicles={vehicles}
+            onBack={() => goBack() || navigate('Home', true)}
+            onTrack={() => navigate('LiveTracking')}
+          />
+        )}
         {screen === 'OffersRewards' && <OffersRewardsScreen onBack={() => goBack() || navigate('Home', true)} />}
         {screen === 'SafetyTips' && <SafetyTipsScreen onBack={() => goBack() || navigate('Home', true)} />}
       </View>
 
       {showBottomNav && (
-        <View style={styles.bottomNav}>
+        <View style={[styles.bottomNav, { backgroundColor: theme.card, borderColor: theme.border }]}>
           {[
             { id: 'Home', label: 'Home', icon: Home },
-            { id: 'ServiceRequest', label: 'Service', icon: Wrench },
-            { id: 'ServiceCenters', label: 'Service Centers', icon: MapPin },
+            { id: 'Services', label: 'Service', icon: Wrench },
+            { id: 'MyVehicle', label: 'My Vehicle', icon: Car },
             { id: 'Bookings', label: 'Bookings', icon: Calendar },
             { id: 'Profile', label: 'Profile', icon: User },
           ].map((t) => {
             const Icon = t.icon;
             const active = screen === t.id;
-            return (
-              <TouchableOpacity key={t.id} style={styles.navItem} onPress={() => navigate(t.id, true)}>
-                <Icon size={20} color={active ? COLORS.primary : COLORS.textSecondary} strokeWidth={1.75} />
-                <Text style={[styles.navLabel, active && styles.navLabelActive]}>{t.label}</Text>
+            const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+
+  const handleNotificationPress = (n) => {
+    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    if (n.type === 'emergency') {
+      navigate('LiveTracking');
+    } else if (n.type === 'booking' || n.type === 'done') {
+      navigate('Bookings', true);
+    } else if (n.type === 'insurance') {
+      navigate('Insurance');
+    } else if (n.type === 'vehicle') {
+      navigate('MyVehicle', true);
+    } else if (n.type === 'offer') {
+      navigate('OffersRewards');
+    } else if (n.type === 'profile') {
+      navigate('Profile', true);
+    } else {
+      navigate('HelpSupport');
+    }
+  };
+
+  return (
+              <TouchableOpacity
+                key={t.id}
+                style={[styles.navItem, active && styles.navItemActive]}
+                onPress={() => navigate(t.id, true)}
+              >
+                <Icon size={19} color={active ? COLORS.white : '#64748B'} strokeWidth={1.9} />
+                <Text style={[styles.navLabel, active && styles.navLabelActive]} numberOfLines={1}>
+                  {t.label}
+                </Text>
               </TouchableOpacity>
             );
           })}
@@ -315,16 +809,58 @@ export default function App() {
           </View>
         </View>
       </Modal>
+      <SidebarDrawer
+        visible={drawerOpen}
+        user={user}
+        activeScreen={screen}
+        onClose={() => setDrawerOpen(false)}
+        onSelectScreen={(target) => {
+          if (target === 'EmergencyAssistance') {
+            navigate('EmergencyAssistance');
+            return;
+          }
+          if (MAIN_SCREENS.includes(target)) {
+            navigate(target, true);
+          } else {
+            navigate(target);
+          }
+        }}
+        onLogout={() => setLogoutModalVisible(true)}
+      />
     </SafeAreaView>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppContent />
+    </ThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
-  bottomNav: { height: 62, backgroundColor: COLORS.white, borderTopWidth: 1, borderTopColor: COLORS.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  navItem: { alignItems: 'center', justifyContent: 'center' },
-  navLabel: { fontSize: 10, color: COLORS.textSecondary, marginTop: 3, fontWeight: '600' },
-  navLabelActive: { color: COLORS.primary, fontWeight: '800' },
+  bottomNav: {
+    position: 'absolute',
+    bottom: 14,
+    left: 14,
+    right: 14,
+    backgroundColor: COLORS.white,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    elevation: 10,
+  },
+  navItem: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
+  navItemActive: { backgroundColor: '#F97316', paddingHorizontal: 14 },
+  navLabel: { fontSize: 10, color: '#64748B', marginTop: 2, fontWeight: '600' },
+  navLabelActive: { color: COLORS.white, fontWeight: '800' },
   navBadge: { position: 'absolute', top: -4, right: -8, backgroundColor: COLORS.emergency, borderRadius: 8, minWidth: 15, height: 15, alignItems: 'center', justifyContent: 'center' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(27, 45, 79, 0.45)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   modalCard: { width: '100%', backgroundColor: COLORS.card, borderRadius: 24, padding: 22, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border },

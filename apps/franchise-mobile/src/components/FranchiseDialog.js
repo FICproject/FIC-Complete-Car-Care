@@ -1,0 +1,129 @@
+import React from 'react';
+import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { CheckCircle2, AlertCircle, Info } from 'lucide-react-native';
+import { COLORS } from '../theme/colors';
+
+export function FranchiseDialog({
+  visible,
+  title,
+  message,
+  type = 'info',
+  confirmText = 'OK',
+  cancelText,
+  onConfirm,
+  onCancel,
+}) {
+  if (!visible) return null;
+
+  const Icon = type === 'success' ? CheckCircle2 : type === 'error' ? AlertCircle : Info;
+  const iconColor =
+    type === 'success' ? '#10B981' : type === 'error' ? '#DC2626' : COLORS.primary;
+  const iconBg =
+    type === 'success' ? '#ECFDF5' : type === 'error' ? '#FEF2F2' : '#FFF7ED';
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onCancel || onConfirm}
+    >
+      <View style={styles.overlay}>
+        <View style={styles.card}>
+          <View style={[styles.iconWrap, { backgroundColor: iconBg }]}>
+            <Icon size={24} color={iconColor} strokeWidth={1.75} />
+          </View>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.message}>{message}</Text>
+          <View style={styles.btnRow}>
+            {cancelText ? (
+              <TouchableOpacity style={styles.cancelBtn} onPress={onCancel} activeOpacity={0.8}>
+                <Text style={styles.cancelText}>{cancelText}</Text>
+              </TouchableOpacity>
+            ) : null}
+            <TouchableOpacity
+              style={[styles.confirmBtn, !cancelText && { flex: 1 }]}
+              onPress={onConfirm}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.confirmText}>{confirmText}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    padding: 22,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  iconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+  message: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 8,
+    lineHeight: 20,
+  },
+  btnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 20,
+    width: '100%',
+  },
+  cancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  cancelText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  confirmBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+  },
+  confirmText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+});
