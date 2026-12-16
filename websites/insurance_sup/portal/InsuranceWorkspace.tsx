@@ -44,6 +44,8 @@ function mapBackendStatusToStage(status?: string): LeadStage {
   switch (status) {
     case 'policy_issued':
       return 'policy_issued';
+    case 'payment_completed':
+      return 'payment_completed';
     case 'quoted':
     case 'quote_sent':
       return 'quote_shared';
@@ -63,6 +65,8 @@ function mapStageToBackendStatus(stage?: LeadStage): string {
   switch (stage) {
     case 'policy_issued':
       return 'policy_issued';
+    case 'payment_completed':
+      return 'payment_completed';
     case 'quote_shared':
       return 'quoted';
     case 'call_for_otp':
@@ -164,6 +168,16 @@ function normalizeServerLead(raw: any, ownerId: string): {
     ficEarnings: Number(raw.ficEarnings || raw.policyDetails?.ficEarningsAmount || 0),
     nextExpiryDate: raw.nextExpiryDate || '',
     notes: raw.notes || '',
+    paymentStatus: raw.paymentStatus === 'paid' ? 'paid' : 'unpaid',
+    paidAmount: Number(raw.paidAmount || 0),
+    paymentMethod: raw.paymentMethod || '',
+    paymentTransactionId: raw.paymentTransactionId || '',
+    paidAt: raw.paidAt || null,
+    hasPolicyDocument: Boolean(raw.hasPolicyDocument || stage === 'policy_issued'),
+    hasUploadedDocument: Boolean(raw.hasUploadedDocument),
+    policyDocumentName: raw.policyDocumentName || raw.docs?.issuedPolicyFileName || '',
+    policyDocumentMimeType: raw.policyDocumentMimeType || raw.docs?.issuedPolicyMimeType || '',
+    policyDocumentUploadedAt: raw.policyDocumentUploadedAt || raw.docs?.issuedPolicyUploadedAt || null,
     createdAt: raw.createdAt || now,
     updatedAt: now,
   };
@@ -818,10 +832,11 @@ export function InsuranceWorkspace({
               showToast('Live OTP call logged and synced.');
             }}
             onIssuePolicy={async (lead, input, linkedRef) => {
+              let serverLead: any = null;
               try {
-                await api.put(`/insurance/leads/${lead.id}`, {
+                const res: any = await api.put(`/insurance/leads/${lead.id}`, {
                   status: 'policy_issued',
-                  insurerName: input.insurerName,
+                  insurerName: input.insurerName || lead.partnerApp || 'FIC Partner',
                   planType: input.planType || lead.planType,
                   addons: Array.isArray(input.addons) ? input.addons : lead.addons,
                   policyNumber: input.policyNumber,
@@ -830,7 +845,11 @@ export function InsuranceWorkspace({
                   idvAmount: Number(input.idvAmount) || 0,
                   nextExpiryDate: input.nextExpiryDate,
                   notes: input.notes,
+                  policyDocument: input.policyDocument,
                 });
+                if (res?.success && res?.data) {
+                  serverLead = res.data;
+                }
               } catch {
                 // fallback if local-only
               }
@@ -839,11 +858,21 @@ export function InsuranceWorkspace({
                 lead,
                 input
               );
+              const mergedLead: InsuranceLead = serverLead
+                ? {
+                    ...updatedLead,
+                    hasPolicyDocument: Boolean(serverLead.hasPolicyDocument ?? true),
+                    hasUploadedDocument: Boolean(serverLead.hasUploadedDocument ?? Boolean(input.policyDocument)),
+                    policyDocumentName: serverLead.policyDocumentName || updatedLead.policyDocumentName,
+                    policyDocumentMimeType: serverLead.policyDocumentMimeType || updatedLead.policyDocumentMimeType,
+                    policyDocumentUploadedAt: serverLead.policyDocumentUploadedAt || updatedLead.policyDocumentUploadedAt,
+                  }
+                : updatedLead;
               const now = new Date().toISOString();
               updateStore((prev) => ({
                 ...prev,
-                leads: prev.leads.map((l) => (l.id === lead.id ? updatedLead : l)),
-                policies: [policy, ...prev.policies],
+                leads: prev.leads.map((l) => (l.id === lead.id ? mergedLead : l)),
+                policies: [policy, ...prev.policies.filter((p) => p.leadId !== lead.id)],
                 referrals:
                   linkedRef && linkedRef.payoutStatus !== 'disbursed'
                     ? prev.referrals.map((r) =>
@@ -860,11 +889,70 @@ export function InsuranceWorkspace({
                     : prev.referrals,
               }));
               showToast(
-                linkedRef
+                input.policyDocument
+                  ? 'Policy issued & car insurance document shared with customer.'
+                  : linkedRef
                   ? 'Policy issued! Technician referral reward credited automatically.'
-                  : 'Policy issued & archived in Policy Vault.'
+                  : 'Policy issued & synced to customer portal.'
               );
               syncFromBackend();
+            }}
+            onUploadPolicyDocument={async (lead, docPayload) => {
+              const res: any = await api.post(`/insurance/leads/${lead.id}/document`, {
+                fileName: docPayload.fileName,
+                mimeType: docPayload.mimeType,
+                base64Data: docPayload.base64Data,
+                markIssued: true,
+              });
+              const updated = res?.data;
+              const now = new Date().toISOString();
+              updateStore((prev) => ({
+                ...prev,
+                leads: prev.leads.map((l) =>
+                  l.id === lead.id
+                    ? {
+                        ...l,
+                        stage: 'policy_issued',
+                        hasPolicyDocument: true,
+                        hasUploadedDocument: true,
+                        policyDocumentName: updated?.policyDocumentName || docPayload.fileName,
+                        policyDocumentMimeType: updated?.policyDocumentMimeType || docPayload.mimeType,
+                        policyDocumentUploadedAt: updated?.policyDocumentUploadedAt || now,
+                        updatedAt: now,
+                      }
+                    : l
+                ),
+                policies: prev.policies.map((p) =>
+                  p.leadId === lead.id
+                    ? { ...p, pdfFileName: updated?.policyDocumentName || docPayload.fileName, updatedAt: now }
+                    : p
+                ),
+              }));
+              showToast('Car insurance document uploaded & available for customer download.');
+              syncFromBackend();
+            }}
+            onDownloadPolicyDocument={async (lead) => {
+              try {
+                const token = localStorage.getItem('fic_token') || '';
+                const res = await fetch(`/api/v1/insurance/leads/${lead.id}/document`, {
+                  headers: token ? { Authorization: `Bearer ${token}` } : {},
+                });
+                if (!res.ok) {
+                  throw new Error('Document is not available yet');
+                }
+                const blob = await res.blob();
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement('a');
+                anchor.href = url;
+                anchor.download =
+                  lead.policyDocumentName || `${lead.regNumber.replace(/\s+/g, '_')}_Car_Insurance_Policy.pdf`;
+                document.body.appendChild(anchor);
+                anchor.click();
+                anchor.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              } catch {
+                showToast('Unable to download policy document.');
+              }
             }}
             onDeleteLead={async (leadId) => {
               updateStore((prev) => ({
@@ -948,84 +1036,6 @@ export function InsuranceWorkspace({
                     ))}
                 </tbody>
               </table>
-            </div>
-          </div>
-        )}
-
-        {activeTab === ('partners' as any) && (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
-            <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Our Partner Insurance Companies</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                Easy guide to the insurance companies we work with, how fast they send policies, and their free repair garages.
-              </p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
-              {[
-                {
-                  name: 'ACKO',
-                  speed: 'Instant (2 mins)',
-                  garages: '240+ Free Repair Garages',
-                  earnings: '12% – 15%',
-                  helpline: '1800-266-2256',
-                  bestFor: 'Fast online renewal and full new-parts repair cover.',
-                },
-                {
-                  name: 'ICICI Lombard',
-                  speed: '15 – 20 mins',
-                  garages: '400+ Free Repair Garages',
-                  earnings: '14% – 16%',
-                  helpline: '1800-2666',
-                  bestFor: 'Largest garage network and full new-car value cover.',
-                },
-                {
-                  name: 'HDFC ERGO',
-                  speed: '20 – 30 mins',
-                  garages: '380+ Free Repair Garages',
-                  earnings: '13% – 15%',
-                  helpline: '022-6234-6234',
-                  bestFor: 'Rain/flood engine safety and keeping your no-claim discount.',
-                },
-                {
-                  name: 'Bajaj Allianz',
-                  speed: '15 – 25 mins',
-                  garages: '350+ Free Repair Garages',
-                  earnings: '12% – 14%',
-                  helpline: '1800-209-5858',
-                  bestFor: '24/7 roadside towing help and fast accident claim approval.',
-                },
-              ].map((p, idx) => (
-                <div key={p.name} className="p-5 sm:p-6 flex flex-col justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-sm font-extrabold text-black dark:text-white tabular-nums">{idx + 1}.</span>
-                        <h3 className="font-bold text-base text-slate-900 dark:text-white">{p.name}</h3>
-                      </div>
-                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Active</span>
-                    </div>
-                    <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 leading-relaxed">{p.bestFor}</p>
-                  </div>
-                  <dl className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                    <div className="py-2.5 flex items-center justify-between gap-2">
-                      <dt className="text-slate-500 dark:text-slate-400">Policy Time</dt>
-                      <dd className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{p.speed}</dd>
-                    </div>
-                    <div className="py-2.5 flex items-center justify-between gap-2">
-                      <dt className="text-slate-500 dark:text-slate-400">Free Repair Garages</dt>
-                      <dd className="font-semibold text-slate-900 dark:text-slate-100 text-right">{p.garages}</dd>
-                    </div>
-                    <div className="py-2.5 flex items-center justify-between gap-2">
-                      <dt className="text-slate-500 dark:text-slate-400">Our Commission</dt>
-                      <dd className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">{p.earnings}</dd>
-                    </div>
-                    <div className="pt-2.5 flex items-center justify-between gap-2">
-                      <dt className="text-slate-500 dark:text-slate-400">Helpline</dt>
-                      <dd className="font-mono font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">{p.helpline}</dd>
-                    </div>
-                  </dl>
-                </div>
-              ))}
             </div>
           </div>
         )}

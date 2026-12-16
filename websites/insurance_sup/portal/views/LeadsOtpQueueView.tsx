@@ -21,7 +21,7 @@ import {
   type PlanType,
   type ReferralRewardLedger,
 } from '../../types/insurance';
-import type { IssuePolicyInput } from '../../services/insuranceStore';
+import type { IssuePolicyInput, PolicyDocumentPayload } from '../../services/insuranceStore';
 import { LeadWorkspaceDrawer } from './LeadWorkspaceDrawer';
 
 interface LeadsOtpQueueViewProps {
@@ -57,14 +57,20 @@ interface LeadsOtpQueueViewProps {
     input: IssuePolicyInput,
     linkedReferral?: ReferralRewardLedger
   ) => Promise<void>;
+  onUploadPolicyDocument?: (
+    lead: InsuranceLead,
+    docPayload: PolicyDocumentPayload
+  ) => Promise<void>;
+  onDownloadPolicyDocument?: (lead: InsuranceLead) => Promise<void>;
   onDeleteLead: (leadId: string) => Promise<void>;
 }
 
 const STAGE_FILTERS: { id: 'all' | LeadStage; label: string }[] = [
   { id: 'all', label: 'All Leads' },
-  { id: 'call_for_otp', label: 'Call for OTP' },
+  { id: 'payment_completed', label: 'Paid — Upload Policy' },
   { id: 'new_details', label: 'New Details' },
   { id: 'filling_in_app', label: 'Filling in App' },
+  { id: 'call_for_otp', label: 'Call for OTP' },
   { id: 'quote_shared', label: 'Quote Shared' },
   { id: 'policy_issued', label: 'Policy Issued' },
 ];
@@ -74,6 +80,7 @@ const PIPELINE_COLUMNS: LeadStage[] = [
   'filling_in_app',
   'call_for_otp',
   'quote_shared',
+  'payment_completed',
   'policy_issued',
 ];
 
@@ -89,13 +96,15 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
   onUpdateLead,
   onLogOtpCall,
   onIssuePolicy,
+  onUploadPolicyDocument,
+  onDownloadPolicyDocument,
   onDeleteLead,
 }) => {
   const [stageFilter, setStageFilter] = useState<'all' | LeadStage>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'queue' | 'board'>('queue');
   const [activeLeadId, setActiveLeadId] = useState<string | null>(null);
-  const [drawerInitialTab, setDrawerInitialTab] = useState<'lookup' | 'otp' | 'issue'>('lookup');
+  const [drawerInitialTab, setDrawerInitialTab] = useState<'details' | 'lookup' | 'otp' | 'issue'>('details');
 
   const activeLead = useMemo(
     () => leads.find((l) => l.id === activeLeadId) ?? null,
@@ -112,19 +121,23 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
     const activeAppCount = leads.filter(
       (l) => l.stage === 'new_details' || l.stage === 'filling_in_app'
     ).length;
-    const quoteSharedCount = leads.filter((l) => l.stage === 'quote_shared').length;
+    const quoteSharedCount = leads.filter(
+      (l) => l.stage === 'quote_shared' || l.stage === 'payment_completed'
+    ).length;
+    const paidCount = leads.filter((l) => l.stage === 'payment_completed').length;
     const issuedCount = leads.filter((l) => l.stage === 'policy_issued').length;
-    return { otpCount, activeAppCount, quoteSharedCount, issuedCount };
+    return { otpCount, activeAppCount, quoteSharedCount, paidCount, issuedCount };
   }, [leads]);
 
-  // Smart triage: prioritize Call for OTP, then Expired/Urgent, then Filling in App, New Details, Quote Shared, Policy Issued
+  // Smart triage: prioritize Payment Completed (needs policy upload!), then Call for OTP, New Details, Filling in App, Quote Shared, Policy Issued
   const filteredLeads = useMemo(() => {
     const priorityWeight: Record<LeadStage, number> = {
-      call_for_otp: 0,
-      new_details: 1,
-      filling_in_app: 2,
-      quote_shared: 3,
-      policy_issued: 4,
+      payment_completed: 0,
+      call_for_otp: 1,
+      new_details: 2,
+      filling_in_app: 3,
+      quote_shared: 4,
+      policy_issued: 5,
     };
     const q = searchQuery.trim().toLowerCase();
     return leads
@@ -144,7 +157,7 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
       .sort((a, b) => priorityWeight[a.stage] - priorityWeight[b.stage]);
   }, [leads, stageFilter, searchQuery]);
 
-  const openDrawer = (lead: InsuranceLead, tab: 'lookup' | 'otp' | 'issue' = 'lookup') => {
+  const openDrawer = (lead: InsuranceLead, tab: 'details' | 'lookup' | 'otp' | 'issue' = 'details') => {
     setDrawerInitialTab(tab);
     setActiveLeadId(lead.id);
   };
@@ -251,7 +264,9 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
             <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
               {stats.quoteSharedCount}
             </span>
-            <span className="text-xs font-medium text-sky-900/75 dark:text-sky-200/80">pending payment</span>
+            <span className="text-xs font-medium text-sky-900/75 dark:text-sky-200/80">
+              {stats.paidCount > 0 ? `${stats.paidCount} paid · upload ready` : 'pending payment'}
+            </span>
           </div>
         </button>
 
@@ -426,7 +441,18 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                         return (
                           <tr
                             key={lead.id}
-                            onClick={() => openDrawer(lead, isOtp ? 'otp' : 'lookup')}
+                            onClick={() =>
+                              openDrawer(
+                                lead,
+                                isOtp
+                                  ? 'otp'
+                                  : lead.stage === 'payment_completed' || lead.stage === 'policy_issued'
+                                  ? 'issue'
+                                  : lead.stage === 'new_details'
+                                  ? 'details'
+                                  : 'lookup'
+                              )
+                            }
                             className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
                           >
                             <td className={`${rowPad} px-4 align-top font-mono text-xs font-extrabold text-black tabular-nums`}>
@@ -488,22 +514,34 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                             </td>
 
                             <td className={`${rowPad} px-4 align-top`}>
-                              <div
-                                className={`text-xs font-semibold ${
-                                  LEAD_STAGE_META[lead.stage].textClass
-                                }`}
-                              >
-                                {LEAD_STAGE_META[lead.stage].label}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    LEAD_STAGE_META[lead.stage].textClass
+                                  }`}
+                                >
+                                  {LEAD_STAGE_META[lead.stage].label}
+                                </span>
+                                {lead.paymentStatus === 'paid' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
+                                    Paid
+                                  </span>
+                                )}
                               </div>
                               <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                {lead.partnerApp || 'App not selected'} · {lead.planType}
+                                {lead.planType}
+                                {lead.partnerApp ? ` · ${lead.partnerApp}` : ''}
                               </div>
-                              {lead.otpCallCount > 0 && (
+                              {lead.paymentStatus === 'paid' && lead.paymentTransactionId ? (
+                                <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                  {lead.paymentMethod || 'Online'} · {lead.paymentTransactionId}
+                                </div>
+                              ) : lead.otpCallCount > 0 ? (
                                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                                   {lead.otpCallCount} OTP call{lead.otpCallCount > 1 ? 's' : ''}{' '}
                                   logged
                                 </div>
-                              )}
+                              ) : null}
                             </td>
 
                             <td
@@ -521,7 +559,16 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                               className={`${rowPad} px-4 align-top text-right`}
                               onClick={(e) => e.stopPropagation()}
                             >
-                              {lead.stage === 'call_for_otp' ? (
+                              {lead.stage === 'payment_completed' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openDrawer(lead, 'issue')}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
+                                >
+                                  Upload Policy
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              ) : lead.stage === 'call_for_otp' ? (
                                 <button
                                   type="button"
                                   onClick={() => openDrawer(lead, 'otp')}
@@ -545,7 +592,11 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                                   onClick={() =>
                                     openDrawer(
                                       lead,
-                                      lead.stage === 'policy_issued' ? 'issue' : 'lookup'
+                                      lead.stage === 'policy_issued'
+                                        ? 'issue'
+                                        : lead.stage === 'new_details'
+                                        ? 'details'
+                                        : 'lookup'
                                     )
                                   }
                                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors"
@@ -563,8 +614,8 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
               </div>
             </div>
           ) : (
-            /* VIEW 2: 5-STAGE PIPELINE KANBAN BOARD */
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-start">
+            /* VIEW 2: 6-STAGE PIPELINE KANBAN BOARD */
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-4 items-start">
               {PIPELINE_COLUMNS.map((stageKey) => {
                 const colLeads = filteredLeads.filter((l) => l.stage === stageKey);
                 return (
@@ -598,7 +649,9 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                                 lead,
                                 stageKey === 'call_for_otp'
                                   ? 'otp'
-                                  : stageKey === 'quote_shared' || stageKey === 'policy_issued'
+                                  : stageKey === 'quote_shared' ||
+                                    stageKey === 'payment_completed' ||
+                                    stageKey === 'policy_issued'
                                   ? 'issue'
                                   : 'lookup'
                               )
@@ -622,7 +675,7 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                             </div>
                             <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
                               <span className="text-slate-500 dark:text-slate-400 truncate">
-                                {lead.partnerApp || 'Select App'}
+                                {lead.paymentStatus === 'paid' ? 'Paid Online' : lead.planType}
                               </span>
                               <span className="font-mono font-medium text-slate-900 dark:text-white tabular-nums">
                                 {lead.quotedPremium > 0 ? formatINR(lead.quotedPremium) : 'TBD'}
@@ -649,6 +702,8 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
         onUpdateLead={onUpdateLead}
         onLogOtpCall={onLogOtpCall}
         onIssuePolicy={onIssuePolicy}
+        onUploadPolicyDocument={onUploadPolicyDocument}
+        onDownloadPolicyDocument={onDownloadPolicyDocument}
         onDeleteLead={onDeleteLead}
       />
     </div>

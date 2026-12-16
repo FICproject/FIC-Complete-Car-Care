@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Copy, Check, AlertTriangle, ShieldCheck } from 'lucide-react';
-import { formatINR, PARTNER_APPS } from '../../types/insurance';
+import { formatINR } from '../../types/insurance';
 
 const QUICK_PRICES = [
   { label: '₹5 Lakh', value: 500000 },
@@ -20,16 +20,6 @@ export const AdvisorToolView: React.FC = () => {
   const [expiryStatus, setExpiryStatus] = useState<ExpiryStatus>('active');
   const [customerName, setCustomerName] = useState('Customer');
   const [carNumber, setCarNumber] = useState('KA-03-MN-4410');
-
-  // Simple editable company price comparison table
-  const [companyQuotes, setCompanyQuotes] = useState<
-    Record<string, { carValue: number; yearlyPrice: number; benefit: string }>
-  >({
-    ACKO: { carValue: 840000, yearlyPrice: 13800, benefit: 'Full new-parts cover + 24/7 towing' },
-    'ICICI Lombard': { carValue: 825000, yearlyPrice: 14950, benefit: '400+ free repair garages' },
-    'HDFC ERGO': { carValue: 835000, yearlyPrice: 14500, benefit: 'Engine flood safety included' },
-    'Bajaj Allianz': { carValue: 820000, yearlyPrice: 14100, benefit: 'Fast accident claim approval' },
-  });
   const [copiedScript, setCopiedScript] = useState(false);
 
   // Simple, clear car value & discount estimate
@@ -106,12 +96,6 @@ export const AdvisorToolView: React.FC = () => {
       `• Safe-Driver Discount: ${estimate.discountPercent}% off`,
       `• Estimated Yearly Price: around ${formatINR(estimate.estimatedYearly)} / year`,
       `• Helpful Extra Covers: ${estimate.suggestedCovers.map((c) => c.title).join(', ')}`,
-      '',
-      'Company Price Comparison:',
-      ...Object.entries(companyQuotes).map(
-        ([company, q]) =>
-          `• ${company}: ${formatINR(q.yearlyPrice)}/year (Car cover ${formatINR(q.carValue)}) — ${q.benefit}`
-      ),
     ];
     if (estimate.needsPhotos) {
       lines.push(
@@ -379,19 +363,11 @@ export const AdvisorToolView: React.FC = () => {
                 ))}
               </div>
             </div>
-          </div>
 
-          {/* Simple Company Price Comparison Scratchpad */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4 transition-colors">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
-                  Compare Prices for Customer
-                </h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Write down prices from each company and copy a simple WhatsApp message for the customer.
-                </p>
-              </div>
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Copy this estimate as a clean message to share with the customer.
+              </p>
               <button
                 type="button"
                 onClick={handleCopyQuote}
@@ -409,74 +385,6 @@ export const AdvisorToolView: React.FC = () => {
                   </>
                 )}
               </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wide">
-                    <th className="py-2.5 pr-3">S.No</th>
-                    <th className="py-2.5 pr-3">Company</th>
-                    <th className="py-2.5 px-3">Car Cover (₹)</th>
-                    <th className="py-2.5 px-3">Yearly Price (₹)</th>
-                    <th className="py-2.5 pl-3">Main Benefit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {PARTNER_APPS.slice(0, 4).map((app, idx) => {
-                    const row = companyQuotes[app] || { carValue: 0, yearlyPrice: 0, benefit: '' };
-                    return (
-                      <tr key={app}>
-                        <td className="py-3 pr-3 font-mono font-extrabold text-black dark:text-white tabular-nums">
-                          {idx + 1}.
-                        </td>
-                        <td className="py-3 pr-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                          {app}
-                        </td>
-                        <td className="py-3 px-3">
-                          <input
-                            type="number"
-                            value={row.carValue}
-                            onChange={(e) =>
-                              setCompanyQuotes((prev) => ({
-                                ...prev,
-                                [app]: { ...row, carValue: Number(e.target.value) },
-                              }))
-                            }
-                            className="w-28 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono tabular-nums text-sm text-slate-900 dark:text-white"
-                          />
-                        </td>
-                        <td className="py-3 px-3">
-                          <input
-                            type="number"
-                            value={row.yearlyPrice}
-                            onChange={(e) =>
-                              setCompanyQuotes((prev) => ({
-                                ...prev,
-                                [app]: { ...row, yearlyPrice: Number(e.target.value) },
-                              }))
-                            }
-                            className="w-28 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono tabular-nums text-sm text-slate-900 dark:text-white"
-                          />
-                        </td>
-                        <td className="py-3 pl-3">
-                          <input
-                            type="text"
-                            value={row.benefit}
-                            onChange={(e) =>
-                              setCompanyQuotes((prev) => ({
-                                ...prev,
-                                [app]: { ...row, benefit: e.target.value },
-                              }))
-                            }
-                            className="w-full min-w-[200px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-white"
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
             </div>
           </div>
         </section>

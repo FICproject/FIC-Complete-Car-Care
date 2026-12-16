@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, AlertCircle } from 'lucide-react';
 import {
   FUEL_TYPES,
@@ -109,8 +110,8 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = ({ open, onClose, onSub
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60">
+  const modal = (
+    <div className="fixed inset-0 z-[100] !mt-0 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
       <div
         role="dialog"
         aria-modal="true"
@@ -491,4 +492,6 @@ export const NewLeadModal: React.FC<NewLeadModalProps> = ({ open, onClose, onSub
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal;
 };

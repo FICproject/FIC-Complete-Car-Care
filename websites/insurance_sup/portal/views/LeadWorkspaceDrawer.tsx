@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   PhoneCall,
@@ -9,6 +10,18 @@ import {
   AlertTriangle,
   Share2,
   Trash2,
+  Upload,
+  Download,
+  CheckCircle2,
+  CreditCard,
+  Send,
+  FileText,
+  Car,
+  User,
+  Fuel,
+  Calendar,
+  Shield,
+  ArrowRight,
 } from 'lucide-react';
 import {
   ADDON_OPTIONS,
@@ -27,11 +40,11 @@ import {
   type ReferralRewardLedger,
   type SharedVia,
 } from '../../types/insurance';
-import type { IssuePolicyInput } from '../../services/insuranceStore';
+import type { IssuePolicyInput, PolicyDocumentPayload } from '../../services/insuranceStore';
 
 interface LeadWorkspaceDrawerProps {
   lead: InsuranceLead | null;
-  initialSubTab?: 'lookup' | 'otp' | 'issue';
+  initialSubTab?: 'details' | 'lookup' | 'otp' | 'issue';
   linkedReferral?: ReferralRewardLedger;
   onClose: () => void;
   onUpdateLead: (
@@ -58,14 +71,23 @@ interface LeadWorkspaceDrawerProps {
     input: IssuePolicyInput,
     linkedReferral?: ReferralRewardLedger
   ) => Promise<void>;
+  onUploadPolicyDocument?: (
+    lead: InsuranceLead,
+    docPayload: PolicyDocumentPayload
+  ) => Promise<void>;
+  onDownloadPolicyDocument?: (lead: InsuranceLead) => Promise<void>;
   onDeleteLead: (leadId: string) => Promise<void>;
 }
+
+const MAX_DOC_BYTES = 5 * 1024 * 1024;
+const ALLOWED_DOC_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg']);
 
 const ORDERED_STAGES: LeadStage[] = [
   'new_details',
   'filling_in_app',
   'call_for_otp',
   'quote_shared',
+  'payment_completed',
   'policy_issued',
 ];
 
@@ -77,9 +99,11 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
   onUpdateLead,
   onLogOtpCall,
   onIssuePolicy,
+  onUploadPolicyDocument,
+  onDownloadPolicyDocument,
   onDeleteLead,
 }) => {
-  const [subTab, setSubTab] = useState<'lookup' | 'otp' | 'issue'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'details' | 'lookup' | 'otp' | 'issue'>(initialSubTab);
 
   // Lookup & quote state
   const [partnerApp, setPartnerApp] = useState<PartnerApp>('');
@@ -97,12 +121,14 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
   const [checkEnteredApp, setCheckEnteredApp] = useState(false);
   const [otpNote, setOtpNote] = useState('');
 
-  // Policy issuance state
+  // Policy issuance & document upload state
   const [policyNumber, setPolicyNumber] = useState('');
   const [ficEarnings, setFicEarnings] = useState<number>(0);
   const [nextExpiryDate, setNextExpiryDate] = useState(getOneYearFromTodayISO());
   const [pdfFileName, setPdfFileName] = useState('');
   const [sharedVia, setSharedVia] = useState<SharedVia>('WhatsApp');
+  const [selectedDoc, setSelectedDoc] = useState<(PolicyDocumentPayload & { sizeBytes: number }) | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -127,11 +153,13 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
     );
     setNextExpiryDate(lead.nextExpiryDate || getOneYearFromTodayISO());
     setPdfFileName(
-      `${lead.regNumber.replace(/\s+/g, '_')}_${(lead.partnerApp || 'Partner').replace(
-        /\s+/g,
-        '_'
-      )}_Policy.pdf`
+      lead.policyDocumentName ||
+        `${lead.regNumber.replace(/\s+/g, '_')}_${(lead.partnerApp || 'FIC').replace(
+          /\s+/g,
+          '_'
+        )}_Policy.pdf`
     );
+    setSelectedDoc(null);
     setCheckGreet(false);
     setCheckOtpInform(false);
     setCheckConfirmPlan(false);
@@ -143,6 +171,60 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
   if (!lead) return null;
 
   const isIssued = lead.stage === 'policy_issued';
+  const isPaid = lead.paymentStatus === 'paid' || lead.stage === 'payment_completed';
+
+  const handlePolicyFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const mimeType = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : '');
+    if (!ALLOWED_DOC_MIMES.has(mimeType)) {
+      setFeedback('Please upload a PDF, PNG, or JPG car insurance policy document.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_DOC_BYTES) {
+      setFeedback('Policy document exceeds the 5 MB limit. Please upload a smaller file.');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      const base64Data = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
+      setSelectedDoc({
+        fileName: file.name,
+        mimeType,
+        base64Data,
+        sizeBytes: file.size,
+      });
+      setPdfFileName(file.name);
+      setFeedback(null);
+    };
+    reader.onerror = () => {
+      setFeedback('Could not read the selected file. Please try again.');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleStandaloneDocumentUpload = async () => {
+    if (!selectedDoc || !onUploadPolicyDocument) return;
+    setUploadingDoc(true);
+    setFeedback(null);
+    try {
+      await onUploadPolicyDocument(lead, {
+        fileName: selectedDoc.fileName,
+        mimeType: selectedDoc.mimeType,
+        base64Data: selectedDoc.base64Data,
+      });
+      setSelectedDoc(null);
+      setFeedback('Car insurance policy document uploaded and made available for customer download.');
+    } catch (err: any) {
+      setFeedback(err?.message || 'Unable to upload policy document right now.');
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
 
   const toggleAddon = (addon: string) => {
     if (isIssued) return;
@@ -245,10 +327,6 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
   const handleIssueSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isIssued) return;
-    if (!partnerApp) {
-      setFeedback('Select the issuing partner app / insurer first.');
-      return;
-    }
     if (policyNumber.trim().length < 3) {
       setFeedback('Enter the issued policy number.');
       return;
@@ -263,7 +341,7 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
       await onIssuePolicy(
         lead,
         {
-          insurerName: partnerApp,
+          insurerName: (partnerApp || 'ACKO') as PartnerApp,
           policyNumber: policyNumber.trim(),
           premiumAmount: quotedPremium,
           ficEarnings,
@@ -271,13 +349,25 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
           planType,
           addons,
           nextExpiryDate,
-          pdfFileName: pdfFileName.trim(),
+          pdfFileName: (selectedDoc?.fileName || pdfFileName).trim(),
           sharedVia,
           notes,
+          policyDocument: selectedDoc
+            ? {
+                fileName: selectedDoc.fileName,
+                mimeType: selectedDoc.mimeType,
+                base64Data: selectedDoc.base64Data,
+              }
+            : undefined,
         },
         linkedReferral
       );
-      setFeedback('Policy archived in Issued Policy Vault and referral ledger synced.');
+      setSelectedDoc(null);
+      setFeedback(
+        selectedDoc
+          ? 'Car insurance document uploaded, policy issued, and shared with the customer.'
+          : 'Policy issued, archived in Vault, and available for customer download.'
+      );
     } finally {
       setBusy(false);
     }
@@ -285,8 +375,8 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
 
   const currentStepIdx = ORDERED_STAGES.indexOf(lead.stage);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+  const modalContent = (
+    <div className="fixed inset-0 z-[100] !mt-0 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <div
         role="dialog"
@@ -332,38 +422,47 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
         </div>
 
         <div className="px-5 py-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
-
           {/* Sub-Navigation Segmented Bar */}
-          <div className="flex items-center gap-1 p-1 mt-4 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-lg">
             <button
               type="button"
-              onClick={() => setSubTab('lookup')}
-              className={`flex-1 py-1.5 px-3 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${subTab === 'lookup'
+              onClick={() => setSubTab('details')}
+              className={`py-1.5 px-2.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${subTab === 'details'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
             >
-              1. Verify & App Lookup
+              1. Car Details
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('lookup')}
+              className={`py-1.5 px-2.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${subTab === 'lookup'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+            >
+              2. Plan &amp; Quote
             </button>
             <button
               type="button"
               onClick={() => setSubTab('otp')}
-              className={`flex-1 py-1.5 px-3 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${subTab === 'otp'
+              className={`py-1.5 px-2.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${subTab === 'otp'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
             >
-              2. Live OTP Call ({lead.otpCallCount})
+              3. Customer Call ({lead.otpCallCount})
             </button>
             <button
               type="button"
               onClick={() => setSubTab('issue')}
-              className={`flex-1 py-1.5 px-3 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${subTab === 'issue'
+              className={`py-1.5 px-2.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${subTab === 'issue'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
             >
-              3. Issue Policy
+              4. Upload Policy
             </button>
           </div>
         </div>
@@ -447,7 +546,153 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
             </div>
           )}
 
-          {/* TAB 1: VERIFY & EXTERNAL MOBILE APP LOOKUP */}
+          {/* TAB 1: CAR & CUSTOMER DETAILS SUBMITTED BY USER */}
+          {subTab === 'details' && (
+            <div className="space-y-4">
+              {/* Vehicle Specifications Card */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  <Car className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+                  <span>Vehicle Details Submitted by Customer</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 text-xs">
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Registration Number
+                    </span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.regNumber}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Car Make / Brand
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.carMake || 'Not provided'}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Car Model
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.carModel || 'Not provided'}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Variant / Trim
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.carVariant || 'Standard / Not specified'}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <Fuel className="w-3 h-3" /> Fuel Type
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.fuelType || 'Petrol'}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <Calendar className="w-3 h-3" /> Reg Year &amp; RTO
+                    </span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.regYear || 'N/A'} · {lead.rtoCode || 'N/A'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Customer Contact & Prior Policy Info */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  <Shield className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <span>Customer &amp; Requested Coverage Details</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 text-xs">
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                      <User className="w-3 h-3" /> Customer Name
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.customerName}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Customer Requested Plan
+                    </span>
+                    <span className="font-bold text-blue-700 dark:text-blue-400 mt-0.5 block">
+                      {lead.planType}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Policy Category
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.policyType}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Previous Policy Expiry
+                    </span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {formatDateShort(lead.previousExpiryDate)}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      Claim Made Last Year
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.claimMadeLastYear ? 'Yes (Claimed)' : 'No Claim'}
+                    </span>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 p-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      No Claim Bonus (NCB)
+                    </span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white mt-0.5 block">
+                      {lead.ncbPercent}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Customer Notes */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3.5 space-y-1">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  Customer Notes / Special Request
+                </div>
+                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                  {lead.notes?.trim()
+                    ? lead.notes
+                    : 'No additional notes added by customer.'}
+                </p>
+              </div>
+
+              {!isIssued && (
+                <div className="pt-1 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('lookup')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>Proceed to Plan &amp; Quote Amount</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: PLAN, ADD-ONS & QUOTED AMOUNT */}
           {subTab === 'lookup' && (
             <div className="space-y-5">
               {lead.policyType === 'Expired' && (
@@ -604,12 +849,16 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={async () => {
-                      await handleSaveLookup('filling_in_app');
-                      setSubTab('otp');
+                      if (quotedPremium <= 0) {
+                        setFeedback('Enter the quoted payable amount (₹) before sending to customer.');
+                        return;
+                      }
+                      await handleSaveLookup('quote_shared');
                     }}
-                    className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    Save as Filling in App
+                    <Send className="w-3.5 h-3.5" />
+                    Update Amount &amp; Send Quote to Customer
                   </button>
                   <button
                     type="button"
@@ -618,10 +867,18 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                       await handleSaveLookup('call_for_otp');
                       setSubTab('otp');
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition-colors cursor-pointer"
                   >
                     <PhoneCall className="w-3.5 h-3.5" />
-                    Trigger Call for OTP
+                    Call Customer
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleSaveLookup('filling_in_app')}
+                    className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    Save Draft
                   </button>
                   <button
                     type="button"
@@ -629,7 +886,7 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     <Share2 className="w-3.5 h-3.5" />
-                    {copiedQuote ? 'Copied WhatsApp Quote' : 'Copy WhatsApp Quote'}
+                    {copiedQuote ? 'Copied Quote' : 'Copy Quote'}
                   </button>
                 </div>
               )}
@@ -751,53 +1008,168 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
             </div>
           )}
 
-          {/* TAB 3: ISSUE POLICY & CLOSE LOOP */}
+          {/* TAB 3: UPLOAD CAR INSURANCE POLICY & ISSUE */}
           {subTab === 'issue' && (
             <form onSubmit={handleIssueSubmit} className="space-y-5">
-              {isIssued ? (
-                <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-2">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
-                    <FileCheck2 className="w-4 h-4" />
-                    <span>Policy Issued & Archived in Vault</span>
+              {/* Customer Payment Status Banner */}
+              {isPaid ? (
+                <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-900 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                        Customer Payment Verified — Ready to Upload Policy Document
+                      </div>
+                      <div className="text-xs text-emerald-800/85 dark:text-emerald-300/85 mt-0.5">
+                        Paid{' '}
+                        <span className="font-mono font-bold">
+                          {formatINR(lead.paidAmount || lead.quotedPremium)}
+                        </span>{' '}
+                        via {lead.paymentMethod || 'Online Payment'}
+                        {lead.paymentTransactionId ? (
+                          <>
+                            {' '}
+                            · Ref <span className="font-mono">{lead.paymentTransactionId}</span>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
                   </div>
-                  <p className="text-xs text-emerald-800/80 dark:text-emerald-200/80">
-                    Policy <span className="font-mono font-semibold">{lead.policyNumber}</span> via{' '}
-                    {lead.partnerApp} · Premium {formatINR(lead.quotedPremium)} · FIC Earnings{' '}
-                    {formatINR(lead.ficEarnings)} · Next Expiry{' '}
-                    {formatDateShort(lead.nextExpiryDate)}.
-                  </p>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 flex items-start gap-2.5">
+                  <CreditCard className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="text-xs text-amber-900 dark:text-amber-200">
+                    <span className="font-semibold">Awaiting Customer Payment:</span>{' '}
+                    {quotedPremium > 0
+                      ? `Quote of ${formatINR(quotedPremium)} is shared. Once the customer pays from their Insurance page, upload their policy document below.`
+                      : 'Update the quote amount in Tab 1 so the customer can complete payment.'}
+                  </div>
+                </div>
+              )}
+
+              {isIssued ? (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+                        <FileCheck2 className="w-4 h-4" />
+                        <span>Policy Issued &amp; Shared with Customer</span>
+                      </div>
+                      {onDownloadPolicyDocument && (
+                        <button
+                          type="button"
+                          onClick={() => onDownloadPolicyDocument(lead)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download Policy
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-emerald-800/85 dark:text-emerald-200/85">
+                      Policy <span className="font-mono font-semibold">{lead.policyNumber || 'ISSUED'}</span>
+                      {lead.partnerApp ? ` via ${lead.partnerApp}` : ''} · Premium{' '}
+                      {formatINR(lead.quotedPremium)} · Next Expiry{' '}
+                      {formatDateShort(lead.nextExpiryDate)}.
+                    </p>
+                    <div className="text-xs text-emerald-900/80 dark:text-emerald-200/80 flex items-center gap-1.5 pt-1 border-t border-emerald-200/70 dark:border-emerald-800/60">
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {lead.hasUploadedDocument
+                          ? `Uploaded Document: ${lead.policyDocumentName}`
+                          : 'Digital Policy Certificate active (you can upload a scanned PDF/image below to replace it)'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Allow Supervisor to upload or replace the car insurance policy document */}
+                  {onUploadPolicyDocument && (
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
+                      <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        {lead.hasUploadedDocument
+                          ? 'Replace Car Insurance Document (PDF / PNG / JPG)'
+                          : 'Upload Car Insurance Document (PDF / PNG / JPG)'}
+                      </div>
+                      <label className="flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-400 bg-white dark:bg-slate-900 cursor-pointer transition-colors">
+                        <Upload className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                          {selectedDoc
+                            ? `${selectedDoc.fileName} (${Math.max(1, Math.round(selectedDoc.sizeBytes / 1024))} KB)`
+                            : 'Click to select Car Insurance Policy PDF or Image (max 5 MB)'}
+                        </span>
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                          onChange={handlePolicyFileSelect}
+                          className="sr-only"
+                        />
+                      </label>
+                      {selectedDoc && (
+                        <button
+                          type="button"
+                          disabled={uploadingDoc}
+                          onClick={handleStandaloneDocumentUpload}
+                          className="w-full py-2 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          {uploadingDoc ? 'Uploading Policy Document...' : 'Upload & Update Customer Document'}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
                   <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Once the customer completes payment on the partner mobile app, record the issued
-                    policy details below. This archives the policy in the Issued Policy Vault
+                    After completing the customer&apos;s insurance process, upload their Car Insurance
+                    Policy document and save the issued details below. The customer can immediately
+                    download it from their Insurance page
                     {linkedReferral
-                      ? ` and automatically credits ${formatINR(
-                        linkedReferral.rewardAmount
-                      )} to ${linkedReferral.technicianName}'s referral ledger.`
+                      ? ` and ${formatINR(
+                          linkedReferral.rewardAmount
+                        )} will be credited to ${linkedReferral.technicianName}'s referral ledger.`
                       : '.'}
                   </p>
 
+                  {/* Policy Document File Upload Box */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Upload Car Insurance Policy Document (PDF / PNG / JPG · max 5 MB)
+                    </label>
+                    <label className="flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-400 bg-slate-50/70 dark:bg-slate-950/60 cursor-pointer transition-colors">
+                      <Upload className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 text-center">
+                        {selectedDoc
+                          ? `${selectedDoc.fileName} (${Math.max(1, Math.round(selectedDoc.sizeBytes / 1024))} KB)`
+                          : 'Click to upload Customer Car Insurance Policy PDF / Image'}
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {selectedDoc
+                          ? 'File attached — click below to issue & share with customer'
+                          : 'Shared directly to the customer Insurance page for instant download'}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                        onChange={handlePolicyFileSelect}
+                        className="sr-only"
+                      />
+                    </label>
+                    {selectedDoc && (
+                      <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-400 px-1">
+                        <span className="truncate font-mono">{selectedDoc.fileName}</span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDoc(null)}
+                          className="text-red-600 hover:underline cursor-pointer shrink-0 ml-2"
+                        >
+                          Remove file
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                        Issuing Insurer / Partner App *
-                      </label>
-                      <select
-                        required
-                        value={partnerApp}
-                        onChange={(e) => setPartnerApp(e.target.value as PartnerApp)}
-                        className="w-full px-3 py-2 rounded-lg text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
-                      >
-                        <option value="">Select Insurer...</option>
-                        {PARTNER_APPS.map((app) => (
-                          <option key={app} value={app}>
-                            {app}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                         Issued Policy Number *
@@ -808,9 +1180,26 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                         maxLength={64}
                         value={policyNumber}
                         onChange={(e) => setPolicyNumber(e.target.value.toUpperCase())}
-                        placeholder="e.g. ACKO-MTR-2026-991240"
+                        placeholder="e.g. FIC-POL-2026-991240"
                         className="w-full px-3 py-2 rounded-lg text-sm font-mono uppercase bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                       />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                        Policy Provider (Optional)
+                      </label>
+                      <select
+                        value={partnerApp}
+                        onChange={(e) => setPartnerApp(e.target.value as PartnerApp)}
+                        className="w-full px-3 py-2 rounded-lg text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
+                      >
+                        <option value="">FIC Assisted Policy</option>
+                        {PARTNER_APPS.map((app) => (
+                          <option key={app} value={app}>
+                            {app}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
@@ -828,11 +1217,10 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                        FIC Commission / Earnings (₹) *
+                        FIC Commission / Earnings (₹)
                       </label>
                       <input
                         type="number"
-                        required
                         min={0}
                         max={500000}
                         value={ficEarnings}
@@ -861,35 +1249,25 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                         onChange={(e) => setSharedVia(e.target.value as SharedVia)}
                         className="w-full px-3 py-2 rounded-lg text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                       >
+                        <option value="WhatsApp & Email">Portal &amp; WhatsApp</option>
                         <option value="WhatsApp">WhatsApp</option>
                         <option value="Email">Email</option>
-                        <option value="WhatsApp & Email">WhatsApp & Email</option>
-                        <option value="Pending">Pending</option>
+                        <option value="Pending">Customer Portal Only</option>
                       </select>
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                      Uploaded Policy PDF Reference Name
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={160}
-                      value={pdfFileName}
-                      onChange={(e) => setPdfFileName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
-                    />
                   </div>
 
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full py-2.5 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-medium transition-colors cursor-pointer"
+                    className="w-full py-2.5 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
+                    <Upload className="w-4 h-4" />
                     {busy
-                      ? 'Archiving Policy & Updating Ledger...'
-                      : 'Mark Policy Issued & Save to Vault'}
+                      ? 'Uploading & Issuing Policy...'
+                      : selectedDoc
+                      ? 'Upload Policy Document & Complete Issuance'
+                      : 'Mark Policy Issued & Enable Customer Download'}
                   </button>
                 </>
               )}
@@ -952,4 +1330,6 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

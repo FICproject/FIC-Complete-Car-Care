@@ -15,6 +15,7 @@ export type LeadStage =
   | 'filling_in_app'
   | 'call_for_otp'
   | 'quote_shared'
+  | 'payment_completed'
   | 'policy_issued';
 export type LeadSource =
   | 'Website Quote Form'
@@ -115,10 +116,16 @@ export const LEAD_STAGE_META: Record<
     step: 4,
     textClass: 'text-indigo-700 dark:text-indigo-400',
   },
+  payment_completed: {
+    label: 'Payment Completed',
+    shortLabel: 'Paid',
+    step: 5,
+    textClass: 'text-teal-700 dark:text-teal-400',
+  },
   policy_issued: {
     label: 'Policy Issued',
     shortLabel: 'Policy Issued',
-    step: 5,
+    step: 6,
     textClass: 'text-emerald-700 dark:text-emerald-400',
   },
 };
@@ -200,6 +207,16 @@ export interface InsuranceLead {
   ficEarnings: number;
   nextExpiryDate: string;
   notes: string;
+  paymentStatus?: 'unpaid' | 'paid';
+  paidAmount?: number;
+  paymentMethod?: string;
+  paymentTransactionId?: string;
+  paidAt?: string | null;
+  hasPolicyDocument?: boolean;
+  hasUploadedDocument?: boolean;
+  policyDocumentName?: string;
+  policyDocumentMimeType?: string;
+  policyDocumentUploadedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }

@@ -8,6 +8,12 @@ import { VehicleMasterCatalog } from '../models/VehicleMasterCatalog.js';
 import { InsurancePolicyApplication } from '../models/InsurancePolicyApplication.js';
 import { InsuranceCatalogPlan } from '../models/InsuranceCatalogPlan.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
+import {
+  buildFallbackPolicyPdfBuffer,
+  sanitizePolicyFilename,
+  serializeLeadForClient,
+  validateUploadedPolicyDoc,
+} from '../utils/policyPdf.js';
 
 const router = express.Router();
 
@@ -181,9 +187,23 @@ const ALLOWED_LEAD_STATUSES = new Set([
   'call_for_otp',
   'quoted',
   'quote_sent',
+  'payment_completed',
   'policy_issued',
   'rejected',
 ]);
+
+const ALLOWED_PAYMENT_METHODS = new Set(['UPI', 'Credit / Debit Card', 'Net Banking']);
+
+function customerOwnsLead(user, lead) {
+  if (!user || !lead) return false;
+  const userId = String(user._id || '');
+  const leadCustId = String(lead.customerId?._id || lead.customerId || '');
+  const leadRefId = String(lead.referredBy?._id || lead.referredBy || '');
+  if (userId && (leadCustId === userId || leadRefId === userId)) return true;
+  const userPhone = sanitizePhoneDigits(user.phone);
+  const leadPhone = sanitizePhoneDigits(lead.customerPhone);
+  return userPhone.length === 10 && leadPhone === userPhone;
+}
 
 function normalizePolicyTypeValue(val) {
   const s = String(val || '').trim().toLowerCase();
@@ -226,7 +246,7 @@ router.get('/insurance/leads', async (req, res) => {
     const leads = await InsuranceLead.find(filter)
       .populate('referredBy', 'name role phone')
       .sort({ updatedAt: -1, createdAt: -1 });
-    return ok(res, 'Insurance leads fetched', leads);
+    return ok(res, 'Insurance leads fetched', leads.map(serializeLeadForClient));
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -339,7 +359,7 @@ router.post('/insurance/leads', async (req, res) => {
       req.user.role === 'technician'
         ? `Insurance referral logged (Locked reward: ₹${lockedRewardAmount})`
         : 'Insurance request submitted to Insurance Supervisor',
-      lead,
+      serializeLeadForClient(lead),
       201
     );
   } catch (err) {
@@ -419,6 +439,19 @@ router.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), asy
       }
     }
 
+    if (body.policyDocument && typeof body.policyDocument === 'object') {
+      const checked = validateUploadedPolicyDoc(body.policyDocument);
+      if (!checked.valid) {
+        return fail(res, checked.message, 400);
+      }
+      lead.docs = lead.docs || {};
+      lead.docs.issuedPolicyFileName = checked.fileName;
+      lead.docs.issuedPolicyMimeType = checked.mimeType;
+      lead.docs.issuedPolicyData = checked.base64Data;
+      lead.docs.issuedPolicyUploadedAt = new Date();
+      lead.docs.issuedPolicyPdfUrl = `/api/v1/insurance/leads/${lead._id}/document`;
+    }
+
     lead.assignedSupId = req.user._id;
     if (lead.status === 'policy_issued' && !lead.policyDetails?.issuedAt) {
       lead.policyDetails.issuedAt = new Date();
@@ -442,7 +475,161 @@ router.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), asy
       }
     }
 
-    return ok(res, 'Insurance lead updated', lead);
+    return ok(res, 'Insurance lead updated', serializeLeadForClient(lead));
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Customer Payment Gateway Confirmation for Quoted Insurance Lead
+router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, res) => {
+  try {
+    const lead = await InsuranceLead.findById(req.params.id);
+    if (!lead) return fail(res, 'Insurance request not found', 404);
+    if (!customerOwnsLead(req.user, lead)) {
+      return fail(res, 'You are not authorized to pay for this insurance request', 403);
+    }
+
+    const payableAmount = Number(lead.quotedPremium || lead.policyDetails?.quotedPremium || 0);
+    if (payableAmount <= 0) {
+      return fail(res, 'Waiting for Insurance Supervisor to confirm your final quote amount', 400);
+    }
+    if (lead.paymentStatus === 'paid') {
+      return ok(res, 'Payment already completed for this insurance request', serializeLeadForClient(lead));
+    }
+
+    const rawMethod = String(req.body?.paymentMethod || 'UPI').trim();
+    const paymentMethod = ALLOWED_PAYMENT_METHODS.has(rawMethod) ? rawMethod : 'UPI';
+    const txnId = `PAY-INS-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    lead.paymentStatus = 'paid';
+    lead.paidAmount = payableAmount;
+    lead.paymentMethod = paymentMethod;
+    lead.paymentTransactionId = txnId;
+    lead.paidAt = new Date();
+    lead.policyDetails = lead.policyDetails || {};
+    lead.policyDetails.finalPremiumPaid = payableAmount;
+    if (lead.status !== 'policy_issued') {
+      lead.status = 'payment_completed';
+    }
+    await lead.save();
+
+    return ok(
+      res,
+      `Payment of ₹${payableAmount.toLocaleString('en-IN')} completed. Your Insurance Supervisor will now upload your policy document.`,
+      serializeLeadForClient(lead)
+    );
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Insurance Supervisor Uploads Final Policy Document for Customer
+router.post('/insurance/leads/:id/document', authorizeRoles('insurance_sup', 'admin'), async (req, res) => {
+  try {
+    const lead = await InsuranceLead.findById(req.params.id).populate('referredBy', 'role franchiseId');
+    if (!lead) return fail(res, 'Insurance lead not found', 404);
+
+    const body = req.body || {};
+    const checked = validateUploadedPolicyDoc(body.policyDocument || body);
+    if (!checked.valid) {
+      return fail(res, checked.message, 400);
+    }
+
+    const prevStatus = lead.status;
+    lead.docs = lead.docs || {};
+    lead.docs.issuedPolicyFileName = checked.fileName;
+    lead.docs.issuedPolicyMimeType = checked.mimeType;
+    lead.docs.issuedPolicyData = checked.base64Data;
+    lead.docs.issuedPolicyUploadedAt = new Date();
+    lead.docs.issuedPolicyPdfUrl = `/api/v1/insurance/leads/${lead._id}/document`;
+
+    if (body.policyNumber !== undefined && String(body.policyNumber).trim()) {
+      lead.policyNumber = String(body.policyNumber).trim().slice(0, 80);
+      lead.policyDetails.policyNumber = lead.policyNumber;
+    }
+    if (body.insurerName !== undefined && String(body.insurerName).trim()) {
+      lead.insurerName = String(body.insurerName).trim().slice(0, 80);
+      lead.policyDetails.insurerPartner = lead.insurerName;
+    }
+    if (body.nextExpiryDate !== undefined && String(body.nextExpiryDate).trim()) {
+      lead.nextExpiryDate = String(body.nextExpiryDate).trim().slice(0, 20);
+    }
+    if (body.quotedPremium !== undefined && Number.isFinite(Number(body.quotedPremium)) && Number(body.quotedPremium) > 0) {
+      lead.quotedPremium = Math.round(Number(body.quotedPremium));
+      lead.policyDetails.quotedPremium = lead.quotedPremium;
+    }
+    if (body.ficEarnings !== undefined && Number.isFinite(Number(body.ficEarnings))) {
+      lead.ficEarnings = Math.max(0, Math.round(Number(body.ficEarnings)));
+      lead.policyDetails.ficEarningsAmount = lead.ficEarnings;
+    }
+
+    if (body.markIssued !== false) {
+      lead.status = 'policy_issued';
+      if (!lead.policyDetails?.issuedAt) {
+        lead.policyDetails.issuedAt = new Date();
+      }
+    }
+    lead.assignedSupId = req.user._id;
+    await lead.save();
+
+    if (prevStatus !== 'policy_issued' && lead.status === 'policy_issued' && lead.referrerRole === 'technician' && lead.referredBy) {
+      const exists = await ReferralRewardLedger.findOne({ leadId: lead._id });
+      if (!exists && lead.lockedRewardAmount > 0) {
+        const count = await ReferralRewardLedger.countDocuments();
+        await ReferralRewardLedger.create({
+          rewardCode: `REW-2026-${String(count + 1).padStart(3, '0')}`,
+          leadId: lead._id,
+          technicianId: lead.referredBy._id,
+          franchiseId: lead.referredBy.franchiseId || null,
+          policyType: lead.policyDetails?.policyType || 'comprehensive',
+          rewardAmount: lead.lockedRewardAmount,
+          payoutStatus: 'approved_pending_payout',
+        });
+      }
+    }
+
+    return ok(res, 'Policy document uploaded and available for customer download', serializeLeadForClient(lead));
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Authenticated Policy Document Download (Customer owns lead, or Insurance Supervisor / Admin)
+router.get('/insurance/leads/:id/document', async (req, res) => {
+  try {
+    const lead = await InsuranceLead.findById(req.params.id);
+    if (!lead) return fail(res, 'Insurance policy record not found', 404);
+
+    const isStaff = req.user.role === 'insurance_sup' || req.user.role === 'admin';
+    if (!isStaff && !customerOwnsLead(req.user, lead)) {
+      return fail(res, 'You are not authorized to download this policy document', 403);
+    }
+
+    const uploadedBase64 = lead.docs?.issuedPolicyData;
+    if (uploadedBase64) {
+      const fileName = sanitizePolicyFilename(
+        lead.docs?.issuedPolicyFileName,
+        `${lead.vehicleRegNo || 'CAR'}_Insurance_Policy.pdf`
+      );
+      const mimeType = lead.docs?.issuedPolicyMimeType || 'application/pdf';
+      const buffer = Buffer.from(uploadedBase64, 'base64');
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.send(buffer);
+    }
+
+    if (lead.status !== 'policy_issued') {
+      return fail(res, 'Your car insurance policy document has not been uploaded yet', 404);
+    }
+
+    const fallbackName = sanitizePolicyFilename(`${lead.vehicleRegNo || 'CAR'}_Insurance_Policy.pdf`);
+    const pdfBuffer = buildFallbackPolicyPdfBuffer(lead);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fallbackName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(pdfBuffer);
   } catch (err) {
     return fail(res, err.message, 500);
   }

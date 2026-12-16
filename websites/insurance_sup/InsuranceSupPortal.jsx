@@ -9,7 +9,6 @@ import {
   Car,
   BarChart3,
   Clock,
-  ShieldCheck,
   Calculator,
 } from 'lucide-react';
 import { DashboardLayout, useAuth, UserProfilePanel } from '@cccp/shared-ui';
@@ -23,7 +22,6 @@ const NAV = [
   { label: 'Claims', path: '/insurance-sup/claims', icon: ShieldAlert, section: 'Claims & Referrals' },
   { label: 'Staff Referrals', path: '/insurance-sup/referrals', icon: Wallet, section: 'Claims & Referrals' },
   { label: 'Garage Leads', path: '/insurance-sup/service-leads', icon: Car, section: 'Claims & Referrals' },
-  { label: 'Insurance Companies', path: '/insurance-sup/partners', icon: ShieldCheck, section: 'Tools & Reports' },
   { label: 'Price Calculator', path: '/insurance-sup/advisor', icon: Calculator, section: 'Tools & Reports' },
   { label: 'Daily Reports', path: '/insurance-sup/reports', icon: BarChart3, section: 'Tools & Reports' },
 ];
@@ -37,7 +35,6 @@ const PAGE_SUBTITLES = {
   '/insurance-sup/claims': 'Help customers with accident repairs, documents, and garage claims.',
   '/insurance-sup/referrals': 'Track referrals from garages and technicians along with their rewards.',
   '/insurance-sup/service-leads': 'Turn garage service customers with expiring insurance into new leads.',
-  '/insurance-sup/partners': 'Simple list of our partner insurance companies, repair garages, and helpline numbers.',
   '/insurance-sup/advisor': 'Simple car insurance estimator to explain car value, discounts, and prices in plain words.',
   '/insurance-sup/reports': 'Submit your end-of-day policy count and earnings report to Main Admin.',
   '/insurance-sup/profile': 'View and edit your personal account details or update your password.',
@@ -52,7 +49,6 @@ const PATH_TO_TAB = {
   '/insurance-sup/claims': 'claims',
   '/insurance-sup/referrals': 'referrals',
   '/insurance-sup/service-leads': 'service-leads',
-  '/insurance-sup/partners': 'partners',
   '/insurance-sup/advisor': 'advisor',
   '/insurance-sup/reports': 'reports',
   '/insurance-sup/profile': 'profile',

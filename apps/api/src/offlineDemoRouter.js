@@ -2,6 +2,12 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { ok, fail, verifyJWT, authorizeRoles, registerOfflineStatusResolver } from './middleware/auth.js';
 import { sendFranchiseDecisionEmail } from './utils/emailService.js';
+import {
+  buildFallbackPolicyPdfBuffer,
+  sanitizePolicyFilename,
+  serializeLeadForClient,
+  validateUploadedPolicyDoc,
+} from './utils/policyPdf.js';
 
 const router = express.Router();
 
@@ -1814,26 +1820,29 @@ const OFFLINE_ALLOWED_STATUS = new Set([
   'call_for_otp',
   'quoted',
   'quote_sent',
+  'payment_completed',
   'policy_issued',
   'rejected',
 ]);
+const OFFLINE_ALLOWED_PAYMENT_METHODS = new Set(['UPI', 'Credit / Debit Card', 'Net Banking']);
+
+function offlineCustomerOwnsLead(user, lead) {
+  if (!user || !lead) return false;
+  if (lead.customerId && String(lead.customerId) === String(user._id)) return true;
+  if (lead.referredBy && String(lead.referredBy) === String(user._id)) return true;
+  const userPhone = String(user.phone || '').replace(/\D/g, '').slice(-10);
+  const leadPhone = String(lead.customerPhone || '').replace(/\D/g, '').slice(-10);
+  return userPhone.length === 10 && leadPhone === userPhone;
+}
 
 offlineHandler.get('/insurance/leads', (req, res) => {
   let list = state.insuranceLeads;
   if (req.user.role === 'technician') {
     list = state.insuranceLeads.filter((l) => (l.referredByTechId?._id || l.referredByTechId) === req.user._id);
   } else if (req.user.role === 'customer') {
-    const userPhone = String(req.user.phone || '').replace(/\D/g, '').slice(-10);
-    list = state.insuranceLeads.filter((l) => {
-      const leadPhone = String(l.customerPhone || '').replace(/\D/g, '').slice(-10);
-      return (
-        l.customerId === req.user._id ||
-        l.referredBy === req.user._id ||
-        (userPhone.length === 10 && leadPhone === userPhone)
-      );
-    });
+    list = state.insuranceLeads.filter((l) => offlineCustomerOwnsLead(req.user, l));
   }
-  return ok(res, 'Insurance leads fetched', list);
+  return ok(res, 'Insurance leads fetched', list.map(serializeLeadForClient));
 });
 
 offlineHandler.post('/insurance/leads', (req, res) => {
@@ -1904,6 +1913,20 @@ offlineHandler.post('/insurance/leads', (req, res) => {
     lastOtpNote: '',
     inspectionStatus: policyType === 'Expired' ? 'Photos Requested' : 'Not Required',
     status: 'new',
+    paymentStatus: 'unpaid',
+    paidAmount: 0,
+    paymentMethod: '',
+    paymentTransactionId: '',
+    paidAt: null,
+    docs: {
+      rcCopyUrl: '',
+      prevPolicyUrl: '',
+      issuedPolicyPdfUrl: '',
+      issuedPolicyFileName: '',
+      issuedPolicyMimeType: '',
+      issuedPolicyData: '',
+      issuedPolicyUploadedAt: null,
+    },
     referredByTechId: isTech ? { _id: req.user._id, name: req.user.name, phone: req.user.phone } : null,
     franchiseId: franchiseObj ? { _id: franchiseObj._id, garageName: franchiseObj.garageName } : null,
     lockedRewardAmount: lockedReward,
@@ -1917,7 +1940,7 @@ offlineHandler.post('/insurance/leads', (req, res) => {
     isTech
       ? `Insurance referral logged (locked reward: ₹${lockedReward} upon policy issuance)`
       : 'Insurance request submitted to Insurance Supervisor',
-    created,
+    serializeLeadForClient(created),
     201
   );
 });
@@ -1957,6 +1980,18 @@ offlineHandler.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admi
     lead.inspectionStatus = String(body.inspectionStatus).trim().slice(0, 80);
   }
   if (body.notes !== undefined) lead.notes = String(body.notes).trim().slice(0, 1000);
+
+  if (body.policyDocument && typeof body.policyDocument === 'object') {
+    const validated = validateUploadedPolicyDoc(body.policyDocument);
+    if (!validated.ok) return fail(res, validated.error, 400);
+    lead.docs = {
+      ...(lead.docs || {}),
+      issuedPolicyFileName: validated.fileName,
+      issuedPolicyMimeType: validated.mimeType,
+      issuedPolicyData: validated.base64Data,
+      issuedPolicyUploadedAt: new Date().toISOString(),
+    };
+  }
   lead.updatedAt = new Date().toISOString();
 
   if (prevStatus !== 'policy_issued' && lead.status === 'policy_issued' && lead.referredByTechId && lead.lockedRewardAmount > 0) {
@@ -1970,7 +2005,122 @@ offlineHandler.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admi
       createdAt: new Date().toISOString(),
     });
   }
-  return ok(res, 'Insurance lead updated', lead);
+  return ok(res, 'Insurance lead updated', serializeLeadForClient(lead));
+});
+
+offlineHandler.post('/insurance/leads/:id/pay', authorizeRoles('customer'), (req, res) => {
+  const lead = state.insuranceLeads.find((l) => l._id === req.params.id);
+  if (!lead) return fail(res, 'Insurance request not found', 404);
+  if (!offlineCustomerOwnsLead(req.user, lead)) {
+    return fail(res, 'Forbidden: you can only pay for your own insurance request', 403);
+  }
+  if (lead.status === 'rejected') {
+    return fail(res, 'Cannot pay for a rejected insurance request', 400);
+  }
+  if (lead.paymentStatus === 'paid') {
+    return ok(res, 'Payment already completed for this insurance request', serializeLeadForClient(lead));
+  }
+  const payableAmount = Number(lead.quotedPremium || 0);
+  if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
+    return fail(res, 'Payment is available once the Insurance Supervisor updates your quote amount', 400);
+  }
+  const rawMethod = String(req.body?.paymentMethod || 'UPI').trim();
+  const paymentMethod = OFFLINE_ALLOWED_PAYMENT_METHODS.has(rawMethod) ? rawMethod : 'UPI';
+  const txnSuffix = `${Date.now().toString(36).toUpperCase()}${Math.floor(1000 + Math.random() * 9000)}`;
+
+  lead.paymentStatus = 'paid';
+  lead.paidAmount = payableAmount;
+  lead.paymentMethod = paymentMethod;
+  lead.paymentTransactionId = `PAY-INS-${txnSuffix}`;
+  lead.paidAt = new Date().toISOString();
+  if (lead.status !== 'policy_issued') {
+    lead.status = 'payment_completed';
+  }
+  lead.updatedAt = new Date().toISOString();
+
+  return ok(res, 'Insurance payment completed successfully', serializeLeadForClient(lead));
+});
+
+offlineHandler.post('/insurance/leads/:id/document', authorizeRoles('insurance_sup', 'admin'), (req, res) => {
+  const lead = state.insuranceLeads.find((l) => l._id === req.params.id);
+  if (!lead) return fail(res, 'Insurance lead not found', 404);
+  const body = req.body || {};
+  const validated = validateUploadedPolicyDoc(body);
+  if (!validated.ok) return fail(res, validated.error, 400);
+
+  const prevStatus = lead.status;
+  lead.docs = {
+    ...(lead.docs || {}),
+    issuedPolicyFileName: validated.fileName,
+    issuedPolicyMimeType: validated.mimeType,
+    issuedPolicyData: validated.base64Data,
+    issuedPolicyUploadedAt: new Date().toISOString(),
+  };
+  if (body.policyNumber !== undefined && String(body.policyNumber).trim()) {
+    lead.policyNumber = String(body.policyNumber).trim().slice(0, 80);
+  }
+  if (body.insurerName !== undefined && String(body.insurerName).trim()) {
+    lead.insurerName = String(body.insurerName).trim().slice(0, 80);
+  }
+  if (body.nextExpiryDate !== undefined && String(body.nextExpiryDate).trim()) {
+    lead.nextExpiryDate = String(body.nextExpiryDate).trim().slice(0, 20);
+  }
+  if (body.quotedPremium !== undefined && Number.isFinite(Number(body.quotedPremium)) && Number(body.quotedPremium) > 0) {
+    lead.quotedPremium = Math.round(Number(body.quotedPremium));
+  }
+  if (body.ficEarnings !== undefined && Number.isFinite(Number(body.ficEarnings))) {
+    lead.ficEarnings = Math.max(0, Math.round(Number(body.ficEarnings)));
+  }
+  if (body.markIssued !== false) {
+    lead.status = 'policy_issued';
+  }
+  lead.updatedAt = new Date().toISOString();
+
+  if (prevStatus !== 'policy_issued' && lead.status === 'policy_issued' && lead.referredByTechId && lead.lockedRewardAmount > 0) {
+    state.referralPayouts.unshift({
+      _id: `ref-${Date.now()}`,
+      leadId: { _id: lead._id, leadCode: lead.leadCode, vehicleRegNo: lead.vehicleRegNo, customerName: lead.customerName },
+      technicianId: lead.referredByTechId,
+      franchiseId: lead.franchiseId || { _id: 'fr-01', garageName: 'AutoCare Hub Indiranagar' },
+      rewardAmount: lead.lockedRewardAmount,
+      payoutStatus: 'approved_pending_payout',
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  return ok(res, 'Car insurance document uploaded and shared with customer', serializeLeadForClient(lead));
+});
+
+offlineHandler.get('/insurance/leads/:id/document', (req, res) => {
+  const lead = state.insuranceLeads.find((l) => l._id === req.params.id);
+  if (!lead) return fail(res, 'Insurance policy not found', 404);
+  const isStaff = req.user.role === 'insurance_sup' || req.user.role === 'admin';
+  if (!isStaff && !offlineCustomerOwnsLead(req.user, lead)) {
+    return fail(res, 'Forbidden: you do not have access to this policy document', 403);
+  }
+
+  const uploadedData = lead.docs?.issuedPolicyData;
+  const uploadedMime = lead.docs?.issuedPolicyMimeType || 'application/pdf';
+  const fallbackName = `${String(lead.vehicleRegNo || 'Vehicle').replace(/[^A-Za-z0-9_-]/g, '_')}_Car_Insurance_Policy.pdf`;
+  const fileName = sanitizePolicyFilename(lead.docs?.issuedPolicyFileName || fallbackName, uploadedMime);
+
+  let fileBuffer = null;
+  let contentType = uploadedMime;
+
+  if (uploadedData) {
+    fileBuffer = Buffer.from(uploadedData, 'base64');
+  } else if (lead.status === 'policy_issued') {
+    fileBuffer = buildFallbackPolicyPdfBuffer(lead);
+    contentType = 'application/pdf';
+  } else {
+    return fail(res, 'Policy document has not been uploaded by the Insurance Supervisor yet', 404);
+  }
+
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.status(200).send(fileBuffer);
 });
 
 offlineHandler.get('/technician/referral-earnings', authorizeRoles('technician'), (req, res) => {

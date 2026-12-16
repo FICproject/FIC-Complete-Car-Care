@@ -33,6 +33,10 @@ import {
   RefreshCw,
   FileCheck2,
   Clock,
+  Smartphone,
+  Building2,
+  X,
+  FileText,
 } from 'lucide-react';
 import { useCustomer } from '../context/CustomerContext';
 import InsuranceApplicationForm from '../components/InsuranceApplicationForm';
@@ -1947,13 +1951,14 @@ const CUSTOMER_NCB_SLABS = [0, 20, 25, 35, 45, 50];
 const LEAD_STATUS_META = {
   new: { label: 'Submitted to Supervisor', step: 1, tone: 'bg-slate-100 text-slate-700 border-slate-200' },
   contacted: { label: 'Supervisor Reviewing', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
-  filling_in_app: { label: 'Supervisor Processing', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
+  filling_in_app: { label: 'Supervisor Reviewing', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
   details_collected: { label: 'Details Verified', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
-  otp_pending: { label: 'Call for OTP', step: 3, tone: 'bg-amber-50 text-amber-800 border-amber-200' },
-  call_for_otp: { label: 'Call for OTP', step: 3, tone: 'bg-amber-50 text-amber-800 border-amber-200' },
-  quoted: { label: 'Quote Shared by Supervisor', step: 4, tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  quote_sent: { label: 'Quote Shared by Supervisor', step: 4, tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  policy_issued: { label: 'Policy Issued', step: 5, tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  otp_pending: { label: 'Supervisor Call in Progress', step: 2, tone: 'bg-amber-50 text-amber-800 border-amber-200' },
+  call_for_otp: { label: 'Supervisor Call in Progress', step: 2, tone: 'bg-amber-50 text-amber-800 border-amber-200' },
+  quoted: { label: 'Quote Updated — Ready to Pay', step: 3, tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  quote_sent: { label: 'Quote Updated — Ready to Pay', step: 3, tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  payment_completed: { label: 'Payment Done — Policy Uploading', step: 4, tone: 'bg-teal-50 text-teal-800 border-teal-200' },
+  policy_issued: { label: 'Policy Uploaded — Ready to Download', step: 5, tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   rejected: { label: 'Closed / Declined', step: 0, tone: 'bg-red-50 text-red-700 border-red-200' },
 };
 
@@ -2000,6 +2005,8 @@ export function InsuranceDetailsPage() {
     insuranceLeads,
     syncInsuranceLeads,
     submitInsuranceLead,
+    payInsuranceLead,
+    downloadInsuranceDocument,
   } = useCustomer();
   const [searchParams] = useSearchParams();
   const initialPlanParam = searchParams.get('planType') || '';
@@ -2027,6 +2034,20 @@ export function InsuranceDetailsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
+
+  // Payment Gateway Modal & Policy Download state
+  const [payModalLead, setPayModalLead] = useState(null);
+  const [payMethod, setPayMethod] = useState('UPI');
+  const [upiId, setUpiId] = useState('arjun@okhdfcbank');
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+  const [selectedBank, setSelectedBank] = useState('HDFC Bank');
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
+  const [payReceipt, setPayReceipt] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [downloadFeedback, setDownloadFeedback] = useState('');
 
   useEffect(() => {
     if (customer?.name && !customerName) {
@@ -2070,6 +2091,67 @@ export function InsuranceDetailsPage() {
     setRefreshing(true);
     await syncInsuranceLeads();
     setRefreshing(false);
+  };
+
+  const openPaymentModal = (lead) => {
+    setPayModalLead(lead);
+    setPayMethod('UPI');
+    setPayError('');
+    setPayReceipt(null);
+  };
+
+  const closePaymentModal = () => {
+    if (paying) return;
+    setPayModalLead(null);
+    setPayError('');
+    setPayReceipt(null);
+  };
+
+  const handleConfirmInsurancePayment = async (e) => {
+    e.preventDefault();
+    if (!payModalLead) return;
+    setPayError('');
+    if (payMethod === 'UPI' && (!upiId.trim() || !upiId.includes('@'))) {
+      setPayError('Please enter a valid UPI ID (e.g. name@okaxis).');
+      return;
+    }
+    if (payMethod === 'Credit / Debit Card') {
+      const digits = cardNumber.replace(/\D/g, '');
+      if (digits.length < 12) {
+        setPayError('Please enter a valid card number.');
+        return;
+      }
+      if (!/^\d{2}\/\d{2}$/.test(cardExpiry.trim())) {
+        setPayError('Please enter card expiry in MM/YY format.');
+        return;
+      }
+      if (cardCvv.replace(/\D/g, '').length < 3) {
+        setPayError('Please enter a valid 3 or 4 digit CVV.');
+        return;
+      }
+    }
+    setPaying(true);
+    const result = await payInsuranceLead(payModalLead._id, payMethod);
+    setPaying(false);
+    if (!result.success) {
+      setPayError(result.message || 'Payment could not be processed. Please try again.');
+      return;
+    }
+    setPayReceipt(result.data);
+  };
+
+  const handleDownloadPolicy = async (lead) => {
+    const id = lead._id || lead.id;
+    setDownloadingId(id);
+    setDownloadFeedback('');
+    const fallbackName =
+      lead.policyDocumentName ||
+      `${String(lead.vehicleRegNo || 'Vehicle').replace(/\s+/g, '_')}_Car_Insurance_Policy.pdf`;
+    const res = await downloadInsuranceDocument(id, fallbackName);
+    setDownloadingId(null);
+    if (!res.success) {
+      setDownloadFeedback(res.message || 'Unable to download your policy document right now.');
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -2571,7 +2653,20 @@ export function InsuranceDetailsPage() {
                 </button>
               </div>
 
-              <div className="p-4 space-y-4 max-h-[760px] overflow-y-auto">
+              <div className="p-4 space-y-4 max-h-[820px] overflow-y-auto">
+                {downloadFeedback && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
+                    <span>{downloadFeedback}</span>
+                    <button
+                      type="button"
+                      onClick={() => setDownloadFeedback('')}
+                      className="text-amber-900 font-semibold hover:underline cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+
                 {insuranceLeads.length === 0 ? (
                   <div className="py-10 px-4 text-center space-y-2">
                     <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
@@ -2579,23 +2674,31 @@ export function InsuranceDetailsPage() {
                     </div>
                     <p className="text-sm font-bold text-slate-800">No insurance requests submitted yet</p>
                     <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                      Fill out the car insurance form to send your details to our Insurance Supervisor. Your quotes and issued policy will appear right here.
+                      Fill out the car insurance form to send your details to our Insurance Supervisor. Once quoted, you can pay securely and download your uploaded policy right here.
                     </p>
                   </div>
                 ) : (
                   insuranceLeads.map((lead) => {
                     const meta = LEAD_STATUS_META[lead.status] || LEAD_STATUS_META.new;
-                    const insurer = lead.insurerName || lead.policyDetails?.insurerPartner || '';
                     const premium = Number(lead.quotedPremium || lead.policyDetails?.quotedPremium || 0);
                     const idv = Number(lead.idvAmount || 0);
                     const policyNo = lead.policyNumber || lead.policyDetails?.policyNumber || '';
+                    const isPaid = lead.paymentStatus === 'paid' || lead.status === 'payment_completed';
+                    const canPayNow =
+                      premium > 0 &&
+                      !isPaid &&
+                      lead.status !== 'policy_issued' &&
+                      lead.status !== 'rejected';
+                    const canDownloadPolicy = Boolean(
+                      lead.status === 'policy_issued' || lead.hasPolicyDocument
+                    );
                     const carTitle =
                       [lead.carMake, lead.carModel, lead.carVariant].filter(Boolean).join(' ') ||
                       lead.vehicleDetails?.makeModelVariant ||
                       lead.vehicleModel ||
                       'Car Insurance';
                     const hasSupervisorUpdate = Boolean(
-                      insurer || premium > 0 || idv > 0 || policyNo || lead.lastOtpNote || lead.status !== 'new'
+                      premium > 0 || idv > 0 || policyNo || lead.lastOtpNote || lead.status !== 'new'
                     );
 
                     return (
@@ -2624,24 +2727,33 @@ export function InsuranceDetailsPage() {
                           </span>
                         </div>
 
-                        {/* 5-Stage Progress Bar */}
+                        {/* 5-Stage End-to-End Insurance Journey Bar */}
                         {meta.step > 0 && (
-                          <div className="grid grid-cols-5 gap-1">
-                            {[1, 2, 3, 4, 5].map((s) => (
-                              <div
-                                key={s}
-                                className={`h-1.5 rounded-full ${
-                                  s <= meta.step ? 'bg-[#0B2545]' : 'bg-slate-200'
-                                }`}
-                              />
-                            ))}
+                          <div className="space-y-1">
+                            <div className="grid grid-cols-5 gap-1">
+                              {[1, 2, 3, 4, 5].map((s) => (
+                                <div
+                                  key={s}
+                                  className={`h-1.5 rounded-full ${
+                                    s <= meta.step ? 'bg-[#0B2545]' : 'bg-slate-200'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <div className="grid grid-cols-5 gap-1 text-[10px] font-semibold text-slate-400">
+                              <span className={meta.step >= 1 ? 'text-[#0B2545]' : ''}>1. Lead</span>
+                              <span className={meta.step >= 2 ? 'text-[#0B2545]' : ''}>2. Call</span>
+                              <span className={meta.step >= 3 ? 'text-[#0B2545]' : ''}>3. Quote</span>
+                              <span className={meta.step >= 4 ? 'text-[#0B2545]' : ''}>4. Paid</span>
+                              <span className={meta.step >= 5 ? 'text-emerald-700' : ''}>5. Policy</span>
+                            </div>
                           </div>
                         )}
 
-                        {/* Supervisor Updates Panel */}
-                        <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2">
+                        {/* Supervisor Quote & Plan Details Panel */}
+                        <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2.5">
                           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            <span>Supervisor Updates</span>
+                            <span>Supervisor Quote &amp; Status</span>
                             <span className="inline-flex items-center gap-1 font-normal normal-case text-slate-400">
                               <Clock className="w-3 h-3" strokeWidth={1.75} />
                               {lead.updatedAt ? new Date(lead.updatedAt).toLocaleDateString('en-IN') : 'Just now'}
@@ -2650,18 +2762,18 @@ export function InsuranceDetailsPage() {
 
                           {!hasSupervisorUpdate ? (
                             <p className="text-xs text-slate-500 leading-relaxed">
-                              Waiting for Insurance Supervisor review. Once updated, your partner insurer, IDV, quoted premium, and policy number will appear here automatically.
+                              Your request has been sent to our Insurance Supervisor. They will contact you about your selected {lead.planType || 'Car Insurance'} plan, discuss any add-ons, and update your payable amount here.
                             </p>
                           ) : (
-                            <div className="space-y-2 text-xs">
+                            <div className="space-y-2.5 text-xs">
                               <div className="grid grid-cols-2 gap-2.5">
                                 <div>
-                                  <span className="text-slate-500 block text-[11px]">Partner Insurer</span>
-                                  <span className="font-bold text-slate-900">{insurer || 'Reviewing partners'}</span>
+                                  <span className="text-slate-500 block text-[11px]">Selected Plan</span>
+                                  <span className="font-bold text-slate-900">{lead.planType || 'Comprehensive'}</span>
                                 </div>
                                 <div>
-                                  <span className="text-slate-500 block text-[11px]">Quoted / Final Premium</span>
-                                  <span className="font-mono font-bold text-slate-900">
+                                  <span className="text-slate-500 block text-[11px]">Final Payable Amount</span>
+                                  <span className="font-mono font-bold text-[#0B2545] text-sm">
                                     {premium > 0 ? `₹${premium.toLocaleString('en-IN')}` : 'Pending quote'}
                                   </span>
                                 </div>
@@ -2688,7 +2800,7 @@ export function InsuranceDetailsPage() {
 
                               {Array.isArray(lead.addons) && lead.addons.length > 0 && (
                                 <div className="pt-1.5 border-t border-slate-100">
-                                  <span className="text-slate-500 block text-[11px] mb-1">Included Add-Ons</span>
+                                  <span className="text-slate-500 block text-[11px] mb-1">Additional Plans / Add-Ons</span>
                                   <div className="flex flex-wrap gap-1.5">
                                     {lead.addons.map((addon) => (
                                       <span
@@ -2704,10 +2816,92 @@ export function InsuranceDetailsPage() {
 
                               {(lead.lastOtpNote || lead.notes) && (
                                 <div className="pt-1.5 border-t border-slate-100 text-slate-600">
-                                  <span className="font-semibold text-slate-800">Desk Note: </span>
+                                  <span className="font-semibold text-slate-800">Supervisor Note: </span>
                                   {lead.lastOtpNote || lead.notes}
                                 </div>
                               )}
+                            </div>
+                          )}
+
+                          {/* Step 3 -> Step 4: Pay Now via Payment Gateway */}
+                          {canPayNow && (
+                            <div className="pt-2.5 border-t border-slate-100 space-y-2">
+                              <div className="text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-2">
+                                Amount updated by Insurance Supervisor. Complete your payment securely to start policy issuance.
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => openPaymentModal(lead)}
+                                className="w-full py-2.5 px-4 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                              >
+                                <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+                                Pay ₹{premium.toLocaleString('en-IN')} Now
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Step 4: Payment Verified Banner */}
+                          {isPaid && (
+                            <div className="pt-2.5 border-t border-slate-100">
+                              <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2.5 space-y-1">
+                                <div className="flex items-center justify-between gap-2 text-xs font-bold text-emerald-800">
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
+                                    Payment Completed
+                                  </span>
+                                  <span className="font-mono">
+                                    ₹{Number(lead.paidAmount || premium).toLocaleString('en-IN')}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-emerald-800/85">
+                                  {lead.paymentMethod || 'Online Payment'}
+                                  {lead.paymentTransactionId ? ` · Ref ${lead.paymentTransactionId}` : ''}
+                                </div>
+                                {!canDownloadPolicy && (
+                                  <p className="text-[11px] text-emerald-900/80 pt-1">
+                                    Our Insurance Supervisor is completing your insurance process and will upload your Car Insurance Policy document here shortly.
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Step 5: Uploaded Car Insurance Document Download */}
+                          {canDownloadPolicy && (
+                            <div className="pt-2.5 border-t border-slate-100">
+                              <div className="rounded-xl bg-[#0B2545]/5 border border-[#0B2545]/20 p-3 space-y-2.5">
+                                <div className="flex items-start gap-2.5">
+                                  <div className="w-9 h-9 rounded-lg bg-[#0B2545] text-white flex items-center justify-center shrink-0">
+                                    <FileText className="w-4 h-4" strokeWidth={1.75} />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-bold text-[#0B2545]">
+                                      Car Insurance Policy Document Ready
+                                    </div>
+                                    <div className="text-[11px] text-slate-600 truncate font-mono mt-0.5">
+                                      {lead.policyDocumentName || `${lead.vehicleRegNo}_Car_Insurance_Policy.pdf`}
+                                    </div>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={downloadingId === (lead._id || lead.id)}
+                                  onClick={() => handleDownloadPolicy(lead)}
+                                  className="w-full py-2.5 px-4 rounded-xl bg-[#0B2545] hover:bg-[#163A6B] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                >
+                                  {downloadingId === (lead._id || lead.id) ? (
+                                    <>
+                                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                                      Preparing Download...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Download className="w-4 h-4" strokeWidth={1.75} />
+                                      Download Car Insurance Policy
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -2720,6 +2914,258 @@ export function InsuranceDetailsPage() {
           </div>
         </div>
       </div>
+
+      {/* Interactive Insurance Payment Gateway Modal */}
+      {payModalLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+          <div className="fixed inset-0" onClick={closePaymentModal} aria-hidden="true" />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="insurance-payment-title"
+            className="relative z-10 w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            {/* Gateway Header */}
+            <div className="px-5 py-4 bg-[#0B2545] text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+                  <Lock className="w-4 h-4 text-white" strokeWidth={1.75} />
+                </div>
+                <div>
+                  <h3 id="insurance-payment-title" className="text-sm font-bold text-white">
+                    Car Insurance Payment Gateway
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    256-bit Encrypted Checkout · {payModalLead.vehicleRegNo}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closePaymentModal}
+                disabled={paying}
+                aria-label="Close payment gateway"
+                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            {payReceipt ? (
+              <div className="p-6 text-center space-y-4">
+                <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-8 h-8" strokeWidth={1.75} />
+                </div>
+                <div>
+                  <h4 className="text-lg font-extrabold text-[#171717]">Payment Successful</h4>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Your car insurance payment has been sent to our Insurance Supervisor. They will now complete your insurance process and upload your policy document to this page.
+                  </p>
+                </div>
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-left space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Transaction ID</span>
+                    <span className="font-mono font-bold text-slate-900">
+                      {payReceipt.paymentTransactionId}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Amount Paid</span>
+                    <span className="font-mono font-bold text-emerald-700">
+                      ₹{Number(payReceipt.paidAmount || payReceipt.quotedPremium || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Payment Mode</span>
+                    <span className="font-semibold text-slate-900">{payReceipt.paymentMethod}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Vehicle &amp; Plan</span>
+                    <span className="font-semibold text-slate-900">
+                      {payReceipt.vehicleRegNo} · {payReceipt.planType}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closePaymentModal}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#0B2545] hover:bg-[#163A6B] text-white text-sm font-bold cursor-pointer"
+                >
+                  Done &amp; Return to Insurance Page
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleConfirmInsurancePayment} className="p-5 space-y-4">
+                {/* Order Summary */}
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Vehicle</span>
+                    <span className="font-bold text-slate-900">
+                      {payModalLead.vehicleRegNo} ({payModalLead.carMake} {payModalLead.carModel})
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Insurance Plan</span>
+                    <span className="font-semibold text-slate-900">{payModalLead.planType}</span>
+                  </div>
+                  {Array.isArray(payModalLead.addons) && payModalLead.addons.length > 0 && (
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="text-slate-500 shrink-0">Add-Ons</span>
+                      <span className="font-medium text-slate-700 text-right">
+                        {payModalLead.addons.join(', ')}
+                      </span>
+                    </div>
+                  )}
+                  <div className="pt-2 mt-1.5 border-t border-slate-200 flex items-center justify-between text-sm">
+                    <span className="font-bold text-slate-800">Total Payable</span>
+                    <span className="font-mono font-extrabold text-[#E5091B] text-base">
+                      ₹{Number(payModalLead.quotedPremium || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Payment Mode Selector */}
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'UPI', label: 'UPI', icon: Smartphone },
+                    { id: 'Credit / Debit Card', label: 'Card', icon: CreditCard },
+                    { id: 'Net Banking', label: 'Net Banking', icon: Building2 },
+                  ].map((tab) => {
+                    const Icon = tab.icon;
+                    const active = payMethod === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setPayMethod(tab.id);
+                          setPayError('');
+                        }}
+                        className={`py-2.5 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[#0B2545] bg-[#0B2545]/5 text-[#0B2545]'
+                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" strokeWidth={1.75} />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Dynamic Payment Inputs */}
+                {payMethod === 'UPI' && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Enter UPI ID (GPay, PhonePe, Paytm, BHIM)
+                    </label>
+                    <input
+                      type="text"
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      placeholder="yourname@okhdfcbank"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0B2545]"
+                    />
+                  </div>
+                )}
+
+                {payMethod === 'Credit / Debit Card' && (
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Card Number
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={19}
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(e.target.value.replace(/[^\d\s]/g, ''))}
+                        placeholder="4532 8910 2234 5678"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:border-[#0B2545]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Expiry (MM/YY)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={5}
+                          value={cardExpiry}
+                          onChange={(e) => setCardExpiry(e.target.value)}
+                          placeholder="08/29"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:border-[#0B2545]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          CVV
+                        </label>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={cardCvv}
+                          onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ''))}
+                          placeholder="***"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:border-[#0B2545]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {payMethod === 'Net Banking' && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Select Your Bank
+                    </label>
+                    <select
+                      value={selectedBank}
+                      onChange={(e) => setSelectedBank(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:border-[#0B2545]"
+                    >
+                      <option value="HDFC Bank">HDFC Bank</option>
+                      <option value="ICICI Bank">ICICI Bank</option>
+                      <option value="State Bank of India">State Bank of India (SBI)</option>
+                      <option value="Axis Bank">Axis Bank</option>
+                      <option value="Kotak Mahindra Bank">Kotak Mahindra Bank</option>
+                    </select>
+                  </div>
+                )}
+
+                {payError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                    <span>{payError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={paying}
+                  className="w-full py-3 px-4 rounded-xl bg-[#E5091B] hover:bg-[#C80818] disabled:opacity-60 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                >
+                  {paying ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                      Processing Payment...
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-4 h-4" strokeWidth={1.75} />
+                      Pay ₹{Number(payModalLead.quotedPremium || 0).toLocaleString('en-IN')} Securely
+                    </>
+                  )}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -58,8 +58,14 @@ export interface NewLeadInput {
   notes: string;
 }
 
+export interface PolicyDocumentPayload {
+  fileName: string;
+  mimeType: string;
+  base64Data: string;
+}
+
 export interface IssuePolicyInput {
-  insurerName: Exclude<PartnerApp, ''>;
+  insurerName: PartnerApp;
   policyNumber: string;
   premiumAmount: number;
   ficEarnings: number;
@@ -70,6 +76,7 @@ export interface IssuePolicyInput {
   pdfFileName: string;
   sharedVia: SharedVia;
   notes: string;
+  policyDocument?: PolicyDocumentPayload;
 }
 
 export interface NewClaimInput {
@@ -919,10 +926,15 @@ export function buildIssuedPolicyRecords(
   const safeIdv = Math.max(0, Math.min(50000000, Number(input.idvAmount) || 0));
   const safeExpiry = clampStr(input.nextExpiryDate || getOneYearFromTodayISO(), 32);
 
+  const resolvedInsurer = (input.insurerName || lead.partnerApp || 'ACKO') as Exclude<PartnerApp, ''>;
+  const resolvedDocName =
+    clampStr(input.policyDocument?.fileName || input.pdfFileName, 160) ||
+    `${lead.regNumber.replace(/\s+/g, '_')}_${resolvedInsurer.replace(/\s+/g, '_')}_Policy.pdf`;
+
   const updatedLead: InsuranceLead = {
     ...lead,
     stage: 'policy_issued',
-    partnerApp: input.insurerName,
+    partnerApp: resolvedInsurer,
     policyNumber: safePolicyNumber,
     quotedPremium: safePremium,
     ficEarnings: safeEarnings,
@@ -931,6 +943,11 @@ export function buildIssuedPolicyRecords(
     planType: input.planType,
     addons: safeAddons,
     notes: clampStr(input.notes, 1000),
+    hasPolicyDocument: true,
+    hasUploadedDocument: Boolean(input.policyDocument || lead.hasUploadedDocument),
+    policyDocumentName: resolvedDocName,
+    policyDocumentMimeType: input.policyDocument?.mimeType || lead.policyDocumentMimeType || 'application/pdf',
+    policyDocumentUploadedAt: input.policyDocument ? now : lead.policyDocumentUploadedAt || now,
     updatedAt: now,
   };
 
@@ -948,7 +965,7 @@ export function buildIssuedPolicyRecords(
     customerPhone: sanitizePhone(lead.customerPhone),
     regNumber: clampStr(lead.regNumber, 24),
     vehicleSummary,
-    insurerName: input.insurerName,
+    insurerName: resolvedInsurer,
     planType: input.planType,
     idvAmount: safeIdv,
     premiumAmount: safePremium,
@@ -956,9 +973,7 @@ export function buildIssuedPolicyRecords(
     ncbPercent: lead.ncbPercent,
     issueDate: today,
     expiryDate: safeExpiry,
-    pdfFileName:
-      clampStr(input.pdfFileName, 160) ||
-      `${lead.regNumber.replace(/\s+/g, '_')}_${input.insurerName.replace(/\s+/g, '_')}_Policy.pdf`,
+    pdfFileName: resolvedDocName,
     addons: safeAddons,
     sharedVia: input.sharedVia,
     createdAt: now,

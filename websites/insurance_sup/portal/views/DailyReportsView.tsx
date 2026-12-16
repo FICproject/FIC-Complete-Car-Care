@@ -94,7 +94,7 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
     const leadsHandled = leads.length;
     const otpCallsCompleted = leads.reduce((sum, l) => sum + (l.otpCallCount || 0), 0);
     const quotesShared = leads.filter(
-      (l) => l.stage === 'quote_shared' || l.stage === 'policy_issued'
+      (l) => l.stage === 'quote_shared' || l.stage === 'payment_completed' || l.stage === 'policy_issued'
     ).length;
     const policiesIssued = policies.length;
     const claimsAssisted = claims.length;
@@ -661,17 +661,6 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
                                   {formatINR(rep.referralRewardsCredited)}
                                 </strong>
                               </span>
-                              {rep.topPartnerInsurer && (
-                                <>
-                                  <span>·</span>
-                                  <span>
-                                    Top Insurer:{' '}
-                                    <strong className="text-slate-800 dark:text-slate-200">
-                                      {rep.topPartnerInsurer}
-                                    </strong>
-                                  </span>
-                                </>
-                              )}
                             </div>
                           </td>
                         </tr>

@@ -265,6 +265,78 @@ export function CustomerProvider({ children }) {
     [authToken, authHeaders, addNotification]
   );
 
+  const payInsuranceLead = useCallback(
+    async (leadId, paymentMethod = 'UPI') => {
+      if (!authToken) {
+        return { success: false, message: 'Please log in to complete insurance payment.' };
+      }
+      try {
+        const res = await fetch(`${API_BASE}/insurance/leads/${leadId}/pay`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ paymentMethod }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload?.success) {
+          return {
+            success: false,
+            message: payload?.message || 'Unable to process insurance payment right now.',
+          };
+        }
+        if (payload.data) {
+          setInsuranceLeads((prev) =>
+            prev.map((item) => (item._id === payload.data._id ? payload.data : item))
+          );
+          addNotification(
+            'Insurance Payment Completed',
+            `Payment of ₹${Number(payload.data.paidAmount || payload.data.quotedPremium || 0).toLocaleString('en-IN')} confirmed via ${payload.data.paymentMethod || paymentMethod}. Your policy document will be uploaded shortly.`,
+            'success'
+          );
+        }
+        return { success: true, data: payload.data, message: payload.message };
+      } catch {
+        return { success: false, message: 'Network error while processing insurance payment.' };
+      }
+    },
+    [authToken, authHeaders, addNotification]
+  );
+
+  const downloadInsuranceDocument = useCallback(
+    async (leadId, fallbackName = 'Car_Insurance_Policy.pdf') => {
+      if (!authToken) {
+        return { success: false, message: 'Please log in to download your insurance policy.' };
+      }
+      try {
+        const res = await fetch(`${API_BASE}/insurance/leads/${leadId}/document`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (!res.ok) {
+          const errPayload = await res.json().catch(() => ({}));
+          return {
+            success: false,
+            message: errPayload?.message || 'Policy document is not available for download yet.',
+          };
+        }
+        const blob = await res.blob();
+        const disposition = res.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename="?([^";]+)"?/i);
+        const fileName = (match && match[1]) || fallbackName;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return { success: true, fileName };
+      } catch {
+        return { success: false, message: 'Network error while downloading your insurance policy.' };
+      }
+    },
+    [authToken]
+  );
+
   const hydrateUserProfile = useCallback((user, fallback = {}) => {
     const displayName = user.name || fallback.name || 'Customer';
     const locationStr = [user.city || fallback.city, user.pincode || fallback.pincode]
@@ -676,6 +748,8 @@ export function CustomerProvider({ children }) {
         syncCustomerData,
         syncInsuranceLeads,
         submitInsuranceLead,
+        payInsuranceLead,
+        downloadInsuranceDocument,
         login,
         register,
         logout,
