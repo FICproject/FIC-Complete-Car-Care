@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download, Star, Bell, Building2, CheckCircle2, Eye, X } from 'lucide-react';
 import { useFranchise } from '../store/franchiseStore';
+import { UserProfilePanel } from '@cccp/shared-ui';
 
 export function BillingPage() {
   const { data, addInvoice, updateInvoice } = useFranchise();
@@ -128,7 +129,7 @@ export function TechnicianPaymentsPage() {
                 const isPaid = paidIds[t.id] ?? idx % 2 === 0;
                 return (
                   <tr key={t.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="p-3.5 font-semibold text-slate-500">{idx + 1}</td>
+                    <td className="p-3.5 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
                     <td className="p-3.5">
                       <p className="font-semibold text-[#0F172A]">
                         {t.name} <span className="text-slate-500 font-normal">({t.id})</span>
@@ -350,19 +351,41 @@ export function NotificationsPage() {
 }
 
 export function ProfilePage() {
-  const { data, updateProfile } = useFranchise();
-  const [ownerName, setOwnerName] = useState(data.profile.ownerName);
-  const [address, setAddress] = useState(data.profile.address);
-  const [saved, setSaved] = useState(false);
+  const { authUser, data, updateProfile, changePassword } = useFranchise();
+  const mergedUser = {
+    ...(authUser || {}),
+    name: authUser?.name || data.profile.ownerName,
+    email: authUser?.email || data.profile.email,
+    phone: authUser?.phone || data.profile.phone,
+    role: 'franchise_owner',
+    employeeCode: authUser?.employeeCode || data.profile.franchiseId,
+    designation: authUser?.designation || 'Franchise Managing Partner',
+    assignedZone: authUser?.assignedZone || data.profile.city || 'Workshop Hub',
+    address: authUser?.address ?? data.profile.address,
+    city: authUser?.city ?? data.profile.city,
+    state: authUser?.state ?? data.profile.state,
+    pincode: authUser?.pincode ?? data.profile.pincode,
+  };
+  const linkedFranchise = {
+    garageName: data.profile.centreName || data.centres?.[0]?.name || 'Franchise Workshop',
+    franchiseCode: data.profile.franchiseId,
+    city: data.profile.city,
+  };
 
   return (
-    <div className="max-w-2xl bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-      <h1 className="text-2xl font-semibold text-[#0F172A]">My Profile</h1>
-      {saved && <p className="text-xs font-medium text-emerald-600 flex items-center gap-1"><CheckCircle2 className="w-4 h-4" /> Profile updated!</p>}
-      <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm" />
-      <input disabled value={data.profile.email} className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm bg-slate-50" />
-      <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm" />
-      <button onClick={() => { updateProfile({ ownerName, address }); setSaved(true); }} className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-medium">Save Changes</button>
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-2xl font-semibold text-[#0F172A] dark:text-white">My Profile</h1>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          View and update your franchise owner details or change your sign-in password.
+        </p>
+      </div>
+      <UserProfilePanel
+        externalUser={mergedUser}
+        externalFranchise={linkedFranchise}
+        onSaveProfile={updateProfile}
+        onChangePassword={changePassword}
+      />
     </div>
   );
 }

@@ -23,7 +23,7 @@ api.interceptors.response.use(
       localStorage.removeItem('fic_user');
       localStorage.removeItem('fic_franchise');
       localStorage.removeItem('fic_kyc');
-      const prefixMatch = window.location.pathname.match(/^\/(admin-portal|service-sup-portal|insurance-sup-portal|franchise-portal|technician-portal)/);
+      const prefixMatch = window.location.pathname.match(/^\/(admin-portal|franchise-portal|technician-portal)/);
       const loginPath = prefixMatch ? `${prefixMatch[0]}/login` : '/login';
       if (window.location.pathname !== loginPath) {
         window.location.href = loginPath;

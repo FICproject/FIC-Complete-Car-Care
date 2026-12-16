@@ -5,42 +5,408 @@ import { User } from '../models/User.js';
 import { Franchise } from '../models/Franchise.js';
 import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, signToken } from '../middleware/auth.js';
+import { addOfflineFranchise, getOfflineFranchiseById, addOfflineCustomer, getOfflineUserAccountStatus } from '../offlineDemoRouter.js';
 
 const DEMO_USERS = [
-  { _id: 'demo-admin', name: 'Rajeshwari Nair (Admin)', email: 'admin@ficcccp.in', phone: '9000000001', role: 'admin', isActive: true, kycStatus: 'verified' },
-  { _id: 'demo-franchise', name: 'Vikram Shetty', email: 'franchise@ficcccp.in', phone: '9000000002', role: 'franchise_owner', franchiseId: 'demo-fr-01', isActive: true, kycStatus: 'verified' },
-  { _id: 'demo-pending', name: 'Suresh Gowda', email: 'pending@ficcccp.in', phone: '9000000003', role: 'franchise_owner', franchiseId: 'demo-fr-02', isActive: true, kycStatus: 'pending' },
-  { _id: 'demo-servicesup', name: 'Karthik Narayanan', email: 'servicesup@ficcccp.in', phone: '9000000004', role: 'service_sup', isActive: true, kycStatus: 'verified' },
-  { _id: 'demo-insurancesup', name: 'Meera Deshmukh', email: 'insurancesup@ficcccp.in', phone: '9000000005', role: 'insurance_sup', isActive: true, kycStatus: 'verified' },
-  { _id: 'demo-tech', name: 'Rajesh Kumar', email: 'tech@ficcccp.in', phone: '9000000006', role: 'technician', franchiseId: 'demo-fr-01', isActive: true, kycStatus: 'verified' },
-  { _id: 'demo-customer', name: 'Arjun Mehta', email: 'arjun@example.com', phone: '9000000007', role: 'customer', isActive: true, kycStatus: 'verified' },
+  {
+    _id: 'demo-admin',
+    name: 'Rajeshwari Nair (Admin)',
+    email: 'admin@ficcccp.in',
+    phone: '9000000001',
+    altPhone: '9845011220',
+    role: 'admin',
+    employeeCode: 'FIC-ADM-001',
+    designation: 'Chief Operations Administrator',
+    assignedZone: 'National HQ — Bengaluru',
+    address: '42 MG Road, Prestige Meridian Tower, Bengaluru',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    pincode: '560001',
+    dob: '1986-04-12',
+    gender: 'Female',
+    workShift: 'General (9 AM – 6 PM)',
+    employmentType: 'Full-Time',
+    joiningDate: '2022-01-15',
+    referralCode: 'FIC-ADM-001',
+    isActive: true,
+    accountStatus: 'active',
+    kycStatus: 'verified',
+    createdAt: '2022-01-15T09:00:00.000Z',
+  },
+  {
+    _id: 'demo-franchise',
+    name: 'Vikram Shetty',
+    email: 'franchise@ficcccp.in',
+    phone: '9000000002',
+    altPhone: '9845022331',
+    role: 'franchise_owner',
+    franchiseId: 'fr-01',
+    employeeCode: 'FIC-FR-001',
+    designation: 'Managing Partner — AutoCare Hub Indiranagar',
+    assignedZone: 'Bengaluru East',
+    address: '100 Feet Road, HAL 2nd Stage, Indiranagar',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    pincode: '560038',
+    dob: '1984-09-21',
+    gender: 'Male',
+    joiningDate: '2023-03-10',
+    referralCode: 'FIC-FRN-001',
+    isActive: true,
+    accountStatus: 'active',
+    kycStatus: 'verified',
+    createdAt: '2023-03-10T09:00:00.000Z',
+  },
+  {
+    _id: 'demo-pending',
+    name: 'Suresh Gowda',
+    email: 'pending@ficcccp.in',
+    phone: '9000000003',
+    role: 'franchise_owner',
+    franchiseId: 'fr-02',
+    designation: 'Franchise Applicant',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    pincode: '560066',
+    isActive: true,
+    accountStatus: 'active',
+    kycStatus: 'pending',
+    createdAt: '2025-11-02T09:00:00.000Z',
+  },
+  {
+    _id: 'demo-servicesup',
+    name: 'Karthik Narayanan',
+    email: 'servicesup@ficcccp.in',
+    phone: '9000000004',
+    altPhone: '9845044552',
+    role: 'service_sup',
+    employeeCode: 'FIC-SRV-104',
+    designation: 'Regional Service Quality Supervisor',
+    assignedZone: 'Bengaluru Metro & Mysuru',
+    address: '18 Indiranagar 12th Main, Bengaluru',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    pincode: '560038',
+    dob: '1989-11-08',
+    gender: 'Male',
+    workShift: 'Morning (8 AM – 5 PM)',
+    employmentType: 'Full-Time',
+    joiningDate: '2023-06-01',
+    reportingManager: 'Rajeshwari Nair',
+    referralCode: 'FIC-SRV-104',
+    isActive: true,
+    accountStatus: 'active',
+    kycStatus: 'verified',
+    createdAt: '2023-06-01T09:00:00.000Z',
+  },
+  {
+    _id: 'demo-insurancesup',
+    name: 'Meera Deshmukh',
+    email: 'insurancesup@ficcccp.in',
+    phone: '9000000005',
+    altPhone: '9845055663',
+    role: 'insurance_sup',
+    employeeCode: 'FIC-INS-208',
+    designation: 'Lead Motor Insurance Supervisor',
+    assignedZone: 'South India Underwriting Desk',
+    address: '27 Koramangala 4th Block, Bengaluru',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    pincode: '560034',
+    dob: '1991-02-19',
+    gender: 'Female',
+    workShift: 'General (9 AM – 6 PM)',
+    employmentType: 'Full-Time',
+    joiningDate: '2023-08-14',
+    reportingManager: 'Rajeshwari Nair',
+    irdaiLicenseNo: 'IRDAI-POS-449120',
+    referralCode: 'FIC-INS-208',
+    isActive: true,
+    accountStatus: 'active',
+    kycStatus: 'verified',
+    createdAt: '2023-08-14T09:00:00.000Z',
+  },
+  {
+    _id: 'demo-tech',
+    name: 'Rajesh Kumar',
+    email: 'tech@ficcccp.in',
+    phone: '9000000006',
+    altPhone: '9845099887',
+    role: 'technician',
+    franchiseId: 'fr-01',
+    employeeCode: 'EMP-2041',
+    designation: 'Senior Automobile Technician',
+    assignedZone: 'Indiranagar Hub',
+    address: '74 Domlur 2nd Stage, Bengaluru',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    pincode: '560071',
+    dob: '1994-06-15',
+    gender: 'Male',
+    workShift: 'Day (8:30 AM – 6:30 PM)',
+    employmentType: 'Full-Time',
+    joiningDate: '2022-04-10',
+    experienceYears: 6,
+    payoutUpiId: 'rajesh.tech@okicici',
+    skills: ['Engine Diagnostics', 'AC & Electrical', 'Brake Systems', 'EV Hybrid'],
+    isOnDuty: true,
+    referralCode: 'FIC-TECH-2041',
+    isActive: true,
+    accountStatus: 'active',
+    kycStatus: 'verified',
+    createdAt: '2022-04-10T09:00:00.000Z',
+  },
+  {
+    _id: 'demo-customer',
+    name: 'Arjun Mehta',
+    email: 'arjun@example.com',
+    phone: '9000000007',
+    altPhone: '9880123456',
+    role: 'customer',
+    address: 'Flat 402, Palm Grove Residency, HSR Layout Sector 2',
+    city: 'Bengaluru',
+    state: 'Karnataka',
+    pincode: '560102',
+    dob: '1992-07-24',
+    gender: 'Male',
+    referralCode: 'FIC-CUST-4821',
+    isActive: true,
+    accountStatus: 'active',
+    kycStatus: 'verified',
+    createdAt: '2024-02-18T09:00:00.000Z',
+  },
 ];
+const OFFLINE_REGISTERED_USERS = [];
+const DEMO_PASSWORD_HASHES = new Map();
+
+function sanitizeAvatarUrl(val) {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed) && trimmed.length <= 2_800_000) {
+    return trimmed;
+  }
+  if (/^https:\/\/[^\s"'<>]+$/i.test(trimmed) && trimmed.length <= 500) {
+    return trimmed;
+  }
+  return null;
+}
+
+function buildSanitizedProfileUpdates(body = {}) {
+  const updates = {};
+  const clamp = (v, max = 140) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+
+  if (typeof body.name === 'string') {
+    const cleanName = body.name.trim().slice(0, 80);
+    if (cleanName.length < 2) {
+      return { error: 'Full name must be at least 2 characters.' };
+    }
+    updates.name = cleanName;
+  }
+  if (typeof body.email === 'string') {
+    const cleanEmail = body.email.trim().toLowerCase().slice(0, 120);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: 'Please enter a valid email address.' };
+    }
+    updates.email = cleanEmail;
+  }
+  if (typeof body.phone === 'string' && body.phone.trim()) {
+    const cleanPhone = body.phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      return { error: 'Mobile number must be a valid 10-digit number.' };
+    }
+    updates.phone = cleanPhone;
+  }
+  if (typeof body.altPhone === 'string') {
+    const raw = body.altPhone.trim();
+    if (!raw) {
+      updates.altPhone = '';
+    } else {
+      const digits = raw.replace(/\D/g, '').slice(-10);
+      if (digits.length !== 10) {
+        return { error: 'Alternate contact number must be 10 digits.' };
+      }
+      updates.altPhone = digits;
+    }
+  }
+  if (typeof body.pincode === 'string') {
+    const rawPin = body.pincode.trim();
+    if (!rawPin) {
+      updates.pincode = '';
+    } else {
+      const digits = rawPin.replace(/\D/g, '').slice(0, 6);
+      if (digits.length !== 6) {
+        return { error: 'PIN code must be 6 digits.' };
+      }
+      updates.pincode = digits;
+    }
+  }
+  if (typeof body.address === 'string') updates.address = clamp(body.address, 240);
+  if (typeof body.city === 'string') updates.city = clamp(body.city, 60);
+  if (typeof body.state === 'string') updates.state = clamp(body.state, 60);
+  if (typeof body.dob === 'string') updates.dob = clamp(body.dob, 20);
+  if (typeof body.gender === 'string' && ['', 'Male', 'Female', 'Other', 'Prefer not to say'].includes(body.gender.trim())) {
+    updates.gender = body.gender.trim();
+  }
+  if (typeof body.assignedZone === 'string') updates.assignedZone = clamp(body.assignedZone, 80);
+  if (typeof body.designation === 'string') updates.designation = clamp(body.designation, 80);
+  if (typeof body.workShift === 'string') updates.workShift = clamp(body.workShift, 60);
+  if (typeof body.payoutUpiId === 'string') updates.payoutUpiId = clamp(body.payoutUpiId, 80);
+  if (body.isOnDuty !== undefined) updates.isOnDuty = Boolean(body.isOnDuty);
+  if (Array.isArray(body.skills)) {
+    updates.skills = body.skills
+      .filter((s) => typeof s === 'string' && s.trim())
+      .map((s) => s.trim().slice(0, 50))
+      .slice(0, 15);
+  }
+  if (body.avatarUrl !== undefined) {
+    const safeAvatar = sanitizeAvatarUrl(body.avatarUrl);
+    if (safeAvatar === null) {
+      return { error: 'Invalid profile image format. Please upload a PNG, JPG, or WebP image under 2MB.' };
+    }
+    updates.avatarUrl = safeAvatar;
+  }
+  if (body.emergencyContact && typeof body.emergencyContact === 'object') {
+    updates.emergencyContact = {
+      name: clamp(body.emergencyContact.name || '', 80) || '',
+      relation: clamp(body.emergencyContact.relation || '', 40) || '',
+      phone: typeof body.emergencyContact.phone === 'string'
+        ? body.emergencyContact.phone.replace(/\D/g, '').slice(-10)
+        : '',
+    };
+  }
+  return { updates };
+}
+
+function findOfflineAccount(id, email) {
+  const byId =
+    OFFLINE_REGISTERED_USERS.find((u) => String(u._id) === String(id)) ||
+    DEMO_USERS.find((u) => String(u._id) === String(id));
+  if (byId) return byId;
+  if (email) {
+    const low = String(email).toLowerCase();
+    return (
+      OFFLINE_REGISTERED_USERS.find((u) => u.email === low) ||
+      DEMO_USERS.find((u) => u.email === low) ||
+      null
+    );
+  }
+  return null;
+}
+
+function buildApplicationStatusPayload(user, franchise, kycStatus) {
+  return {
+    portalAccessGranted: false,
+    kycStatus,
+    applicationStatus: {
+      applicationRef: franchise?.applicationRef || `FRN-APP-${String(franchise?._id || '').slice(-5).toUpperCase()}`,
+      garageName: franchise?.garageName || 'Your Franchise Hub',
+      partnerProfile: franchise?.partnerProfile || 'Franchise Partner',
+      ownerName: user?.name || franchise?.ownerId?.name || '',
+      email: user?.email || franchise?.ownerId?.email || '',
+      phone: user?.phone || franchise?.ownerId?.phone || '',
+      city: franchise?.city || '',
+      state: franchise?.state || '',
+      pincode: franchise?.pincode || '',
+      bayCount: franchise?.bayCount || 0,
+      techCount: franchise?.techCount || 0,
+      authorizedServices: franchise?.authorizedServices || [],
+      submittedAt: franchise?.createdAt || new Date().toISOString(),
+      rejectionReason: franchise?.rejectionReason || '',
+      lastEmailNotification: franchise?.lastEmailNotification || null,
+    },
+  };
+}
 
 const router = express.Router();
 
 router.post('/register/customer', async (req, res) => {
   try {
-    const { name, phone, email, password, referralCode } = req.body;
-    if (!name || !phone || !email || !password) return fail(res, 'All required fields must be provided');
-    const exists = await User.findOne({ $or: [{ phone }, { email: email.toLowerCase() }] });
-    if (exists) return fail(res, 'Phone or email already registered', 409);
-
-    let referredBy = null;
-    if (referralCode) {
-      const refUser = await User.findOne({ referralCode: referralCode.trim() });
-      if (refUser) referredBy = refUser._id;
+    const { name, phone, email, password, city, pincode, primaryVehicle, referralCode } = req.body || {};
+    if (
+      typeof name !== 'string' ||
+      typeof phone !== 'string' ||
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !name.trim() || !phone.trim() || !email.trim() || password.length < 6
+    ) {
+      return fail(res, 'Full name, mobile number, email, and a password (min 6 chars) are required');
     }
+
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      return fail(res, 'Please enter a valid 10-digit mobile number');
+    }
+    const cleanCity = typeof city === 'string' ? city.trim() : '';
+    const cleanPincode = typeof pincode === 'string' ? pincode.replace(/\D/g, '').slice(0, 6) : '';
+    if (cleanPincode && cleanPincode.length !== 6) {
+      return fail(res, 'Please enter a valid 6-digit service pincode');
+    }
+    const cleanRefCode = typeof referralCode === 'string' ? referralCode.trim().toUpperCase() : '';
+    const allowedFuels = ['Petrol', 'Diesel', 'EV', 'CNG', 'Hybrid', ''];
+    const cleanRegNo = typeof primaryVehicle?.regNumber === 'string'
+      ? primaryVehicle.regNumber.trim().toUpperCase().slice(0, 18)
+      : '';
+    const cleanFuel = typeof primaryVehicle?.fuelType === 'string' && allowedFuels.includes(primaryVehicle.fuelType)
+      ? primaryVehicle.fuelType
+      : '';
 
     const passwordHash = await bcrypt.hash(password, 10);
     const myCode = `FIC-CUST-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    if (mongoose.connection.readyState !== 1) {
+      const existsOffline = [...DEMO_USERS, ...OFFLINE_REGISTERED_USERS].some(
+        (u) => u.email === cleanEmail || u.phone === cleanPhone
+      );
+      if (existsOffline) return fail(res, 'Phone or email already registered', 409);
+
+      const customerRecord = {
+        _id: `cust-${Date.now()}`,
+        name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+        passwordHash,
+        role: 'customer',
+        city: cleanCity,
+        pincode: cleanPincode,
+        primaryVehicle: cleanRegNo ? { regNumber: cleanRegNo, fuelType: cleanFuel || 'Petrol' } : { regNumber: '', fuelType: '' },
+        referralCode: myCode,
+        referredByCode: cleanRefCode,
+        isActive: true,
+        kycStatus: 'verified',
+        createdAt: new Date().toISOString(),
+      };
+      OFFLINE_REGISTERED_USERS.push(customerRecord);
+      const safeUser = { ...customerRecord };
+      delete safeUser.passwordHash;
+      addOfflineCustomer(safeUser);
+      const token = signToken(safeUser, 'verified', safeUser);
+      return ok(res, 'Customer registered successfully', { token, user: safeUser }, 201);
+    }
+
+    const exists = await User.findOne({ $or: [{ phone: cleanPhone }, { email: cleanEmail }] });
+    if (exists) return fail(res, 'Phone or email already registered', 409);
+
+    let referredBy = null;
+    if (cleanRefCode) {
+      const refUser = await User.findOne({ referralCode: cleanRefCode });
+      if (refUser) referredBy = refUser._id;
+    }
+
     const user = await User.create({
-      name,
-      phone,
-      email: email.toLowerCase(),
+      name: cleanName,
+      phone: cleanPhone,
+      email: cleanEmail,
       passwordHash,
       role: 'customer',
+      city: cleanCity,
+      pincode: cleanPincode,
+      primaryVehicle: cleanRegNo ? { regNumber: cleanRegNo, fuelType: cleanFuel || 'Petrol' } : { regNumber: '', fuelType: '' },
       referralCode: myCode,
       referredBy,
+      referredByCode: cleanRefCode,
     });
 
     const token = signToken(user, 'verified');
@@ -53,23 +419,110 @@ router.post('/register/customer', async (req, res) => {
 router.post('/register/franchise', async (req, res) => {
   try {
     const {
-      name, phone, email, password, panNumber, aadhaarNumber,
+      partnerProfile, name, phone, email, password, panNumber, aadhaarNumber,
       garageName, address, state, district, city, pincode, bayCount, premisesType, techCount,
-      supportedModes, authorizedServices, gstin, tradeLicenseNo, bankDetails, mouSigned,
-    } = req.body;
+      supportedModes, authorizedServices, gstin, tradeLicenseNo, bankDetails, kycDocs, mouSigned,
+    } = req.body || {};
 
-    if (!name || !phone || !email || !password || !garageName || !pincode) {
+    if (
+      typeof name !== 'string' ||
+      typeof phone !== 'string' ||
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      typeof garageName !== 'string' ||
+      typeof pincode !== 'string' ||
+      !name.trim() || !phone.trim() || !email.trim() || password.length < 6 || !garageName.trim() || !pincode.trim()
+    ) {
       return fail(res, 'Missing required franchise onboarding fields');
     }
 
-    const exists = await User.findOne({ $or: [{ phone }, { email: email.toLowerCase() }] });
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phone.trim();
+    const appCode = `FRN-APP-${String(Math.floor(10000 + Math.random() * 90000))}`;
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    if (mongoose.connection.readyState !== 1) {
+      const existsOffline = [...DEMO_USERS, ...OFFLINE_REGISTERED_USERS].some(
+        (u) => u.email === cleanEmail || u.phone === cleanPhone
+      );
+      if (existsOffline) return fail(res, 'Phone or email already registered', 409);
+
+      const ownerId = `fr-owner-${Date.now()}`;
+      const franchiseId = `fr-${Date.now()}`;
+      const ownerRecord = {
+        _id: ownerId,
+        name: name.trim(),
+        phone: cleanPhone,
+        email: cleanEmail,
+        role: 'franchise_owner',
+        franchiseId,
+        isActive: true,
+        kycStatus: 'pending',
+        passwordHash,
+      };
+      const franchiseRecord = {
+        _id: franchiseId,
+        applicationRef: appCode,
+        franchiseCode: null,
+        partnerProfile: typeof partnerProfile === 'string' && partnerProfile.trim() ? partnerProfile.trim() : 'Existing Garage Owner',
+        ownerId,
+        garageName: garageName.trim(),
+        address: typeof address === 'string' && address.trim() ? address.trim() : `${city || 'Bengaluru'}, ${state || 'Karnataka'}`,
+        state: typeof state === 'string' && state.trim() ? state.trim() : 'Karnataka',
+        district: typeof district === 'string' && district.trim() ? district.trim() : (city || 'Bengaluru Urban'),
+        city: typeof city === 'string' && city.trim() ? city.trim() : 'Bengaluru',
+        pincode: pincode.trim(),
+        approvedPincodes: [],
+        authorizedServices: Array.isArray(authorizedServices) && authorizedServices.length
+          ? authorizedServices.map((s) => String(s))
+          : ['Periodic Maintenance', 'Foam & Interior Detailing'],
+        supportedModes: Array.isArray(supportedModes) && supportedModes.length
+          ? supportedModes.filter((m) => m === 'shop_visit' || m === 'doorstep')
+          : ['shop_visit'],
+        bayCount: Number(bayCount) || 2,
+        premisesType: premisesType === 'owned' ? 'owned' : 'rented',
+        techCount: Number(techCount) || 2,
+        panNumber: typeof panNumber === 'string' ? panNumber.trim().toUpperCase() : '',
+        aadhaarNumber: typeof aadhaarNumber === 'string' ? aadhaarNumber.trim() : '',
+        gstin: typeof gstin === 'string' ? gstin.trim().toUpperCase() : '',
+        tradeLicenseNo: typeof tradeLicenseNo === 'string' ? tradeLicenseNo.trim() : '',
+        bankDetails: {
+          accountHolder: String(bankDetails?.accountHolder || '').trim(),
+          accountNumber: String(bankDetails?.accountNumber || '').trim(),
+          ifsc: String(bankDetails?.ifsc || '').trim().toUpperCase(),
+          upiId: String(bankDetails?.upiId || '').trim(),
+        },
+        kycDocs: {
+          gstDocUrl: String(kycDocs?.gstDocUrl || ''),
+          bankProofUrl: String(kycDocs?.bankProofUrl || ''),
+          mouPdfUrl: String(kycDocs?.mouPdfUrl || ''),
+          garagePhotos: Array.isArray(kycDocs?.garagePhotos) ? kycDocs.garagePhotos.map((p) => String(p)) : [],
+        },
+        mouSigned: Boolean(mouSigned),
+        royaltyRule: { type: 'percentage', value: 15 },
+        kycStatus: 'pending',
+        rejectionReason: '',
+        createdAt: new Date().toISOString(),
+      };
+      OFFLINE_REGISTERED_USERS.push(ownerRecord);
+      addOfflineFranchise(ownerRecord, franchiseRecord);
+      const safeUser = { ...ownerRecord };
+      delete safeUser.passwordHash;
+      return ok(
+        res,
+        'Franchise application submitted for Admin review. You will be notified by email once approved.',
+        { portalAccessGranted: false, token: null, kycStatus: 'pending', user: safeUser, franchise: franchiseRecord },
+        201
+      );
+    }
+
+    const exists = await User.findOne({ $or: [{ phone: cleanPhone }, { email: cleanEmail }] });
     if (exists) return fail(res, 'Phone or email already registered', 409);
 
-    const passwordHash = await bcrypt.hash(password, 10);
     const owner = await User.create({
-      name,
-      phone,
-      email: email.toLowerCase(),
+      name: name.trim(),
+      phone: cleanPhone,
+      email: cleanEmail,
       passwordHash,
       role: 'franchise_owner',
       referralCode: `FIC-FRN-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -77,23 +530,40 @@ router.post('/register/franchise', async (req, res) => {
 
     const franchise = await Franchise.create({
       ownerId: owner._id,
-      garageName,
-      address: address || `${city}, ${state}`,
-      state: state || 'Karnataka',
-      district: district || 'Bengaluru Urban',
-      city: city || 'Bengaluru',
-      pincode,
+      applicationRef: appCode,
+      partnerProfile: typeof partnerProfile === 'string' && partnerProfile.trim() ? partnerProfile.trim() : 'Existing Garage Owner',
+      garageName: garageName.trim(),
+      address: typeof address === 'string' && address.trim() ? address.trim() : `${city || 'Bengaluru'}, ${state || 'Karnataka'}`,
+      state: typeof state === 'string' && state.trim() ? state.trim() : 'Karnataka',
+      district: typeof district === 'string' && district.trim() ? district.trim() : (city || 'Bengaluru Urban'),
+      city: typeof city === 'string' && city.trim() ? city.trim() : 'Bengaluru',
+      pincode: pincode.trim(),
       approvedPincodes: [],
-      authorizedServices: authorizedServices || ['Foam & Interior Detailing'],
-      supportedModes: supportedModes || ['shop_visit'],
+      authorizedServices: Array.isArray(authorizedServices) && authorizedServices.length
+        ? authorizedServices.map((s) => String(s))
+        : ['Foam & Interior Detailing'],
+      supportedModes: Array.isArray(supportedModes) && supportedModes.length
+        ? supportedModes.filter((m) => m === 'shop_visit' || m === 'doorstep')
+        : ['shop_visit'],
       bayCount: Number(bayCount) || 2,
-      premisesType: premisesType || 'rented',
+      premisesType: premisesType === 'owned' ? 'owned' : 'rented',
       techCount: Number(techCount) || 2,
-      panNumber: panNumber || '',
-      aadhaarNumber: aadhaarNumber || '',
-      gstin: gstin || '',
-      tradeLicenseNo: tradeLicenseNo || '',
-      bankDetails: bankDetails || {},
+      panNumber: typeof panNumber === 'string' ? panNumber.trim().toUpperCase() : '',
+      aadhaarNumber: typeof aadhaarNumber === 'string' ? aadhaarNumber.trim() : '',
+      gstin: typeof gstin === 'string' ? gstin.trim().toUpperCase() : '',
+      tradeLicenseNo: typeof tradeLicenseNo === 'string' ? tradeLicenseNo.trim() : '',
+      bankDetails: {
+        accountHolder: String(bankDetails?.accountHolder || '').trim(),
+        accountNumber: String(bankDetails?.accountNumber || '').trim(),
+        ifsc: String(bankDetails?.ifsc || '').trim().toUpperCase(),
+        upiId: String(bankDetails?.upiId || '').trim(),
+      },
+      kycDocs: {
+        gstDocUrl: String(kycDocs?.gstDocUrl || ''),
+        bankProofUrl: String(kycDocs?.bankProofUrl || ''),
+        mouPdfUrl: String(kycDocs?.mouPdfUrl || ''),
+        garagePhotos: Array.isArray(kycDocs?.garagePhotos) ? kycDocs.garagePhotos.map((p) => String(p)) : [],
+      },
       mouSigned: Boolean(mouSigned),
       kycStatus: 'pending',
     });
@@ -101,8 +571,12 @@ router.post('/register/franchise', async (req, res) => {
     owner.franchiseId = franchise._id;
     await owner.save();
 
-    const token = signToken(owner, 'pending');
-    return ok(res, 'Franchise application submitted for Admin review', { token, franchise }, 201);
+    return ok(
+      res,
+      'Franchise application submitted for Admin review. You will be notified by email once approved.',
+      { portalAccessGranted: false, token: null, kycStatus: 'pending', user: { ...owner.toObject(), passwordHash: undefined }, franchise },
+      201
+    );
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -110,35 +584,159 @@ router.post('/register/franchise', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { identifier, password } = req.body;
-    if (!identifier || !password) return fail(res, 'Credentials required');
+    const { identifier, password } = req.body || {};
+    if (typeof identifier !== 'string' || typeof password !== 'string' || !identifier.trim() || !password) {
+      return fail(res, 'Credentials required');
+    }
+
+    const cleanId = identifier.trim();
+    const idLower = cleanId.toLowerCase();
 
     if (mongoose.connection.readyState !== 1) {
-      const idLower = identifier.trim().toLowerCase();
-      const demo = DEMO_USERS.find((u) => u.email === idLower || u.phone === identifier.trim());
-      if (!demo || password !== 'Password@123') {
-        return fail(res, 'Invalid credentials (demo password: Password@123)', 401);
+      const registered = OFFLINE_REGISTERED_USERS.find(
+        (u) => u.email === idLower || u.phone === cleanId
+      );
+      if (registered) {
+        const validPw = await bcrypt.compare(password, registered.passwordHash);
+        if (!validPw) return fail(res, 'Invalid credentials', 401);
+
+        const liveAcc = getOfflineUserAccountStatus({
+          id: registered._id,
+          email: registered.email,
+          phone: registered.phone,
+        });
+        if (!liveAcc.isActive || liveAcc.accountStatus === 'suspended' || liveAcc.accountStatus === 'dismissed') {
+          const msg =
+            liveAcc.accountStatus === 'dismissed'
+              ? `Your account has been dismissed and access has been permanently revoked.${liveAcc.statusReason ? ` Reason: ${liveAcc.statusReason}` : ''}`
+              : `Your account is currently suspended.${liveAcc.statusReason ? ` Reason: ${liveAcc.statusReason}` : ''}`;
+          return fail(res, msg, 403);
+        }
+
+        const liveFranchise = getOfflineFranchiseById(registered.franchiseId);
+        const liveStatus = liveFranchise?.kycStatus || registered.kycStatus || 'pending';
+
+        if (registered.role === 'franchise_owner' && liveStatus !== 'verified') {
+          const msg =
+            liveStatus === 'dismissed'
+              ? `Your franchise partnership has been dismissed by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
+              : liveStatus === 'suspended'
+              ? `Your franchise account is currently suspended by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
+              : liveStatus === 'rejected'
+              ? 'Your franchise application was not approved by Main Admin.'
+              : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
+          return res.status(403).json({
+            success: false,
+            message: msg,
+            data: buildApplicationStatusPayload(registered, liveFranchise, liveStatus),
+          });
+        }
+
+        const safeUser = { ...registered, kycStatus: liveStatus };
+        delete safeUser.passwordHash;
+        const token = signToken(safeUser, liveStatus, safeUser);
+        return ok(res, 'Login successful', {
+          portalAccessGranted: true,
+          token,
+          user: safeUser,
+          kycStatus: liveStatus,
+          franchise: liveFranchise || null,
+        });
       }
-      const franchise = demo.franchiseId
-        ? { _id: demo.franchiseId, garageName: 'AutoCare Hub Indiranagar', kycStatus: demo.kycStatus, city: 'Bengaluru' }
-        : null;
-      const token = signToken(demo, demo.kycStatus, demo);
-      return ok(res, 'Demo login successful (database offline)', { token, user: demo, kycStatus: demo.kycStatus, franchise });
+
+      const demo = DEMO_USERS.find((u) => u.email === idLower || u.phone === cleanId);
+      let validDemoPw = false;
+      if (demo) {
+        const customHash = DEMO_PASSWORD_HASHES.get(demo._id);
+        validDemoPw = customHash
+          ? await bcrypt.compare(password, customHash)
+          : password === 'Password@123';
+      }
+      if (!demo || !validDemoPw) {
+        return fail(res, 'Invalid credentials (default demo password: Password@123)', 401);
+      }
+
+      const demoLiveAcc = getOfflineUserAccountStatus({
+        id: demo._id,
+        email: demo.email,
+        phone: demo.phone,
+      });
+      if (!demoLiveAcc.isActive || demoLiveAcc.accountStatus === 'suspended' || demoLiveAcc.accountStatus === 'dismissed') {
+        const msg =
+          demoLiveAcc.accountStatus === 'dismissed'
+            ? `Your account has been dismissed and access has been permanently revoked.${demoLiveAcc.statusReason ? ` Reason: ${demoLiveAcc.statusReason}` : ''}`
+            : `Your account is currently suspended.${demoLiveAcc.statusReason ? ` Reason: ${demoLiveAcc.statusReason}` : ''}`;
+        return fail(res, msg, 403);
+      }
+
+      const liveFranchise = demo.franchiseId ? getOfflineFranchiseById(demo.franchiseId) : null;
+      const liveStatus = demo.role === 'franchise_owner'
+        ? (liveFranchise?.kycStatus || demo.kycStatus || 'pending')
+        : demo.kycStatus;
+
+      if (demo.role === 'franchise_owner' && liveStatus !== 'verified') {
+        const msg =
+          liveStatus === 'dismissed'
+            ? `Your franchise partnership has been dismissed by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
+            : liveStatus === 'suspended'
+            ? `Your franchise account is currently suspended by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
+            : liveStatus === 'rejected'
+            ? 'Your franchise application was not approved by Main Admin.'
+            : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
+        return res.status(403).json({
+          success: false,
+          message: msg,
+          data: buildApplicationStatusPayload(demo, liveFranchise, liveStatus),
+        });
+      }
+
+      const safeDemo = { ...demo, kycStatus: liveStatus };
+      const token = signToken(safeDemo, liveStatus, safeDemo);
+      return ok(res, 'Demo login successful (database offline)', {
+        portalAccessGranted: true,
+        token,
+        user: safeDemo,
+        kycStatus: liveStatus,
+        franchise: liveFranchise,
+      });
     }
 
     const user = await User.findOne({
-      $or: [{ phone: identifier.trim() }, { email: identifier.trim().toLowerCase() }],
+      $or: [{ phone: cleanId }, { email: idLower }],
     });
-    if (!user || !user.isActive) return fail(res, 'Invalid credentials or inactive account', 401);
+    if (!user) return fail(res, 'Invalid credentials', 401);
 
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) return fail(res, 'Invalid credentials', 401);
+
+    if (!user.isActive || user.accountStatus === 'suspended' || user.accountStatus === 'dismissed') {
+      const msg =
+        user.accountStatus === 'dismissed'
+          ? `Your account has been dismissed and access has been permanently revoked.${user.statusReason ? ` Reason: ${user.statusReason}` : ''}`
+          : `Your account is currently suspended.${user.statusReason ? ` Reason: ${user.statusReason}` : ''}`;
+      return fail(res, msg, 403);
+    }
 
     let kycStatus = 'verified';
     let franchise = null;
     if (user.role === 'franchise_owner' && user.franchiseId) {
       franchise = await Franchise.findById(user.franchiseId);
       kycStatus = franchise?.kycStatus || 'pending';
+      if (kycStatus !== 'verified') {
+        const msg =
+          kycStatus === 'dismissed'
+            ? `Your franchise partnership has been dismissed by Main Admin.${franchise?.rejectionReason ? ` Reason: ${franchise.rejectionReason}` : ''}`
+            : kycStatus === 'suspended'
+            ? `Your franchise account is currently suspended by Main Admin.${franchise?.rejectionReason ? ` Reason: ${franchise.rejectionReason}` : ''}`
+            : kycStatus === 'rejected'
+            ? 'Your franchise application was not approved by Main Admin.'
+            : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
+        return res.status(403).json({
+          success: false,
+          message: msg,
+          data: buildApplicationStatusPayload(user, franchise, kycStatus),
+        });
+      }
     } else if (user.franchiseId) {
       franchise = await Franchise.findById(user.franchiseId);
     }
@@ -147,7 +745,7 @@ router.post('/login', async (req, res) => {
     const safeUser = user.toObject();
     delete safeUser.passwordHash;
 
-    return ok(res, 'Login successful', { token, user: safeUser, kycStatus, franchise });
+    return ok(res, 'Login successful', { portalAccessGranted: true, token, user: safeUser, kycStatus, franchise });
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -156,7 +754,11 @@ router.post('/login', async (req, res) => {
 router.get('/me/profile', verifyJWT, async (req, res) => {
   try {
     if (mongoose.connection.readyState !== 1) {
-      return ok(res, 'Profile loaded', { user: req.user, franchise: null, notifications: [] });
+      const liveAccount = findOfflineAccount(req.user._id, req.user.email);
+      const mergedUser = liveAccount ? { ...req.user, ...liveAccount } : { ...req.user };
+      delete mergedUser.passwordHash;
+      const franchise = mergedUser.franchiseId ? getOfflineFranchiseById(mergedUser.franchiseId) : null;
+      return ok(res, 'Profile loaded', { user: mergedUser, franchise, notifications: [] });
     }
     const franchise = req.user.franchiseId ? await Franchise.findById(req.user.franchiseId) : null;
     const notifications = await Notification.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(10);
@@ -168,17 +770,39 @@ router.get('/me/profile', verifyJWT, async (req, res) => {
 
 router.put('/me/profile', verifyJWT, async (req, res) => {
   try {
-    const { name, email, payoutUpiId, isOnDuty, skills, avatarUrl } = req.body;
-    const updates = {};
-    if (name) updates.name = name;
-    if (email) updates.email = email.toLowerCase();
-    if (payoutUpiId !== undefined) updates.payoutUpiId = payoutUpiId;
-    if (isOnDuty !== undefined) updates.isOnDuty = isOnDuty;
-    if (Array.isArray(skills)) updates.skills = skills;
-    if (avatarUrl !== undefined) updates.avatarUrl = avatarUrl;
+    const { updates, error } = buildSanitizedProfileUpdates(req.body || {});
+    if (error) return fail(res, error, 400);
+
+    if (mongoose.connection.readyState !== 1) {
+      const account = findOfflineAccount(req.user._id, req.user.email);
+      if (!account) {
+        const merged = { ...req.user, ...updates, updatedAt: new Date().toISOString() };
+        delete merged.passwordHash;
+        return ok(res, 'Profile updated successfully', { user: merged });
+      }
+      if (updates.email && updates.email !== account.email) {
+        const duplicate = [...DEMO_USERS, ...OFFLINE_REGISTERED_USERS].some(
+          (u) => String(u._id) !== String(account._id) && u.email === updates.email
+        );
+        if (duplicate) return fail(res, 'That email address is already registered to another account.', 409);
+      }
+      Object.assign(account, updates, { updatedAt: new Date().toISOString() });
+      const safeUser = { ...account };
+      delete safeUser.passwordHash;
+      return ok(res, 'Profile updated successfully', { user: safeUser });
+    }
+
+    if (updates.email && updates.email !== req.user.email) {
+      const existingEmail = await User.findOne({ email: updates.email, _id: { $ne: req.user._id } });
+      if (existingEmail) return fail(res, 'That email address is already registered to another account.', 409);
+    }
+    if (updates.phone && updates.phone !== req.user.phone) {
+      const existingPhone = await User.findOne({ phone: updates.phone, _id: { $ne: req.user._id } });
+      if (existingPhone) return fail(res, 'That mobile number is already registered to another account.', 409);
+    }
 
     const updated = await User.findByIdAndUpdate(req.user._id, updates, { new: true }).select('-passwordHash');
-    return ok(res, 'Profile updated', { user: updated });
+    return ok(res, 'Profile updated successfully', { user: updated });
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -186,17 +810,51 @@ router.put('/me/profile', verifyJWT, async (req, res) => {
 
 router.put('/me/password', verifyJWT, async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword || newPassword.length < 6) {
-      return fail(res, 'Current password and new password (min 6 chars) are required');
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword) {
+      return fail(res, 'Current password and new password are required.', 400);
     }
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      return fail(res, 'New password must be at least 8 characters and include both letters and numbers.', 400);
+    }
+    if (newPassword === currentPassword) {
+      return fail(res, 'New password must be different from your current password.', 400);
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      const registered = OFFLINE_REGISTERED_USERS.find((u) => String(u._id) === String(req.user._id));
+      if (registered) {
+        const valid = await bcrypt.compare(currentPassword, registered.passwordHash);
+        if (!valid) return fail(res, 'Current password is incorrect.', 400);
+        registered.passwordHash = await bcrypt.hash(newPassword, 10);
+        registered.passwordUpdatedAt = new Date().toISOString();
+        return ok(res, 'Password updated successfully.');
+      }
+
+      const demo = DEMO_USERS.find((u) => String(u._id) === String(req.user._id));
+      if (demo) {
+        const existingHash = DEMO_PASSWORD_HASHES.get(demo._id);
+        const valid = existingHash
+          ? await bcrypt.compare(currentPassword, existingHash)
+          : currentPassword === 'Password@123';
+        if (!valid) return fail(res, 'Current password is incorrect.', 400);
+        const hashed = await bcrypt.hash(newPassword, 10);
+        DEMO_PASSWORD_HASHES.set(demo._id, hashed);
+        demo.passwordUpdatedAt = new Date().toISOString();
+        return ok(res, 'Password updated successfully.');
+      }
+      return fail(res, 'Account not found.', 404);
+    }
+
     const user = await User.findById(req.user._id);
+    if (!user) return fail(res, 'Account not found.', 404);
     const valid = await bcrypt.compare(currentPassword, user.passwordHash);
-    if (!valid) return fail(res, 'Current password is incorrect', 400);
+    if (!valid) return fail(res, 'Current password is incorrect.', 400);
 
     user.passwordHash = await bcrypt.hash(newPassword, 10);
+    user.passwordUpdatedAt = new Date();
     await user.save();
-    return ok(res, 'Password updated successfully');
+    return ok(res, 'Password updated successfully.');
   } catch (err) {
     return fail(res, err.message, 500);
   }

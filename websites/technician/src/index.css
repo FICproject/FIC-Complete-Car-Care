@@ -5,3 +5,81 @@
 body {
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
+
+html,
+body {
+  width: 100%;
+  overflow-x: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0B1120;
+  color: #F1F5F9;
+}
+
+html.dark .bg-white:not([class*="dark:bg-"]) {
+  background-color: #0F172A;
+}
+
+html.dark .bg-\[\#F3F7F6\]:not([class*="dark:bg-"]),
+html.dark .bg-\[\#F8FAFC\]:not([class*="dark:bg-"]),
+html.dark .bg-slate-50:not([class*="dark:bg-"]) {
+  background-color: #111827;
+}
+
+html.dark .bg-slate-100:not([class*="dark:bg-"]) {
+  background-color: #1E293B;
+}
+
+html.dark .border-slate-200:not([class*="dark:border-"]),
+html.dark .border-slate-100:not([class*="dark:border-"]),
+html.dark .border-\[\#E2E8F0\]:not([class*="dark:border-"]) {
+  border-color: #1E293B;
+}
+
+html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1E293B;
+}
+
+html.dark .text-\[\#0B1F3A\]:not([class*="dark:text-"]),
+html.dark .text-\[\#0F172A\]:not([class*="dark:text-"]),
+html.dark .text-slate-900:not([class*="dark:text-"]),
+html.dark .text-black:not([class*="dark:text-"]) {
+  color: #F8FAFC;
+}
+
+html.dark .text-\[\#374151\]:not([class*="dark:text-"]),
+html.dark .text-slate-700:not([class*="dark:text-"]),
+html.dark .text-slate-800:not([class*="dark:text-"]) {
+  color: #E2E8F0;
+}
+
+html.dark .text-slate-600:not([class*="dark:text-"]) {
+  color: #CBD5E1;
+}
+
+html.dark .text-slate-500:not([class*="dark:text-"]) {
+  color: #94A3B8;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([class*="dark:bg-"]),
+html.dark select:not([class*="dark:bg-"]),
+html.dark textarea:not([class*="dark:bg-"]) {
+  background-color: #0B1120;
+  color: #F1F5F9;
+  border-color: #334155;
+}

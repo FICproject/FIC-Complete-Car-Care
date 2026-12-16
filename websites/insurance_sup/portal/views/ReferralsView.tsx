@@ -66,38 +66,38 @@ export const ReferralsView: React.FC<ReferralsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* KPI Strip */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800">
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+      {/* Workflow-Colored KPI Cards */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="p-5 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70">
+          <div className="text-xs font-bold text-amber-900 dark:text-amber-300">
             Locked Pipeline Rewards
           </div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-amber-700 dark:text-amber-400 mt-1.5">
+          <div className="font-mono text-2xl font-extrabold tabular-nums text-amber-700 dark:text-amber-300 mt-1.5">
             {formatINR(summary.locked)}
           </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <div className="text-xs font-medium text-amber-900/75 dark:text-amber-200/80 mt-0.5">
             Auto-credits on Policy Issued
           </div>
         </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="p-5 rounded-xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70">
+          <div className="text-xs font-bold text-blue-800 dark:text-blue-300">
             Credited (Ready for Payout)
           </div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-blue-700 dark:text-blue-400 mt-1.5">
+          <div className="font-mono text-2xl font-extrabold tabular-nums text-blue-800 dark:text-blue-300 mt-1.5">
             {formatINR(summary.credited)}
           </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <div className="text-xs font-medium text-blue-900/75 dark:text-blue-200/80 mt-0.5">
             Eligible for technician settlement
           </div>
         </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="p-5 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70">
+          <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
             Disbursed to Technicians
           </div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1.5">
+          <div className="font-mono text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">
             {formatINR(summary.disbursed)}
           </div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+          <div className="text-xs font-medium text-emerald-900/75 dark:text-emerald-200/80 mt-0.5 tabular-nums">
             {summary.count} total referrals tracked
           </div>
         </div>
@@ -168,7 +168,7 @@ export const ReferralsView: React.FC<ReferralsViewProps> = ({
                       key={item.id}
                       className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
                     >
-                      <td className={`${rowPad} px-4 align-top text-xs font-semibold text-slate-400`}>{idx + 1}</td>
+                      <td className={`${rowPad} px-4 align-top font-mono text-xs font-extrabold text-black tabular-nums`}>{idx + 1}.</td>
                       <td className={`${rowPad} px-4 align-top`}>
                         <div className="font-medium text-slate-900 dark:text-white">
                           {item.technicianName}

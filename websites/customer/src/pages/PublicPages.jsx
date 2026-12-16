@@ -24,6 +24,11 @@ import {
   Send,
   Loader2,
   X,
+  FileCheck2,
+  PhoneCall,
+  Building2,
+  Umbrella,
+  Car,
 } from 'lucide-react';
 import { SERVICES_CATALOG, SERVICE_CENTERS, OFFERS_DATA, INSURANCE_CATALOG } from '../data/mockData';
 import CarCareEstimatorSection from '../components/CarCareEstimatorSection';
@@ -86,6 +91,19 @@ export function HomePage() {
   const { isAuthenticated } = useCustomer();
   const [openFaq, setOpenFaq] = useState(0);
   const [selectedEmergency, setSelectedEmergency] = useState(null);
+  const [liveInsurancePlans, setLiveInsurancePlans] = useState([]);
+
+  useEffect(() => {
+    const apiBase = import.meta.env.VITE_API_URL || '/api/v1';
+    fetch(`${apiBase}/public/insurance-plans`)
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success && Array.isArray(res.data)) {
+          setLiveInsurancePlans(res.data.slice(0, 4));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -129,7 +147,7 @@ export function HomePage() {
           }}
         />
         {/* Left-Side Content */}
-        <div className="relative z-10 w-full px-4 sm:px-6 lg:px-12 pt-10 lg:pt-14 pb-24 lg:pb-28">
+        <div className="relative z-10 max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 pt-10 lg:pt-14 pb-24 lg:pb-28">
           <div className="max-w-2xl">
             <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight leading-[1.2] mb-7 sm:mb-8 text-[#171717]">
               Complete Car Care, <SlidingHeroPhrase />
@@ -157,8 +175,8 @@ export function HomePage() {
       </section>
 
       {/* Floating Quick-Category Strip (no RTO or Shop) */}
-      <section className="relative z-10 -mt-12 px-4 sm:px-6 lg:px-12 mb-8">
-        <div className="max-w-6xl mx-auto w-full min-h-[172px] bg-white rounded-2xl shadow-xl border border-neutral-200 px-6 py-4 overflow-hidden flex items-center">
+      <section className="relative z-10 -mt-12 px-5 sm:px-8 lg:px-14 mb-8">
+        <div className="max-w-[1600px] mx-auto w-full min-h-[172px] bg-white rounded-2xl shadow-xl border border-neutral-200 px-6 py-4 overflow-hidden flex items-center">
           <div className="animate-marquee-ltr gap-8 items-center">
             {[...Array(4)].flatMap((_, copyIdx) =>
               [
@@ -188,7 +206,7 @@ export function HomePage() {
       </section>
 
       <section id="services" className="scroll-mt-20 py-16 bg-[#F5F5F5]">
-        <div className="w-full px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
           <div className="flex justify-between items-end mb-10">
             <div>
               <h2 className="text-3xl font-bold text-[#171717]">Popular Car Services</h2>
@@ -219,8 +237,8 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="py-24 bg-white">
-        <div className="w-full px-4 sm:px-6 lg:px-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <section className="py-20 bg-white">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {[
             {
               icon: ShieldCheck,
@@ -267,68 +285,361 @@ export function HomePage() {
       {/* Interactive Car Care Blueprint & Savings Estimator */}
       <CarCareEstimatorSection />
 
-      {/* Dark Charcoal Emergency Assistance */}
-      <section id="insurance" className="scroll-mt-20 py-12 bg-white">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-10 gap-4">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Car Insurance Services</span>
-              <h2 className="text-3xl font-bold text-[#171717] mt-1">Protect Your Car With Trusted Insurance</h2>
-              <p className="text-slate-600 mt-1">Cashless repairs at all CCCP hubs, instant policy renewals, and dedicated claim assistance.</p>
+      {/* Car Insurance Services */}
+      <section id="insurance" className="scroll-mt-20 py-16 bg-slate-50 border-y border-slate-200/80">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-10">
+          {/* Header & Primary CTAs */}
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="max-w-2xl">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#E5091B]">
+                <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                Car Insurance Services
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-extrabold text-[#171717] mt-1.5 tracking-tight">
+                Protect Your Car With Trusted Insurance
+              </h2>
+              <p className="text-slate-600 mt-2.5 text-sm sm:text-base leading-relaxed">
+                Get supervisor-assisted car insurance renewals, new-car policies, and expired policy inspections with cashless repairs across CCCP workshops, transparent IDV comparison, and zero-hassle claim support.
+              </p>
             </div>
-            <div className="flex gap-3">
-              <Link to="/contact" className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-[#171717]">
+            <div className="flex flex-wrap gap-3 shrink-0">
+              <Link
+                to="/contact"
+                className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:border-slate-400 text-xs sm:text-sm font-semibold text-[#171717] transition-colors inline-flex items-center gap-1.5"
+              >
+                <PhoneCall className="w-4 h-4 text-[#E5091B]" strokeWidth={1.75} />
                 Get Insurance Assistance
               </Link>
               <Link
-                to="/login"
-                state={{ from: '/insurance' }}
-                onClick={() => sessionStorage.setItem('cccp_return_to', '/insurance')}
-                className="px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold"
+                to={isAuthenticated ? '/insurance' : '/login'}
+                state={isAuthenticated ? undefined : { from: '/insurance' }}
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    sessionStorage.setItem('cccp_return_to', '/insurance');
+                  }
+                }}
+                className="px-5 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors inline-flex items-center gap-1.5"
               >
-                Login to View My Insurance
+                {isAuthenticated ? 'Apply / View My Insurance' : 'Login to Apply for Insurance'}
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
               </Link>
             </div>
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {INSURANCE_CATALOG.map((ins) => (
-              <div key={ins.id} className="p-6 rounded-2xl border border-slate-200 bg-[#F5F5F5]/60 flex flex-col justify-between">
-                <div>
-                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-red-50 text-[#E5091B] text-[11px] font-semibold mb-3">
-                    {ins.badge}
-                  </span>
-                  <h3 className="text-lg font-bold text-[#171717]">{ins.name}</h3>
-                  <p className="text-xs font-semibold text-slate-500 mt-1">{ins.provider}</p>
-                  <p className="text-xs text-slate-600 mt-3">{ins.coverage}</p>
-                  <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
-                    {ins.benefits.map((b) => (
-                      <li key={b} className="flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> {b}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <Link
-                  to={isAuthenticated ? `/insurance?plan=${ins.id}` : '/login'}
-                  state={isAuthenticated ? undefined : { from: `/insurance?plan=${ins.id}` }}
-                  onClick={() => {
-                    if (!isAuthenticated) {
-                      sessionStorage.setItem('cccp_return_to', `/insurance?plan=${ins.id}`);
-                    }
-                  }}
-                  className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-[#E5091B] hover:underline"
+
+          {/* 4 Key Insurance Value Pillars */}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              {
+                icon: Building2,
+                title: '400+ Cashless Garages',
+                desc: 'Direct cashless accident repair settlement at certified CCCP workshops and partner hubs.',
+              },
+              {
+                icon: PhoneCall,
+                title: 'Dedicated Insurance Desk',
+                desc: 'An Insurance Supervisor compares live partner quotes for your exact car variant and IDV.',
+              },
+              {
+                icon: Award,
+                title: 'Up to 50% NCB Protected',
+                desc: 'Retain your No-Claim Bonus seamlessly when renewing or switching insurers before expiry.',
+              },
+              {
+                icon: FileCheck2,
+                title: 'Live Policy Tracking',
+                desc: 'Track quote review, OTP confirmation, policy number, and expiry dates inside your account.',
+              },
+            ].map((item) => {
+              const PillarIcon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-col gap-2.5"
                 >
-                  View Insurance Details <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
+                  <div className="w-10 h-10 rounded-xl bg-red-50 text-[#E5091B] flex items-center justify-center">
+                    <PillarIcon className="w-5 h-5" strokeWidth={1.75} />
+                  </div>
+                  <h3 className="text-sm font-bold text-[#171717]">{item.title}</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 4 Core Coverage Plans Explained */}
+          <div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+              <div>
+                <h3 className="text-xl font-bold text-[#171717]">Choose the Right Coverage for Your Car</h3>
+                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                  Select a plan below to pre-fill your insurance request form after signing in.
+                </p>
               </div>
-            ))}
+              <span className="text-xs font-semibold text-slate-500">
+                Supports New Car · Renewal · Expired Break-In
+              </span>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {[
+                {
+                  id: 'zero-dep',
+                  planType: 'Zero-Dep',
+                  badge: 'Most Popular',
+                  name: 'Zero-Depreciation Shield',
+                  idealFor: 'Best for cars up to 5 years old',
+                  coverage: '100% claim payout on plastic, fibre, glass, and rubber parts without depreciation deductions.',
+                  benefits: [
+                    'Zero deduction on replaced parts',
+                    'Cashless repairs at CCCP hubs',
+                    'Optional Engine & Consumables cover',
+                  ],
+                },
+                {
+                  id: 'comprehensive',
+                  planType: 'Comprehensive',
+                  badge: 'All-Round Cover',
+                  name: 'Comprehensive Car Cover',
+                  idealFor: 'Balanced protection for daily drivers',
+                  coverage: 'Complete protection covering own-damage, theft, fire, natural calamities, and third-party liability.',
+                  benefits: [
+                    'Accident, fire & flood protection',
+                    'Full third-party legal liability',
+                    'Carry forward up to 50% NCB',
+                  ],
+                },
+                {
+                  id: 'standalone-od',
+                  planType: 'Standalone OD',
+                  badge: 'Smart Renewal',
+                  name: 'Standalone Own-Damage',
+                  idealFor: 'Cars with active 3-year TP cover',
+                  coverage: 'Renew only your vehicle own-damage protection while keeping your existing multi-year third-party policy.',
+                  benefits: [
+                    'Avoid paying twice for TP cover',
+                    'Customize IDV & zero-dep add-ons',
+                    'Fast digital renewal in minutes',
+                  ],
+                },
+                {
+                  id: 'third-party',
+                  planType: 'Third-Party',
+                  badge: 'IRDAI Mandatory',
+                  name: 'Third-Party Liability',
+                  idealFor: 'Mandatory road-legal minimum cover',
+                  coverage: 'Essential statutory coverage protecting you against third-party injury, death, or property damage.',
+                  benefits: [
+                    '100% Motor Vehicles Act compliant',
+                    'Owner-driver personal accident option',
+                    'Instant digital policy copy',
+                  ],
+                },
+              ].map((plan) => {
+                const targetUrl = `/insurance?planType=${encodeURIComponent(plan.planType)}`;
+                return (
+                  <div
+                    key={plan.id}
+                    className="p-6 rounded-2xl border border-slate-200 bg-white hover:border-red-300 hover:shadow-md transition-all flex flex-col justify-between"
+                  >
+                    <div>
+                      <span className="inline-block px-2.5 py-1 rounded-md bg-red-50 text-[#E5091B] text-[11px] font-bold mb-3">
+                        {plan.badge}
+                      </span>
+                      <h4 className="text-base font-bold text-[#171717]">{plan.name}</h4>
+                      <p className="text-xs font-medium text-slate-500 mt-1">{plan.idealFor}</p>
+                      <p className="text-xs text-slate-600 mt-3 leading-relaxed">{plan.coverage}</p>
+                      <ul className="mt-4 space-y-2 text-xs text-slate-700">
+                        {plan.benefits.map((b) => (
+                          <li key={b} className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                            <span>{b}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <Link
+                      to={isAuthenticated ? targetUrl : '/login'}
+                      state={isAuthenticated ? undefined : { from: targetUrl }}
+                      onClick={() => {
+                        if (!isAuthenticated) {
+                          sessionStorage.setItem('cccp_return_to', targetUrl);
+                        }
+                      }}
+                      className="mt-5 pt-4 border-t border-slate-100 inline-flex items-center justify-between text-xs font-bold text-[#E5091B] hover:text-[#C80818]"
+                    >
+                      <span>Apply for {plan.planType}</span>
+                      <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Live Published Partner Plans (when available from backend) */}
+          {(liveInsurancePlans.length > 0 || INSURANCE_CATALOG.length > 0) && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-[#171717]">Live Featured Insurer Plans</h3>
+                  <p className="text-xs text-slate-500">Published directly by our Insurance Supervisor desk for instant comparison.</p>
+                </div>
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {liveInsurancePlans.map((p) => {
+                  const mappedPlanType =
+                    String(p.planCategory || '').toLowerCase().includes('zero')
+                      ? 'Zero-Dep'
+                      : String(p.planCategory || '').toLowerCase().includes('third')
+                      ? 'Third-Party'
+                      : 'Comprehensive';
+                  const targetUrl = `/insurance?planType=${encodeURIComponent(mappedPlanType)}`;
+                  return (
+                    <div key={p._id || p.planTitle} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-3">
+                      <div>
+                        <span className="text-[11px] font-bold uppercase tracking-wide text-[#E5091B]">{p.insurerName}</span>
+                        <h4 className="text-sm font-bold text-[#171717] mt-0.5">{p.planTitle}</h4>
+                        <p className="text-xs text-slate-500 mt-1">
+                          {[p.brand, p.model, p.fuelType].filter(Boolean).join(' · ') || p.planCategory}
+                        </p>
+                      </div>
+                      <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+                        <span className="text-sm font-extrabold text-[#171717]">
+                          {p.indicativeAmount ? `₹${Number(p.indicativeAmount).toLocaleString('en-IN')}` : 'Custom Quote'}
+                        </span>
+                        <Link
+                          to={isAuthenticated ? targetUrl : '/login'}
+                          state={isAuthenticated ? undefined : { from: targetUrl }}
+                          onClick={() => {
+                            if (!isAuthenticated) sessionStorage.setItem('cccp_return_to', targetUrl);
+                          }}
+                          className="text-xs font-bold text-[#E5091B] hover:underline inline-flex items-center gap-1"
+                        >
+                          Request <ArrowRight className="w-3 h-3" strokeWidth={1.75} />
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Partner Insurers + Popular Add-On Covers */}
+          <div className="grid lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-6">
+              <div className="flex items-center gap-2 mb-4">
+                <Umbrella className="w-4 h-4 text-[#E5091B]" strokeWidth={1.75} />
+                <h3 className="text-base font-bold text-[#171717]">Trusted Insurance Partners</h3>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {[
+                  { name: 'ACKO General Insurance', meta: 'Instant digital issuance · 240+ cashless hubs' },
+                  { name: 'ICICI Lombard', meta: '400+ cashless garages · Return-to-Invoice cover' },
+                  { name: 'HDFC ERGO', meta: '380+ cashless garages · Engine & flood protection' },
+                  { name: 'Bajaj Allianz', meta: '350+ cashless garages · 24/7 roadside assistance' },
+                ].map((partner) => (
+                  <div key={partner.name} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                    <p className="text-sm font-bold text-[#171717]">{partner.name}</p>
+                    <p className="text-xs text-slate-600 mt-0.5">{partner.meta}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-6 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center gap-2 mb-4">
+                  <Car className="w-4 h-4 text-[#E5091B]" strokeWidth={1.75} />
+                  <h3 className="text-base font-bold text-[#171717]">Optional Add-On Covers Available</h3>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 text-xs text-slate-700">
+                  {[
+                    'Zero Depreciation',
+                    'Engine & Gearbox Protect',
+                    '24/7 Roadside Assistance',
+                    'Consumables Cover',
+                    'Return to Invoice (RTI)',
+                    'Key & Lock Replacement',
+                    'Tyre & Alloy Protect',
+                    'NCB Protection Cover',
+                  ].map((addon) => (
+                    <div key={addon} className="flex items-center gap-1.5 font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+                      <span>{addon}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-4 pt-3 border-t border-slate-100">
+                Need help picking add-ons? Submit your car details after login and our Insurance Supervisor will recommend the optimal combination.
+              </p>
+            </div>
+          </div>
+
+          {/* 4-Step Supervisor-Assisted Workflow */}
+          <div className="rounded-2xl bg-[#171717] text-white p-6 sm:p-8">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-red-400">
+                  How Car Insurance Works at CCCP
+                </span>
+                <h3 className="text-xl sm:text-2xl font-bold mt-1">
+                  Simple 4-Step Supervisor-Assisted Process
+                </h3>
+              </div>
+              <Link
+                to={isAuthenticated ? '/insurance' : '/login'}
+                state={isAuthenticated ? undefined : { from: '/insurance' }}
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    sessionStorage.setItem('cccp_return_to', '/insurance');
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-semibold transition-colors shrink-0"
+              >
+                Start Your Insurance Form
+                <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Link>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                {
+                  step: '01',
+                  title: 'Submit Vehicle Details',
+                  desc: 'Log in and open the Insurance tab to fill your registration number, car make/model, policy type, and NCB.',
+                },
+                {
+                  step: '02',
+                  title: 'Supervisor Compares Quotes',
+                  desc: 'Our Insurance Supervisor verifies your RC & claim history and fetches live quotes across partner insurers.',
+                },
+                {
+                  step: '03',
+                  title: 'Approve Quote & OTP',
+                  desc: 'Review your IDV, add-ons, and final premium on call, and share the insurer OTP for confirmation.',
+                },
+                {
+                  step: '04',
+                  title: 'Updated Live in Account',
+                  desc: 'Once issued, your insurer name, policy number, premium, and next expiry date update directly in your portal.',
+                },
+              ].map((st) => (
+                <div key={st.step} className="p-4 rounded-xl bg-white/5 border border-white/10">
+                  <span className="font-mono text-lg font-extrabold text-[#E5091B]">{st.step}</span>
+                  <h4 className="text-sm font-bold text-white mt-1.5">{st.title}</h4>
+                  <p className="text-xs text-slate-300 mt-1 leading-relaxed">{st.desc}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
 
       {/* How It Works */}
       <section className="py-14 bg-[#171717] text-white">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
           <div className="text-center max-w-2xl mx-auto mb-10">
             <h2 className="text-3xl font-bold">How CCCP Works</h2>
             <p className="text-slate-300 mt-1 text-sm">Four simple steps to a stress-free car service.</p>
@@ -352,7 +663,7 @@ export function HomePage() {
 
       {/* Customer Testimonials */}
       <section className="py-16 bg-white">
-        <div className="w-full px-4 sm:px-6 lg:px-12">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
           <div className="text-center max-w-2xl mx-auto mb-10">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Testimonials</span>
             <h2 className="text-3xl font-bold text-[#171717] mt-1">What Our Customers Say</h2>
@@ -388,7 +699,7 @@ export function HomePage() {
 
       {/* About Us Section */}
       <section id="centers" className="scroll-mt-20 py-16 bg-[#F5F5F5]">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Service Centers</span>
@@ -414,8 +725,8 @@ export function HomePage() {
         </div>
       </section>
 
-      <section id="emergency" className="scroll-mt-20 py-24 bg-[#171717] text-white">
-        <div className="max-w-7xl mx-auto px-6 grid lg:grid-cols-2 gap-10 items-center">
+      <section id="emergency" className="scroll-mt-20 py-20 bg-[#171717] text-white">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-2 gap-10 items-center">
           <div className="space-y-5">
             <span className="inline-block px-3 py-1 rounded-full bg-[#E5091B]/20 border border-[#E5091B]/40 text-red-300 text-[11px] font-bold uppercase tracking-wider">
               Emergency Assistance
@@ -509,7 +820,7 @@ export function HomePage() {
         )}
 
       <section id="about" className="scroll-mt-20 py-16 bg-white">
-        <div className="w-full px-4 sm:px-6 lg:px-12">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
           <div className="max-w-3xl mb-8">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">About Us</span>
             <h2 className="text-3xl font-bold text-[#171717] mt-1">About CCCP – Complete Car Care</h2>
@@ -537,7 +848,7 @@ export function HomePage() {
 
       {/* Contact Us Section */}
       <section id="contact" className="scroll-mt-20 py-16 bg-[#F5F5F5]">
-        <div className="w-full px-4 sm:px-6 lg:px-12 grid lg:grid-cols-3 gap-8">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-sm">
             <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Contact Us</span>
             <h2 className="text-2xl font-bold text-[#171717] mt-1 mb-4">Get in Touch</h2>
@@ -562,7 +873,7 @@ export function HomePage() {
       </section>
 
       <section className="py-16 bg-[#F5F5F5]">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto px-5 sm:px-8 lg:px-10">
           <h2 className="text-3xl font-bold text-[#171717] text-center mb-8">Frequently Asked Questions</h2>
           <div className="space-y-3">
             {faqs.map((faq, idx) => (
@@ -584,16 +895,18 @@ export function HomePage() {
 export function AboutPage() {
   return (
     <div className="bg-[#F5F5F5] min-h-screen text-slate-800">
-      <section className="bg-[#171717] text-white py-14 px-4 sm:px-6 lg:px-8">
-        <div className="w-full max-w-4xl">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">About Us</span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold mt-1">About CCCP â€“ Complete Car Care</h1>
-          <p className="text-slate-300 mt-3 text-base">
-            CCCP brings together certified multi-brand workshops, trained technicians, genuine spare parts, and digital service tracking under one unified customer platform.
-          </p>
+      <section className="bg-[#171717] text-white py-14">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
+          <div className="max-w-4xl">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">About Us</span>
+            <h1 className="text-3xl sm:text-4xl font-extrabold mt-1">About CCCP – Complete Car Care</h1>
+            <p className="text-slate-300 mt-3 text-base">
+              CCCP brings together certified multi-brand workshops, trained technicians, genuine spare parts, and digital service tracking under one unified customer platform.
+            </p>
+          </div>
         </div>
       </section>
-      <div className="w-full px-4 sm:px-6 lg:px-8 py-12 grid md:grid-cols-2 gap-6">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 py-12 grid md:grid-cols-2 gap-6">
         <div className="p-8 rounded-2xl border border-slate-200 bg-white shadow-sm hover:-translate-y-1 transition-all">
           <h2 className="text-xl font-bold text-[#171717] mb-2">Our Mission</h2>
           <p className="text-sm text-slate-600 leading-relaxed">To eliminate uncertainty in automotive maintenance by delivering honest diagnostics, standardized pricing, and real-time visibility.</p>
@@ -618,7 +931,7 @@ export function ServicesPage() {
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12">
-      <div className="w-full px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
         <h1 className="text-3xl font-extrabold text-[#171717] mb-6">Our Car Care Services</h1>
         <div className="bg-white p-4 rounded-2xl border border-slate-200 mb-8 flex flex-col md:flex-row gap-4 justify-between">
           <div className="relative w-full md:w-80">
@@ -668,7 +981,7 @@ export function ServiceDetailsPage() {
   const service = SERVICES_CATALOG.find((s) => s.id === id) || SERVICES_CATALOG[0];
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="w-full px-4 sm:px-6 lg:px-8">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
         <Link to="/services" className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 mb-6">
           <ArrowLeft className="w-4 h-4" /> Back to Services
         </Link>
@@ -703,7 +1016,7 @@ export function ServiceCentersPage() {
   );
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12">
-      <div className="w-full px-4 sm:px-6 lg:px-8 space-y-6">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         <h1 className="text-3xl font-extrabold text-[#171717]">CCCP Service Centers</h1>
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by city or pincode..." className="w-full max-w-md px-4 py-2.5 rounded-xl border bg-white text-sm" />
         <div className="grid md:grid-cols-2 gap-6">
@@ -730,7 +1043,7 @@ export function OffersPage() {
   const [copied, setCopied] = useState(null);
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12">
-      <div className="w-full px-4 sm:px-6 lg:px-8 space-y-6">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         <h1 className="text-3xl font-extrabold text-[#171717]">Offers & Service Packages</h1>
         <div className="grid md:grid-cols-2 gap-6">
           {OFFERS_DATA.map((off) => (
@@ -757,7 +1070,7 @@ export function ContactPage() {
   const [sent, setSent] = useState(false);
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12">
-      <div className="w-full px-4 sm:px-6 lg:px-8 grid lg:grid-cols-3 gap-8">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 grid lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 bg-white rounded-2xl border p-8">
           <h1 className="text-2xl font-extrabold text-[#171717] mb-4">Contact Us</h1>
           {sent ? (

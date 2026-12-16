@@ -3,13 +3,134 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    color-scheme: light;
+    font-size: 17px;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   body {
     font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
     color: #0F172A;
     background-color: #F8FAFC;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
   }
+
+  html.dark body {
+    color: #F1F5F9;
+    background-color: #0B1120;
+  }
+
   h1, h2, h3, h4, .font-display {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    letter-spacing: -0.015em;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button, a, input, select, textarea {
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
 }
+
+/* Crisp dark-mode surface & text adaptation for nested sub-views */
+html.dark .bg-white:not([class*="dark:bg-"]) {
+  background-color: #0F172A;
+}
+
+html.dark .bg-slate-50:not([class*="dark:bg-"]),
+html.dark .bg-slate-50\/70:not([class*="dark:bg-"]),
+html.dark .bg-slate-50\/80:not([class*="dark:bg-"]),
+html.dark .bg-\[\#F8FAFC\]:not([class*="dark:bg-"]),
+html.dark .bg-\[\#F6F8FB\]:not([class*="dark:bg-"]) {
+  background-color: #111827;
+}
+
+html.dark .bg-slate-100:not([class*="dark:bg-"]),
+html.dark .bg-slate-100\/80:not([class*="dark:bg-"]) {
+  background-color: #1E293B;
+}
+
+html.dark .border-slate-200:not([class*="dark:border-"]),
+html.dark .border-slate-200\/80:not([class*="dark:border-"]),
+html.dark .border-slate-200\/90:not([class*="dark:border-"]),
+html.dark .border-slate-300:not([class*="dark:border-"]) {
+  border-color: #1E293B;
+}
+
+html.dark .border-slate-100:not([class*="dark:border-"]) {
+  border-color: #1E293B;
+}
+
+html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1E293B;
+}
+
+html.dark .text-slate-900:not([class*="dark:text-"]),
+html.dark .text-\[\#0F294A\]:not([class*="dark:text-"]),
+html.dark .text-\[\#0B2545\]:not([class*="dark:text-"]),
+html.dark .text-black:not([class*="dark:text-"]) {
+  color: #F8FAFC;
+}
+
+html.dark .text-slate-800:not([class*="dark:text-"]),
+html.dark .text-slate-700:not([class*="dark:text-"]) {
+  color: #E2E8F0;
+}
+
+html.dark .text-slate-600:not([class*="dark:text-"]) {
+  color: #CBD5E1;
+}
+
+html.dark .text-slate-500:not([class*="dark:text-"]) {
+  color: #94A3B8;
+}
+
+html.dark .hover\:bg-slate-50:hover:not([class*="dark:hover:bg-"]),
+html.dark .hover\:bg-slate-50\/70:hover:not([class*="dark:hover:bg-"]),
+html.dark .hover\:bg-slate-50\/80:hover:not([class*="dark:hover:bg-"]),
+html.dark .hover\:bg-slate-100:hover:not([class*="dark:hover:bg-"]) {
+  background-color: #1E293B;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([class*="dark:bg-"]),
+html.dark select:not([class*="dark:bg-"]),
+html.dark textarea:not([class*="dark:bg-"]) {
+  background-color: #0B1120;
+  color: #F1F5F9;
+  border-color: #334155;
+}
+
+/* Hide native root scrollbar gutter so layout uses 100% width alongside AutoHideScrollbar */
+html,
+body {
+  width: 100%;
+  overflow-x: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* Hide scrollbars while preserving smooth scrolling */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+

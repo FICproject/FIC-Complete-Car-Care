@@ -343,7 +343,7 @@ export function ServicesListingView() {
               <tbody className="divide-y divide-slate-200">
                 {filteredServices.map((s, idx) => (
                   <tr key={s.id} className="hover:bg-slate-50/70">
-                    <td className="p-3 font-semibold text-slate-400">{idx + 1}</td>
+                    <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
                     <td className="p-3">
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-[11px] font-bold text-[#0F294A]">{s.code}</span>

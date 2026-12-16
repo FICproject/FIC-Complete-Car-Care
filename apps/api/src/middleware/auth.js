@@ -4,6 +4,11 @@ import { User } from '../models/User.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fic_cccp_super_secret_key_2026';
 
+let offlineStatusResolver = null;
+export function registerOfflineStatusResolver(fn) {
+  offlineStatusResolver = fn;
+}
+
 export function ok(res, message, data = null, status = 200) {
   return res.status(status).json({ success: true, message, data });
 }
@@ -20,12 +25,34 @@ export async function verifyJWT(req, res, next) {
 
     const decoded = jwt.verify(token, JWT_SECRET);
     if (mongoose.connection.readyState !== 1 && decoded.demoUser) {
+      if (typeof offlineStatusResolver === 'function') {
+        const live = offlineStatusResolver({
+          id: decoded.demoUser._id,
+          email: decoded.demoUser.email,
+          phone: decoded.demoUser.phone,
+        });
+        if (!live.isActive || live.accountStatus === 'suspended' || live.accountStatus === 'dismissed') {
+          const msg =
+            live.accountStatus === 'dismissed'
+              ? `Your account has been dismissed and portal access has been revoked.${live.statusReason ? ` Reason: ${live.statusReason}` : ''}`
+              : `Your account is currently suspended.${live.statusReason ? ` Reason: ${live.statusReason}` : ''}`;
+          return fail(res, msg, 403);
+        }
+      }
       req.user = decoded.demoUser;
       return next();
     }
 
     const user = await User.findById(decoded.userId).select('-passwordHash');
-    if (!user || !user.isActive) return fail(res, 'Account inactive or not found', 403);
+    if (!user || !user.isActive || user.accountStatus === 'suspended' || user.accountStatus === 'dismissed') {
+      const msg =
+        user?.accountStatus === 'dismissed'
+          ? `Your account has been dismissed and portal access has been revoked.${user.statusReason ? ` Reason: ${user.statusReason}` : ''}`
+          : user?.accountStatus === 'suspended'
+          ? `Your account is currently suspended.${user.statusReason ? ` Reason: ${user.statusReason}` : ''}`
+          : 'Account inactive or not found';
+      return fail(res, msg, 403);
+    }
 
     req.user = user;
     next();

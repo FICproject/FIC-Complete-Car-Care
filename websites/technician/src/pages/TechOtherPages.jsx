@@ -100,62 +100,221 @@ export function TechReportsPage() {
 }
 
 export function TechEarningsPage() {
-  const { state } = useTech();
+  const { state, submitInsuranceReferral, refreshLiveData, loadingLive } = useTech();
+  const wallet = state.referralWallet || { totalEarned: 0, pendingAmount: 0, paidAmount: 0, leads: [], ledger: [] };
   const completed = state.payments.filter((p) => p.status === 'Completed').reduce((s, p) => s + p.netPayable, 0);
   const pending = state.payments.filter((p) => p.status === 'Pending').reduce((s, p) => s + p.netPayable, 0);
 
+  const [form, setForm] = useState({
+    customerName: '',
+    customerPhone: '',
+    vehicleReg: '',
+    vehicleMakeModel: '',
+    policyType: 'comprehensive',
+    notes: '',
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const handleRefer = async (e) => {
+    e.preventDefault();
+    if (!form.customerName.trim() || !form.customerPhone.trim()) return;
+    setSubmitting(true);
+    setMsg('');
+    try {
+      const lead = await submitInsuranceReferral(form);
+      setForm({ customerName: '', customerPhone: '', vehicleReg: '', vehicleMakeModel: '', policyType: 'comprehensive', notes: '' });
+      setMsg(
+        `Referral submitted to Insurance Supervisor! Locked reward: ₹${Number(lead?.lockedRewardAmount || 0).toLocaleString('en-IN')}.`
+      );
+    } catch (err) {
+      setMsg(err?.message || 'Unable to submit referral.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-extrabold text-[#0B1F3A]">Earnings & Payment History</h1>
-      <div className="grid sm:grid-cols-3 gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-[#0B1F3A]">Earnings & Referral Wallet</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Track workshop job earnings and live insurance referral rewards credited automatically upon policy issuance.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => refreshLiveData()}
+          disabled={loadingLive}
+          className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-[#0B1F3A] w-fit"
+        >
+          Refresh Ledger
+        </button>
+      </div>
+
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <IndianRupee className="w-5 h-5 text-emerald-600 mb-2" />
-          <p className="text-2xl font-extrabold text-[#0B1F3A]">₹{completed.toLocaleString()}</p>
+          <IndianRupee className="w-5 h-5 text-emerald-600 mb-2" strokeWidth={1.75} />
+          <p className="text-2xl font-extrabold text-[#0B1F3A] tabular-nums">₹{wallet.totalEarned.toLocaleString('en-IN')}</p>
+          <p className="text-xs text-slate-500">Referral Rewards Earned</p>
+        </div>
+        <div className="bg-white p-5 rounded-2xl border border-slate-200">
+          <IndianRupee className="w-5 h-5 text-amber-500 mb-2" strokeWidth={1.75} />
+          <p className="text-2xl font-extrabold text-[#0B1F3A] tabular-nums">₹{wallet.pendingAmount.toLocaleString('en-IN')}</p>
+          <p className="text-xs text-slate-500">Referral Payouts Pending</p>
+        </div>
+        <div className="bg-white p-5 rounded-2xl border border-slate-200">
+          <IndianRupee className="w-5 h-5 text-[#109B76] mb-2" strokeWidth={1.75} />
+          <p className="text-2xl font-extrabold text-[#0B1F3A] tabular-nums">₹{completed.toLocaleString('en-IN')}</p>
           <p className="text-xs text-slate-500">Completed Payouts</p>
         </div>
         <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <IndianRupee className="w-5 h-5 text-orange-500 mb-2" />
-          <p className="text-2xl font-extrabold text-[#0B1F3A]">₹{pending.toLocaleString()}</p>
-          <p className="text-xs text-slate-500">Pending Payments</p>
-        </div>
-        <div className="bg-white p-5 rounded-2xl border border-slate-200">
-          <IndianRupee className="w-5 h-5 text-blue-600 mb-2" />
-          <p className="text-2xl font-extrabold text-[#0B1F3A]">₹{(completed + pending).toLocaleString()}</p>
-          <p className="text-xs text-slate-500">Total Earnings</p>
+          <IndianRupee className="w-5 h-5 text-blue-600 mb-2" strokeWidth={1.75} />
+          <p className="text-2xl font-extrabold text-[#0B1F3A] tabular-nums">₹{(completed + pending).toLocaleString('en-IN')}</p>
+          <p className="text-xs text-slate-500">Total Tracked Payouts</p>
         </div>
       </div>
 
+      {/* Submit New Insurance Referral */}
+      <form onSubmit={handleRefer} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="font-bold text-sm text-[#0B1F3A]">Refer a Customer for Car Insurance</h2>
+            <p className="text-xs text-slate-500">Leads route directly to the Insurance Supervisor; your reward is locked at submission.</p>
+          </div>
+        </div>
+        {msg && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+            {msg}
+          </div>
+        )}
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          <input
+            required
+            value={form.customerName}
+            onChange={(e) => setForm({ ...form, customerName: e.target.value })}
+            placeholder="Customer Full Name *"
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50"
+          />
+          <input
+            required
+            value={form.customerPhone}
+            onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
+            placeholder="Customer Mobile *"
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50"
+          />
+          <input
+            value={form.vehicleReg}
+            onChange={(e) => setForm({ ...form, vehicleReg: e.target.value.toUpperCase() })}
+            placeholder="Vehicle Reg No (e.g. KA03MN4821)"
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50"
+          />
+          <input
+            value={form.vehicleMakeModel}
+            onChange={(e) => setForm({ ...form, vehicleMakeModel: e.target.value })}
+            placeholder="Vehicle Make & Model (e.g. Hyundai Creta)"
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50"
+          />
+          <select
+            value={form.policyType}
+            onChange={(e) => setForm({ ...form, policyType: e.target.value })}
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white"
+          >
+            <option value="comprehensive">Comprehensive Plan</option>
+            <option value="zero_dep">Zero Depreciation</option>
+            <option value="third_party">Third-Party Liability</option>
+            <option value="renewal">Policy Renewal</option>
+          </select>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="py-2.5 px-4 rounded-xl bg-[#109B76] hover:bg-[#0d8565] disabled:opacity-60 text-white font-semibold"
+          >
+            {submitting ? 'Submitting...' : 'Submit Referral Lead'}
+          </button>
+        </div>
+      </form>
+
+      {/* Referral Leads Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+          <h2 className="font-bold text-sm text-[#0B1F3A]">My Insurance Referrals ({wallet.leads.length})</h2>
+        </div>
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 border-b text-slate-500 uppercase">
             <tr>
-              <th className="p-4 w-16">S.No.</th>
-              <th className="p-4">Payment ID</th>
-              <th className="p-4">Job ID</th>
-              <th className="p-4">Service Amt</th>
-              <th className="p-4">Commission</th>
-              <th className="p-4">Deductions</th>
-              <th className="p-4">Net Payable</th>
-              <th className="p-4">Status</th>
+              <th className="p-3.5">Lead ID</th>
+              <th className="p-3.5">Customer & Vehicle</th>
+              <th className="p-3.5">Policy Type</th>
+              <th className="p-3.5">Locked Reward</th>
+              <th className="p-3.5">Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y">
-            {state.payments.map((p, idx) => (
-              <tr key={p.id}>
-                <td className="p-4 font-semibold text-slate-500">{idx + 1}</td>
-                <td className="p-4 font-mono font-bold text-[#0B1F3A]">{p.id}</td>
-                <td className="p-4">{p.jobId}</td>
-                <td className="p-4">₹{p.serviceAmount}</td>
-                <td className="p-4">₹{p.commission}</td>
-                <td className="p-4">₹{p.deductions}</td>
-                <td className="p-4 font-bold text-[#0B1F3A]">₹{p.netPayable}</td>
-                <td className="p-4">
-                  <span className={`px-2 py-0.5 rounded-full font-semibold ${p.status === 'Completed' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                    {p.status}
-                  </span>
-                </td>
+          <tbody className="divide-y divide-slate-100">
+            {wallet.leads.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="p-6 text-center text-slate-500">No insurance referrals submitted yet.</td>
               </tr>
-            ))}
+            ) : (
+              wallet.leads.map((l) => (
+                <tr key={l._id || l.leadCode}>
+                  <td className="p-3.5 font-mono font-bold text-[#0B1F3A]">{l.leadCode || l._id}</td>
+                  <td className="p-3.5">
+                    <p className="font-semibold text-[#0B1F3A]">{l.customerName}</p>
+                    <p className="text-slate-500">{l.vehicleMakeModel} {l.vehicleReg ? `(${l.vehicleReg})` : ''}</p>
+                  </td>
+                  <td className="p-3.5 capitalize">{(l.policyType || 'comprehensive').replace(/_/g, ' ')}</td>
+                  <td className="p-3.5 font-bold text-emerald-700 tabular-nums">
+                    ₹{Number(l.lockedRewardAmount || 0).toLocaleString('en-IN')}
+                  </td>
+                  <td className="p-3.5">
+                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[#0B1F3A] font-semibold uppercase text-[10px]">
+                      {(l.status || 'new').replace(/_/g, ' ')}
+                    </span>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Payout Ledger */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+        <div className="px-5 py-3.5 border-b border-slate-100">
+          <h2 className="font-bold text-sm text-[#0B1F3A]">Payout & Reward Ledger</h2>
+        </div>
+        <table className="w-full text-left text-xs">
+          <thead className="bg-slate-50 border-b text-slate-500 uppercase">
+            <tr>
+              <th className="p-3.5 w-14">S.No</th>
+              <th className="p-3.5">Reference</th>
+              <th className="p-3.5">Source</th>
+              <th className="p-3.5">Net Payable</th>
+              <th className="p-3.5">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {state.payments.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="p-6 text-center text-slate-500">No payouts recorded yet.</td>
+              </tr>
+            ) : (
+              state.payments.map((p, idx) => (
+                <tr key={p.id}>
+                  <td className="p-3.5 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                  <td className="p-3.5 font-mono font-bold text-[#0B1F3A]">{p.jobId}</td>
+                  <td className="p-3.5 text-slate-600">{p.method}</td>
+                  <td className="p-3.5 font-bold text-[#0B1F3A] tabular-nums">₹{Number(p.netPayable || 0).toLocaleString('en-IN')}</td>
+                  <td className="p-3.5">
+                    <span className={`px-2 py-0.5 rounded-md font-semibold ${p.status === 'Completed' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                      {p.status}
+                    </span>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>

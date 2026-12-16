@@ -168,15 +168,64 @@ router.post('/public/insurance-applications', async (req, res) => {
 
 router.use(verifyJWT);
 
+const ALLOWED_FUEL_TYPES = new Set(['Petrol', 'Diesel', 'CNG', 'Electric', 'Hybrid']);
+const ALLOWED_POLICY_TYPES = new Set(['New Car', 'Renewal', 'Expired']);
+const ALLOWED_PLAN_TYPES = new Set(['Zero-Dep', 'Comprehensive', 'Standalone OD', 'Third-Party']);
+const ALLOWED_NCB_SLABS = new Set([0, 20, 25, 35, 45, 50]);
+const ALLOWED_LEAD_STATUSES = new Set([
+  'new',
+  'contacted',
+  'filling_in_app',
+  'details_collected',
+  'otp_pending',
+  'call_for_otp',
+  'quoted',
+  'quote_sent',
+  'policy_issued',
+  'rejected',
+]);
+
+function normalizePolicyTypeValue(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'new car' || s === 'new_car' || s === 'new') return 'New Car';
+  if (s === 'expired') return 'Expired';
+  return 'Renewal';
+}
+
+function normalizePlanTypeValue(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'zero-dep' || s === 'zero_dep' || s === 'zero dep') return 'Zero-Dep';
+  if (s === 'standalone od' || s === 'standalone_od') return 'Standalone OD';
+  if (s === 'third-party' || s === 'third_party' || s === 'third party') return 'Third-Party';
+  return 'Comprehensive';
+}
+
+function mapPlanToLegacyPolicyType(planType) {
+  if (planType === 'Standalone OD') return 'standalone_od';
+  if (planType === 'Third-Party') return 'third_party';
+  return 'comprehensive';
+}
+
+function sanitizePhoneDigits(raw) {
+  return String(raw || '').replace(/\D/g, '').slice(-10);
+}
+
 router.get('/insurance/leads', async (req, res) => {
   try {
     let filter = {};
-    if (req.user.role === 'customer' || req.user.role === 'technician' || req.user.role === 'franchise_owner') {
+    if (req.user.role === 'technician' || req.user.role === 'franchise_owner') {
       filter = { $or: [{ referredBy: req.user._id }, { customerId: req.user._id }] };
+    } else if (req.user.role === 'customer') {
+      const orClauses = [{ referredBy: req.user._id }, { customerId: req.user._id }];
+      const userPhone = sanitizePhoneDigits(req.user.phone);
+      if (userPhone.length === 10) {
+        orClauses.push({ customerPhone: userPhone });
+      }
+      filter = { $or: orClauses };
     }
     const leads = await InsuranceLead.find(filter)
       .populate('referredBy', 'name role phone')
-      .sort({ createdAt: -1 });
+      .sort({ updatedAt: -1, createdAt: -1 });
     return ok(res, 'Insurance leads fetched', leads);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -185,8 +234,37 @@ router.get('/insurance/leads', async (req, res) => {
 
 router.post('/insurance/leads', async (req, res) => {
   try {
-    const { customerName, customerPhone, vehicleRegNo, inquiryType, recordCategory, policyType, notes, claimDetails } = req.body;
-    if (!customerName || !customerPhone || !vehicleRegNo) return fail(res, 'Name, Phone and Car Reg No. are required');
+    const body = req.body || {};
+    const customerName = String(body.customerName || '').trim().slice(0, 100);
+    const customerPhone = sanitizePhoneDigits(body.customerPhone);
+    const vehicleRegNo = String(body.vehicleRegNo || body.vehicleReg || body.regNumber || '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 24);
+    if (customerName.length < 2 || customerPhone.length < 10 || vehicleRegNo.length < 3) {
+      return fail(res, 'Customer name, 10-digit mobile number, and registration number are required');
+    }
+
+    const carMake = String(body.carMake || '').trim().slice(0, 60);
+    const carModel = String(body.carModel || '').trim().slice(0, 60);
+    const carVariant = String(body.carVariant || '').trim().slice(0, 60);
+    const fuelType = ALLOWED_FUEL_TYPES.has(String(body.fuelType || '')) ? String(body.fuelType) : 'Petrol';
+    const rawYear = Number(body.regYear);
+    const regYear = Number.isFinite(rawYear) && rawYear >= 1995 && rawYear <= 2030 ? Math.round(rawYear) : new Date().getFullYear();
+    const rtoCode = String(body.rtoCode || vehicleRegNo.slice(0, 5) || '').trim().toUpperCase().slice(0, 16);
+    const policyType = ALLOWED_POLICY_TYPES.has(String(body.policyType || ''))
+      ? String(body.policyType)
+      : normalizePolicyTypeValue(body.policyType || body.inquiryType);
+    const planType = ALLOWED_PLAN_TYPES.has(String(body.planType || ''))
+      ? String(body.planType)
+      : normalizePlanTypeValue(body.planType || body.policyType);
+    const previousExpiryDate = String(body.previousExpiryDate || '').trim().slice(0, 20);
+    const claimMadeLastYear = Boolean(body.claimMadeLastYear);
+    const rawNcb = Number(body.ncbPercent);
+    const ncbPercent = claimMadeLastYear ? 0 : ALLOWED_NCB_SLABS.has(rawNcb) ? rawNcb : 25;
+    const notes = String(body.notes || '').trim().slice(0, 1000);
+    const recordCategory = body.recordCategory === 'claim_assistance' ? 'claim_assistance' : 'policy_enquiry';
+    const legacyPolicyType = mapPlanToLegacyPolicyType(planType);
 
     let lockedRewardAmount = 0;
     if (req.user.role === 'technician') {
@@ -194,7 +272,7 @@ router.post('/insurance/leads', async (req, res) => {
       const cfg = settings?.techReferralConfig;
       if (cfg?.isEnabled !== false) {
         if (cfg?.rewardMode === 'tiered_by_policy') {
-          const pType = policyType || 'comprehensive';
+          const pType = legacyPolicyType || 'comprehensive';
           lockedRewardAmount = pType === 'third_party' ? (cfg.tieredAmounts?.thirdParty || 150) : pType === 'standalone_od' ? (cfg.tieredAmounts?.standaloneOd || 250) : (cfg.tieredAmounts?.comprehensive || 400);
         } else {
           lockedRewardAmount = cfg?.fixedAmount || 300;
@@ -202,25 +280,68 @@ router.post('/insurance/leads', async (req, res) => {
       }
     }
 
+    const makeModelVariant =
+      [carMake, carModel, carVariant].filter(Boolean).join(' ').trim() ||
+      String(body.vehicleMakeModel || body.vehicleModel || '').trim().slice(0, 140);
+
     const count = await InsuranceLead.countDocuments();
     const lead = await InsuranceLead.create({
-      leadCode: `INS-${520 + count}`,
-      recordCategory: recordCategory || 'policy_enquiry',
+      leadCode: `INS-${520 + count}-${String(Date.now()).slice(-3)}`,
+      recordCategory,
       referredBy: req.user._id,
       referrerRole: req.user.role,
       lockedRewardAmount,
       customerId: req.user.role === 'customer' ? req.user._id : null,
+      source:
+        req.user.role === 'technician'
+          ? 'Technician Referral'
+          : req.user.role === 'customer'
+          ? 'Website Quote Form'
+          : String(body.source || 'Website Quote Form').trim().slice(0, 60),
       customerName,
       customerPhone,
       vehicleRegNo,
-      inquiryType: inquiryType || 'Renewal',
-      policyDetails: { policyType: policyType || 'comprehensive' },
-      claimDetails: claimDetails || {},
-      notes: notes || '',
+      carMake,
+      carModel,
+      carVariant,
+      fuelType,
+      regYear,
+      rtoCode,
+      policyType,
+      previousExpiryDate,
+      planType,
+      claimMadeLastYear,
+      ncbPercent,
+      inquiryType: policyType,
+      vehicleDetails: {
+        makeModelVariant,
+        regYear: String(regYear),
+        rto: rtoCode,
+      },
+      policyDetails: {
+        policyType: legacyPolicyType,
+        prevExpiryDate: previousExpiryDate,
+        claimMade: claimMadeLastYear,
+        ncbPercent,
+      },
+      claimDetails: body.claimDetails && typeof body.claimDetails === 'object' ? {
+        claimType: ['Cashless', 'Reimbursement'].includes(body.claimDetails.claimType) ? body.claimDetails.claimType : '',
+        incidentDate: String(body.claimDetails.incidentDate || '').slice(0, 20),
+        description: String(body.claimDetails.description || '').slice(0, 500),
+      } : {},
+      inspectionStatus: policyType === 'Expired' ? 'Photos Requested' : 'Not Required',
+      notes,
       status: 'new',
     });
 
-    return ok(res, 'Insurance lead/referral submitted', lead, 201);
+    return ok(
+      res,
+      req.user.role === 'technician'
+        ? `Insurance referral logged (Locked reward: ₹${lockedRewardAmount})`
+        : 'Insurance request submitted to Insurance Supervisor',
+      lead,
+      201
+    );
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -232,8 +353,76 @@ router.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), asy
     if (!lead) return fail(res, 'Lead not found', 404);
 
     const prevStatus = lead.status;
-    Object.assign(lead, req.body);
+    const body = req.body || {};
+
+    if (body.status !== undefined) {
+      const nextStatus = String(body.status).trim();
+      if (!ALLOWED_LEAD_STATUSES.has(nextStatus)) {
+        return fail(res, 'Invalid insurance lead status');
+      }
+      lead.status = nextStatus;
+    }
+    if (body.insurerName !== undefined) {
+      lead.insurerName = String(body.insurerName).trim().slice(0, 80);
+      lead.policyDetails.insurerPartner = lead.insurerName;
+      if (lead.insurerName) lead.policyDetails.partnerSource = lead.insurerName;
+    }
+    if (body.idvAmount !== undefined && Number.isFinite(Number(body.idvAmount))) {
+      lead.idvAmount = Math.max(0, Math.round(Number(body.idvAmount)));
+    }
+    if (body.quotedPremium !== undefined && Number.isFinite(Number(body.quotedPremium))) {
+      lead.quotedPremium = Math.max(0, Math.round(Number(body.quotedPremium)));
+      lead.policyDetails.quotedPremium = lead.quotedPremium;
+    }
+    if (body.ficEarnings !== undefined && Number.isFinite(Number(body.ficEarnings))) {
+      lead.ficEarnings = Math.max(0, Math.round(Number(body.ficEarnings)));
+      lead.policyDetails.ficEarningsAmount = lead.ficEarnings;
+    }
+    if (body.policyNumber !== undefined) {
+      lead.policyNumber = String(body.policyNumber).trim().slice(0, 80);
+      lead.policyDetails.policyNumber = lead.policyNumber;
+    }
+    if (body.nextExpiryDate !== undefined) {
+      lead.nextExpiryDate = String(body.nextExpiryDate).trim().slice(0, 20);
+    }
+    if (body.planType !== undefined && ALLOWED_PLAN_TYPES.has(String(body.planType))) {
+      lead.planType = String(body.planType);
+      lead.policyDetails.policyType = mapPlanToLegacyPolicyType(lead.planType);
+    }
+    if (Array.isArray(body.addons)) {
+      lead.addons = body.addons.slice(0, 12).map((a) => String(a).trim().slice(0, 60)).filter(Boolean);
+      lead.policyDetails.addOns = lead.addons;
+    }
+    if (body.lastOtpNote !== undefined) {
+      lead.lastOtpNote = String(body.lastOtpNote).trim().slice(0, 400);
+      lead.otpCallCount = Math.min(100, Number(lead.otpCallCount || 0) + 1);
+    }
+    if (body.inspectionStatus !== undefined) {
+      lead.inspectionStatus = String(body.inspectionStatus).trim().slice(0, 80);
+    }
+    if (body.notes !== undefined) {
+      lead.notes = String(body.notes).trim().slice(0, 1000);
+    }
+    if (body.policyDetails && typeof body.policyDetails === 'object') {
+      const pd = body.policyDetails;
+      if (pd.insurerPartner !== undefined) {
+        lead.insurerName = String(pd.insurerPartner).trim().slice(0, 80);
+        lead.policyDetails.insurerPartner = lead.insurerName;
+      }
+      if (pd.quotedPremium !== undefined && Number.isFinite(Number(pd.quotedPremium))) {
+        lead.quotedPremium = Math.max(0, Math.round(Number(pd.quotedPremium)));
+        lead.policyDetails.quotedPremium = lead.quotedPremium;
+      }
+      if (pd.policyNumber !== undefined) {
+        lead.policyNumber = String(pd.policyNumber).trim().slice(0, 80);
+        lead.policyDetails.policyNumber = lead.policyNumber;
+      }
+    }
+
     lead.assignedSupId = req.user._id;
+    if (lead.status === 'policy_issued' && !lead.policyDetails?.issuedAt) {
+      lead.policyDetails.issuedAt = new Date();
+    }
     await lead.save();
 
     // Auto-credit Technician ReferralRewardLedger when transitioning to policy_issued

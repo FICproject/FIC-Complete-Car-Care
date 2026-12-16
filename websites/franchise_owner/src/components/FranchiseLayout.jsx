@@ -28,24 +28,24 @@ import {
   Search,
   AlertTriangle,
 } from 'lucide-react';
+import { ThemeToggle } from '@cccp/shared-ui';
 import { useFranchise } from '../store/franchiseStore';
 
 const MENU_GROUPS = [
   {
-    title: 'Navigation',
+    title: 'Menu',
     items: [
       { to: '/franchise/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { to: '/franchise/bookings-jobs', label: 'Bookings & Jobs', icon: CalendarCheck },
-      { to: '/franchise/emergency-bookings', label: 'Emergency Bookings', icon: AlertTriangle },
-      { to: '/franchise/vehicles', label: 'Vehicles', icon: Car },
+      { to: '/franchise/bookings-jobs', label: 'Bookings', icon: CalendarCheck },
+      { to: '/franchise/emergency-bookings', label: 'Roadside Help', icon: AlertTriangle },
+      { to: '/franchise/vehicles', label: 'Cars', icon: Car },
       { to: '/franchise/customers', label: 'Customers', icon: Users },
       { to: '/franchise/technicians', label: 'Technicians', icon: Wrench },
-      { to: '/franchise/inventory', label: 'Inventory', icon: Package },
-      { to: '/franchise/finance', label: 'Finance', icon: TrendingUp },
-      { to: '/franchise/analytics', label: 'Reports & Analytics', icon: BarChart3 },
-      { to: '/franchise/notifications', label: 'Notifications', icon: Bell },
-      { to: '/franchise/profile', label: 'Profile', icon: User },
-      { to: '/franchise/settings', label: 'Settings', icon: Building2 },
+      { to: '/franchise/inventory', label: 'Spare Parts', icon: Package },
+      { to: '/franchise/finance', label: 'Earnings', icon: TrendingUp },
+      { to: '/franchise/analytics', label: 'Reports', icon: BarChart3 },
+      { to: '/franchise/notifications', label: 'Alerts', icon: Bell },
+      { to: '/franchise/settings', label: 'Garage Settings', icon: Building2 },
     ],
   },
 ];
@@ -92,7 +92,7 @@ export default function FranchiseLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex transition-colors">
       {/* Mobile Backdrop */}
       {mobileOpen && (
         <div
@@ -185,7 +185,7 @@ export default function FranchiseLayout() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
+        <header className="h-16 bg-white dark:bg-[#0F172A] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
@@ -288,11 +288,11 @@ export default function FranchiseLayout() {
             </div>
             <button
               onClick={() => navigate('/franchise/profile')}
-              className="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-xl hover:bg-slate-100 transition-colors text-left"
+              className="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
             >
               <div className="hidden sm:block text-right leading-tight">
-                <p className="text-xs font-bold text-[#0F172A]">{data.profile.ownerName}</p>
-                <p className="text-[10px] text-slate-500">Franchise Owner</p>
+                <p className="text-xs font-bold text-[#0F172A] dark:text-white">{data.profile.ownerName}</p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">Franchise Owner</p>
               </div>
               <div className="w-8 h-8 rounded-full bg-[#2563EB] text-white text-xs font-bold flex items-center justify-center shrink-0">
                 {(data.profile.ownerName || 'FR')
@@ -303,10 +303,11 @@ export default function FranchiseLayout() {
                   .toUpperCase()}
               </div>
             </button>
+            <ThemeToggle />
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">
+        <main className="flex-1 px-3 sm:px-5 py-5">
           <Outlet />
         </main>
       </div>

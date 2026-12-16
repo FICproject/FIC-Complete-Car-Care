@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import {
   INITIAL_CUSTOMER,
   INITIAL_VEHICLES,
@@ -10,8 +10,107 @@ import {
 } from '../data/mockData';
 
 const CustomerContext = createContext(null);
+const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+
+const STATUS_LABEL_MAP = {
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  assigned: 'Assigned',
+  in_progress: 'In Progress',
+  qc_pending: 'QC Inspection',
+  rework_required: 'In Progress',
+  completed: 'Completed',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+};
+
+const STATUS_STAGE_INDEX = {
+  pending: 0,
+  confirmed: 0,
+  assigned: 1,
+  in_progress: 2,
+  qc_pending: 3,
+  rework_required: 2,
+  completed: 4,
+  delivered: 5,
+  cancelled: 0,
+};
+
+function mapBackendBooking(b, allEstimates = []) {
+  const rawStatus = String(b.status || 'confirmed').toLowerCase();
+  const ests = allEstimates
+    .filter((e) => String(e.bookingId) === String(b._id))
+    .map((e) => ({
+      id: e._id,
+      title: (e.items || []).map((it) => `${it.name}${it.qty > 1 ? ` ×${it.qty}` : ''}`).join(', ') || 'Additional Work',
+      reason: e.notes || 'Recommended during inspection',
+      estimatedCost: Number(e.totalAmount || 0),
+      status: e.status === 'approved' ? 'Approved' : e.status === 'rejected' ? 'Rejected' : 'Pending',
+      items: e.items || [],
+    }));
+
+  const veh = b.vehicleSnapshot || {};
+  const vehicleLabel =
+    [veh.make, veh.model].filter(Boolean).join(' ') || b.vehicleModel || 'Vehicle';
+  const regNo = veh.registrationNumber || b.vehicleRegNo || '';
+  const price = Number(b.totalAmount || b.price || 0);
+  const serviceName = b.servicePackage?.serviceName || b.serviceName || 'Car Care Service';
+
+  return {
+    id: b.bookingCode || b._id,
+    _id: b._id,
+    vehicleId: b.vehicleId || '',
+    vehicleLabel: regNo ? `${vehicleLabel} (${regNo})` : vehicleLabel,
+    vehicleRegNo: regNo,
+    services: [serviceName],
+    serviceMode: b.serviceMode || 'shop_visit',
+    servicePincode: b.servicePincode || b.franchiseId?.pincode || '',
+    serviceAddress: b.serviceAddress || b.franchiseId?.address || '',
+    centerId: b.franchiseId?._id || '',
+    centerName: b.franchiseId?.garageName || 'CCCP Verified Hub',
+    centerCode: b.franchiseId?.franchiseCode || '',
+    date: b.scheduledDate || (b.createdAt ? String(b.createdAt).slice(0, 10) : ''),
+    timeSlot: b.scheduledSlot || b.timeSlot || '10:00 AM - 12:00 PM',
+    notes: b.notes || '',
+    status: STATUS_LABEL_MAP[rawStatus] || b.status || 'Confirmed',
+    rawStatus,
+    currentStageIndex: STATUS_STAGE_INDEX[rawStatus] ?? 0,
+    technician: b.assignedTechId
+      ? {
+          name: b.assignedTechId.name || 'Assigned Technician',
+          phone: b.assignedTechId.phone || '',
+          specialization: 'Certified CCCP Technician',
+        }
+      : null,
+    charges: Number(b.price || price),
+    discount: 0,
+    taxes: 0,
+    totalAmount: price,
+    paymentStatus: ['completed', 'delivered'].includes(rawStatus) ? 'Paid' : 'Pending',
+    lastUpdated: b.updatedAt ? new Date(b.updatedAt).toLocaleString('en-IN') : 'Recently',
+    additionalRepairs: ests,
+    delayRemarks: b.delayRemarks || '',
+    qcRemarks: b.qcRemarks || b.qcNotes || '',
+  };
+}
+
+function mapBackendVehicle(v) {
+  return {
+    id: v._id,
+    _id: v._id,
+    regNumber: v.registrationNumber || v.regNumber || '',
+    brand: v.make || v.brand || 'Car',
+    model: v.model || '',
+    year: v.year || new Date().getFullYear(),
+    fuelType: v.fuelType || 'Petrol',
+    transmission: v.transmission || 'Manual',
+    color: v.color || '',
+    image: v.image || '/images/service-center.jpg',
+  };
+}
 
 export function CustomerProvider({ children }) {
+  const [authToken, setAuthToken] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [customer, setCustomer] = useState(INITIAL_CUSTOMER);
   const [vehicles, setVehicles] = useState(INITIAL_VEHICLES);
@@ -20,65 +119,353 @@ export function CustomerProvider({ children }) {
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [reviews, setReviews] = useState(INITIAL_REVIEWS);
   const [tickets, setTickets] = useState(INITIAL_TICKETS);
-  const [selectedCenterId, setSelectedCenterId] = useState('ctr-1');
+  const [emergencyRequests, setEmergencyRequests] = useState([]);
+  const [insuranceLeads, setInsuranceLeads] = useState([]);
+  const [selectedCenterId, setSelectedCenterId] = useState('');
   const [liveCatalog, setLiveCatalog] = useState([]);
+  const [liveFranchises, setLiveFranchises] = useState([]);
 
+  const addNotification = useCallback((title, message, type = 'info') => {
+    setNotifications((prev) => [
+      { id: `not-${Date.now()}-${Math.random()}`, title, message, date: 'Just now', read: false, type },
+      ...prev,
+    ]);
+  }, []);
+
+  const authHeaders = useCallback(
+    (tokenOverride) => {
+      const tk = tokenOverride ?? authToken;
+      return tk
+        ? { 'Content-Type': 'application/json', Authorization: `Bearer ${tk}` }
+        : { 'Content-Type': 'application/json' };
+    },
+    [authToken]
+  );
+
+  // Load public catalog & verified workshops on mount
   useEffect(() => {
-    const base = import.meta.env.VITE_API_URL || '/api/v1';
-    fetch(`${base}/public/catalog`)
+    fetch(`${API_BASE}/public/catalog`)
       .then((r) => r.json())
       .then((res) => {
-        if (res?.success && Array.isArray(res.data)) {
-          setLiveCatalog(res.data);
-        }
+        if (res?.success && Array.isArray(res.data)) setLiveCatalog(res.data);
+      })
+      .catch(() => {});
+
+    fetch(`${API_BASE}/public/franchises-by-pincode`)
+      .then((r) => r.json())
+      .then((res) => {
+        if (res?.success && Array.isArray(res.data)) setLiveFranchises(res.data);
       })
       .catch(() => {});
   }, []);
 
-  const addNotification = (title, message, type = 'info') => {
-    setNotifications((prev) => [
-      { id: `not-${Date.now()}`, title, message, date: 'Just now', read: false, type },
-      ...prev,
-    ]);
-  };
-
-  const login = (emailOrMobile) => {
-    if (emailOrMobile) {
-      setCustomer((prev) => ({
-        ...prev,
-        email: emailOrMobile.includes('@') ? emailOrMobile : prev.email,
-      }));
+  const fetchFranchisesByPincode = useCallback(async (pincode = '', mode = '') => {
+    try {
+      const qs = new URLSearchParams();
+      if (pincode && String(pincode).trim().length === 6) qs.set('pincode', String(pincode).trim());
+      if (mode) qs.set('mode', mode);
+      const res = await fetch(`${API_BASE}/public/franchises-by-pincode?${qs.toString()}`);
+      const payload = await res.json().catch(() => ({}));
+      if (res.ok && payload?.success && Array.isArray(payload.data)) {
+        setLiveFranchises(payload.data);
+        return payload.data;
+      }
+    } catch {
+      // ignore
     }
-    setIsAuthenticated(true);
-  };
+    return liveFranchises;
+  }, [liveFranchises]);
 
-  const register = (data) => {
+  const syncCustomerData = useCallback(
+    async (tokenOverride) => {
+      const tk = tokenOverride ?? authToken;
+      if (!tk) return;
+      try {
+        const headers = { Authorization: `Bearer ${tk}` };
+        const [vehRes, bkRes, sosRes, insRes] = await Promise.all([
+          fetch(`${API_BASE}/vehicles`, { headers }).then((r) => r.json()).catch(() => null),
+          fetch(`${API_BASE}/bookings`, { headers }).then((r) => r.json()).catch(() => null),
+          fetch(`${API_BASE}/emergency-bookings`, { headers }).then((r) => r.json()).catch(() => null),
+          fetch(`${API_BASE}/insurance/leads`, { headers }).then((r) => r.json()).catch(() => null),
+        ]);
+
+        if (vehRes?.success && Array.isArray(vehRes.data)) {
+          setVehicles(vehRes.data.map(mapBackendVehicle));
+        }
+        if (bkRes?.success && bkRes.data) {
+          const list = Array.isArray(bkRes.data.bookings) ? bkRes.data.bookings : [];
+          const ests = Array.isArray(bkRes.data.estimates) ? bkRes.data.estimates : [];
+          setBookings(list.map((b) => mapBackendBooking(b, ests)));
+        }
+        if (sosRes?.success && Array.isArray(sosRes.data)) {
+          setEmergencyRequests(sosRes.data);
+        }
+        if (insRes?.success && Array.isArray(insRes.data)) {
+          setInsuranceLeads(insRes.data);
+        }
+      } catch {
+        // keep current state on network hiccup
+      }
+    },
+    [authToken]
+  );
+
+  const syncInsuranceLeads = useCallback(
+    async (tokenOverride) => {
+      const tk = tokenOverride ?? authToken;
+      if (!tk) return [];
+      try {
+        const res = await fetch(`${API_BASE}/insurance/leads`, {
+          headers: { Authorization: `Bearer ${tk}` },
+        });
+        const payload = await res.json().catch(() => null);
+        if (res.ok && payload?.success && Array.isArray(payload.data)) {
+          setInsuranceLeads(payload.data);
+          return payload.data;
+        }
+      } catch {
+        // keep current state
+      }
+      return [];
+    },
+    [authToken]
+  );
+
+  const submitInsuranceLead = useCallback(
+    async (formPayload) => {
+      if (!authToken) {
+        return { success: false, message: 'Please log in to submit an insurance request.' };
+      }
+      try {
+        const res = await fetch(`${API_BASE}/insurance/leads`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify(formPayload),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload?.success) {
+          return {
+            success: false,
+            message: payload?.message || 'Unable to submit your insurance request.',
+          };
+        }
+        if (payload.data) {
+          setInsuranceLeads((prev) => [payload.data, ...prev.filter((x) => x._id !== payload.data._id)]);
+        }
+        addNotification(
+          'Insurance Request Sent',
+          `Your request for ${formPayload.vehicleRegNo} was sent to our Insurance Supervisor desk.`,
+          'info'
+        );
+        return { success: true, data: payload.data, message: payload.message };
+      } catch {
+        return { success: false, message: 'Network error while submitting insurance request.' };
+      }
+    },
+    [authToken, authHeaders, addNotification]
+  );
+
+  const hydrateUserProfile = useCallback((user, fallback = {}) => {
+    const displayName = user.name || fallback.name || 'Customer';
+    const locationStr = [user.city || fallback.city, user.pincode || fallback.pincode]
+      .filter(Boolean)
+      .join(' — ');
     setCustomer((prev) => ({
       ...prev,
-      name: data.name || prev.name,
-      email: data.email || prev.email,
-      mobile: data.mobile || prev.mobile,
-      avatarInitials: (data.name || prev.name)
+      id: user._id || prev.id,
+      name: displayName,
+      email: user.email || fallback.email || prev.email,
+      mobile: user.phone || fallback.mobile || prev.mobile,
+      city: user.city || fallback.city || prev.city || 'Bengaluru',
+      pincode: user.pincode || fallback.pincode || prev.pincode || '560038',
+      referralCode: user.referralCode || prev.referralCode || '',
+      address: locationStr || prev.address,
+      avatarInitials: displayName
         .split(' ')
+        .filter(Boolean)
         .map((n) => n[0])
         .join('')
         .toUpperCase()
         .slice(0, 2),
     }));
-    setIsAuthenticated(true);
-    addNotification('Welcome to CCCP', 'Your customer account has been created successfully.', 'booking');
+  }, []);
+
+  const login = async (emailOrMobile, password = 'Password@123') => {
+    try {
+      const res = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: String(emailOrMobile || '').trim(),
+          password: String(password || ''),
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success || !payload?.data?.token) {
+        return {
+          success: false,
+          message: payload?.message || 'Invalid email/mobile or password.',
+        };
+      }
+      const { token, user } = payload.data;
+      setAuthToken(token);
+      hydrateUserProfile(user, { email: emailOrMobile });
+      setIsAuthenticated(true);
+      await syncCustomerData(token);
+      return { success: true, user };
+    } catch {
+      return { success: false, message: 'Unable to reach the server. Please try again.' };
+    }
   };
 
-  const logout = () => setIsAuthenticated(false);
-  const updateProfile = (updates) => setCustomer((prev) => ({ ...prev, ...updates }));
+  const register = async (data) => {
+    try {
+      const res = await fetch(`${API_BASE}/auth/register/customer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: data.name,
+          email: data.email,
+          phone: data.mobile,
+          password: data.password,
+          city: data.city || '',
+          pincode: data.pincode || '',
+          referralCode: data.referralCode || '',
+          primaryVehicle: data.vehicleRegNo
+            ? { regNumber: data.vehicleRegNo, fuelType: data.fuelType || 'Petrol' }
+            : undefined,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success) {
+        return {
+          success: false,
+          message: payload?.message || 'Could not create account. Please check your details.',
+        };
+      }
 
-  const addVehicle = (vehicle) => {
+      const token = payload.data?.token || null;
+      const user = payload.data?.user || {};
+      setAuthToken(token);
+      hydrateUserProfile(user, data);
+
+      if (token && user.primaryVehicle?.regNumber) {
+        await fetch(`${API_BASE}/vehicles`, {
+          method: 'POST',
+          headers: authHeaders(token),
+          body: JSON.stringify({
+            registrationNumber: user.primaryVehicle.regNumber,
+            make: 'My Car',
+            model: user.primaryVehicle.fuelType || 'Standard',
+            fuelType: user.primaryVehicle.fuelType || 'Petrol',
+          }),
+        }).catch(() => {});
+      }
+
+      setIsAuthenticated(true);
+      if (token) await syncCustomerData(token);
+      addNotification(
+        'Welcome to CCCP',
+        `Your account is active${user.referralCode ? ` · Referral code: ${user.referralCode}` : ''}.`,
+        'booking'
+      );
+      return { success: true, user };
+    } catch {
+      return { success: false, message: 'Unable to reach the server. Please try again.' };
+    }
+  };
+
+  const logout = () => {
+    setAuthToken(null);
+    setIsAuthenticated(false);
+    setCustomer(INITIAL_CUSTOMER);
+    setVehicles(INITIAL_VEHICLES);
+    setBookings(INITIAL_BOOKINGS);
+    setEmergencyRequests([]);
+    setInsuranceLeads([]);
+  };
+
+  const updateProfile = async (updates) => {
+    if (authToken) {
+      const res = await fetch(`${API_BASE}/auth/me/profile`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify(updates),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success) {
+        throw new Error(payload?.message || 'Unable to update profile.');
+      }
+      const updatedUser = payload.data?.user || updates;
+      setCustomer((prev) => ({
+        ...prev,
+        ...updates,
+        name: updatedUser.name || prev.name,
+        email: updatedUser.email || prev.email,
+        mobile: updatedUser.phone || prev.mobile,
+        phone: updatedUser.phone || prev.phone,
+        altPhone: updatedUser.altPhone ?? prev.altPhone,
+        address: updatedUser.address ?? prev.address,
+        city: updatedUser.city ?? prev.city,
+        state: updatedUser.state ?? prev.state,
+        pincode: updatedUser.pincode ?? prev.pincode,
+        dob: updatedUser.dob ?? prev.dob,
+        gender: updatedUser.gender ?? prev.gender,
+        avatarUrl: updatedUser.avatarUrl ?? prev.avatarUrl,
+      }));
+      return updatedUser;
+    }
+    setCustomer((prev) => ({ ...prev, ...updates }));
+    return updates;
+  };
+
+  const changePassword = async ({ currentPassword, newPassword }) => {
+    if (!authToken) {
+      throw new Error('Please sign in again to change your password.');
+    }
+    const res = await fetch(`${API_BASE}/auth/me/password`, {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload?.success) {
+      throw new Error(payload?.message || 'Unable to update password.');
+    }
+    setCustomer((prev) => ({ ...prev, passwordUpdatedAt: new Date().toISOString() }));
+    return payload;
+  };
+
+  const addVehicle = async (vehicle) => {
+    if (authToken) {
+      try {
+        const res = await fetch(`${API_BASE}/vehicles`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            registrationNumber: vehicle.regNumber,
+            make: vehicle.brand,
+            model: vehicle.model,
+            year: Number(vehicle.year) || new Date().getFullYear(),
+            fuelType: vehicle.fuelType || 'Petrol',
+            transmission: vehicle.transmission || 'Manual',
+          }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (res.ok && payload?.success && payload.data) {
+          const mapped = mapBackendVehicle(payload.data);
+          setVehicles((prev) => [mapped, ...prev]);
+          addNotification('Vehicle Saved', `${mapped.brand} ${mapped.model} (${mapped.regNumber}) saved to your garage.`, 'info');
+          return mapped;
+        }
+      } catch {
+        // fall through to local update
+      }
+    }
     const newVehicle = {
       ...vehicle,
       id: `veh-${Date.now()}`,
-      image:
-        vehicle.image ||
-        'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=800&q=80',
+      image: vehicle.image || '/images/service-center.jpg',
     };
     setVehicles((prev) => [newVehicle, ...prev]);
     addNotification('Vehicle Added', `${vehicle.brand} ${vehicle.model} (${vehicle.regNumber}) added.`, 'info');
@@ -90,19 +477,52 @@ export function CustomerProvider({ children }) {
 
   const deleteVehicle = (id) => setVehicles((prev) => prev.filter((v) => v.id !== id));
 
-  const createBooking = (bookingData) => {
+  const createBooking = async (bookingData) => {
+    if (authToken) {
+      try {
+        const res = await fetch(`${API_BASE}/bookings`, {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            vehicleId: bookingData.vehicleId,
+            vehicleRegNo: bookingData.vehicleRegNo,
+            vehicleBrand: bookingData.vehicleBrand,
+            vehicleModel: bookingData.vehicleModel,
+            serviceId: bookingData.serviceId,
+            serviceName: bookingData.services?.join(', ') || bookingData.serviceName,
+            franchiseId: bookingData.centerId,
+            serviceMode: bookingData.serviceMode || 'shop_visit',
+            servicePincode: bookingData.servicePincode || customer.pincode || '560038',
+            serviceAddress: bookingData.serviceAddress || customer.address || '',
+            scheduledDate: bookingData.date,
+            timeSlot: bookingData.timeSlot,
+            notes: bookingData.notes || '',
+            price: bookingData.totalAmount || bookingData.charges,
+          }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (res.ok && payload?.success && payload.data) {
+          const mapped = mapBackendBooking(payload.data, []);
+          setBookings((prev) => [mapped, ...prev]);
+          addNotification(
+            'Booking Confirmed',
+            `Booking ${mapped.id} locked with ${mapped.centerName} for ${mapped.date}.`,
+            'booking'
+          );
+          return mapped;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
     const newId = `BK-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const newBooking = {
       id: newId,
       ...bookingData,
       status: 'Confirmed',
       currentStageIndex: 0,
-      technician: {
-        name: 'Rajesh Kumar',
-        experience: '8 Years',
-        specialization: 'Periodic & General Service',
-        phone: '+91 98450 11223',
-      },
+      technician: null,
       paymentStatus: 'Pending',
       lastUpdated: 'Just now',
       additionalRepairs: [],
@@ -128,10 +548,19 @@ export function CustomerProvider({ children }) {
     addNotification('Booking Rescheduled', `Booking ${bookingId} rescheduled to ${newDate} (${newTimeSlot}).`, 'booking');
   };
 
-  const handleAdditionalRepair = (bookingId, repairId, decision) => {
+  const handleAdditionalRepair = async (bookingId, repairId, decision) => {
+    const target = bookings.find((b) => b.id === bookingId || b._id === bookingId);
+    if (authToken && target?._id) {
+      await fetch(`${API_BASE}/bookings/${target._id}/estimates/${repairId}/decision`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({ decision: decision === 'Approved' ? 'approved' : 'rejected' }),
+      }).catch(() => {});
+    }
+
     setBookings((prev) =>
       prev.map((b) => {
-        if (b.id !== bookingId) return b;
+        if (b.id !== bookingId && b._id !== bookingId) return b;
         const updatedRepairs = b.additionalRepairs.map((r) =>
           r.id === repairId ? { ...r, status: decision } : r
         );
@@ -148,6 +577,39 @@ export function CustomerProvider({ children }) {
       })
     );
     addNotification(`Additional Repair ${decision}`, `You ${decision.toLowerCase()} the repair estimate for ${bookingId}.`, 'approval');
+  };
+
+  const createEmergencyBooking = async (data) => {
+    try {
+      const res = await fetch(`${API_BASE}/emergency-bookings`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          customerId: customer?.id || null,
+          customerName: data.customerName || customer?.name || 'Customer',
+          customerPhone: data.customerPhone || customer?.mobile || '',
+          vehicleModel: data.vehicleModel,
+          vehicleRegNo: data.vehicleRegNo || '',
+          issueType: data.issueType,
+          locationText: data.locationText,
+          pincode: data.pincode || customer?.pincode || '',
+          notes: data.notes || '',
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (res.ok && payload?.success && payload.data) {
+        setEmergencyRequests((prev) => [payload.data, ...prev]);
+        addNotification(
+          'Emergency Dispatch Created',
+          `Ticket ${payload.data.ticketCode} routed to ${payload.data.franchiseId?.garageName || 'nearest verified hub'}.`,
+          'booking'
+        );
+        return { success: true, data: payload.data };
+      }
+      return { success: false, message: payload?.message || 'Unable to submit emergency request.' };
+    } catch {
+      return { success: false, message: 'Network error while dispatching emergency request.' };
+    }
   };
 
   const markBookingPaid = (bookingId, method) => {
@@ -204,12 +666,21 @@ export function CustomerProvider({ children }) {
         notifications,
         reviews,
         tickets,
+        emergencyRequests,
+        insuranceLeads,
+        liveCatalog,
+        liveFranchises,
         selectedCenterId,
         setSelectedCenterId,
+        fetchFranchisesByPincode,
+        syncCustomerData,
+        syncInsuranceLeads,
+        submitInsuranceLead,
         login,
         register,
         logout,
         updateProfile,
+        changePassword,
         addVehicle,
         updateVehicle,
         deleteVehicle,
@@ -217,6 +688,7 @@ export function CustomerProvider({ children }) {
         cancelBooking,
         rescheduleBooking,
         handleAdditionalRepair,
+        createEmergencyBooking,
         markBookingPaid,
         markNotificationRead,
         markAllNotificationsRead,

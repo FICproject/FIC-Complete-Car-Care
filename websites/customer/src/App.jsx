@@ -3,7 +3,9 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { CustomerProvider, useCustomer } from './context/CustomerContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import AutoHideScrollbar from './components/AutoHideScrollbar';
 import BecomePartnerPage from './pages/BecomePartnerPage';
+import FranchiseRegisterPage from './pages/FranchiseRegisterPage';
 import {
   HomePage,
   AboutPage,
@@ -66,6 +68,8 @@ function AnimatedRoutes() {
         <Route path="/offers" element={<OffersPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/become-partner" element={<BecomePartnerPage />} />
+        <Route path="/franchise-register" element={<FranchiseRegisterPage />} />
+        <Route path="/partner-register" element={<FranchiseRegisterPage />} />
 
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -98,7 +102,7 @@ function AnimatedRoutes() {
 function AppShell() {
   const { isAuthenticated } = useCustomer();
   const location = useLocation();
-  const hideFooter = isAuthenticated || ['/login', '/register', '/forgot-password'].includes(location.pathname);
+  const hideFooter = isAuthenticated || ['/login', '/register', '/forgot-password', '/franchise-register', '/partner-register'].includes(location.pathname);
   return (
     <div className="min-h-screen flex flex-col bg-white">
       <Navbar />
@@ -106,6 +110,7 @@ function AppShell() {
         <AnimatedRoutes />
       </main>
       {!hideFooter && <Footer />}
+      <AutoHideScrollbar />
     </div>
   );
 }

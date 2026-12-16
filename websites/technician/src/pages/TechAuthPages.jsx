@@ -8,10 +8,12 @@ export function TechLoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const resetToken = searchParams.get('resetToken');
-  const [identifier, setIdentifier] = useState('rajesh.kumar@cccpcarcare.com');
-  const [password, setPassword] = useState('TechPass@123');
+  const [identifier, setIdentifier] = useState('tech@ficcccp.in');
+  const [password, setPassword] = useState('Password@123');
   const [rememberMe, setRememberMe] = useState(false);
   const [show, setShow] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [loginError, setLoginError] = useState('');
   const [forgotMode, setForgotMode] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotError, setForgotError] = useState('');
@@ -21,10 +23,18 @@ export function TechLoginPage() {
   const [resetError, setResetError] = useState('');
   const [resetSuccess, setResetSuccess] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    login(identifier);
-    navigate('/dashboard');
+    setLoginError('');
+    setSubmitting(true);
+    try {
+      await login(identifier, password);
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setLoginError(err?.message || 'Unable to sign in. Check your credentials.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -258,6 +268,11 @@ export function TechLoginPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              {loginError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  {loginError}
+                </div>
+              )}
               <div className="relative">
                 <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
                 <input
@@ -309,9 +324,10 @@ export function TechLoginPage() {
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#109B76] to-[#136F5E] hover:opacity-95 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md transition-opacity"
+                disabled={submitting}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-[#109B76] to-[#136F5E] hover:opacity-95 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md transition-opacity"
               >
-                Login <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                {submitting ? 'Verifying...' : 'Login'} <ArrowRight className="w-4 h-4" strokeWidth={2} />
               </button>
             </form>
           )}

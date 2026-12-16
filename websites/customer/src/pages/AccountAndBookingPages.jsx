@@ -22,6 +22,17 @@ import {
   Download,
   LogOut,
   Shield,
+  User,
+  Phone,
+  Mail,
+  Lock,
+  ChevronDown,
+  Loader2,
+  AlertCircle,
+  Tag,
+  RefreshCw,
+  FileCheck2,
+  Clock,
 } from 'lucide-react';
 import { useCustomer } from '../context/CustomerContext';
 import InsuranceApplicationForm from '../components/InsuranceApplicationForm';
@@ -33,9 +44,11 @@ export function LoginPage() {
   const location = useLocation();
   const returnTo = location.state?.from || sessionStorage.getItem('cccp_return_to') || '/dashboard';
   const redirectMsg = location.state?.message;
-  const [identifier, setIdentifier] = useState('aarav.sharma@example.com');
+  const [identifier, setIdentifier] = useState('arjun@example.com');
   const [password, setPassword] = useState('Password@123');
   const [show, setShow] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
   const [showForgot, setShowForgot] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotError, setForgotError] = useState('');
@@ -92,7 +105,7 @@ export function LoginPage() {
               {forgotSent ? (
                 <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs text-center space-y-2">
                   <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-                  <p className="font-semibold">Password reset link sent to {forgotEmail} (demo).</p>
+                  <p className="font-semibold">Password reset instructions sent to {forgotEmail}.</p>
                 </div>
               ) : (
                 <form onSubmit={handleForgotSubmit} className="space-y-4">
@@ -136,28 +149,66 @@ export function LoginPage() {
                   {redirectMsg}
                 </div>
               )}
+              {loginError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                  <span>{loginError}</span>
+                </div>
+              )}
               <form
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
-                  login(identifier);
+                  setLoginError('');
+                  setLoggingIn(true);
+                  const res = await login(identifier, password);
+                  setLoggingIn(false);
+                  if (!res?.success) {
+                    setLoginError(res?.message || 'Invalid credentials');
+                    return;
+                  }
                   sessionStorage.removeItem('cccp_return_to');
                   navigate(returnTo, { replace: true });
                 }}
                 className="space-y-4"
               >
-                <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} placeholder="Email or Mobile" className="w-full px-4 py-2.5 rounded-xl border text-sm" />
+                <input
+                  value={identifier}
+                  onChange={(e) => {
+                    setIdentifier(e.target.value);
+                    if (loginError) setLoginError('');
+                  }}
+                  placeholder="Registered Email or 10-digit Mobile"
+                  className="w-full px-4 py-2.5 rounded-xl border text-sm"
+                />
                 <div className="relative">
-                  <input type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border text-sm pr-10" />
+                  <input
+                    type={show ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (loginError) setLoginError('');
+                    }}
+                    placeholder="Password"
+                    className="w-full px-4 py-2.5 rounded-xl border text-sm pr-10"
+                  />
                   <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
                     {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                <div className="flex justify-end text-xs">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-400">Demo: customer@ficcccp.in / Password@123</span>
                   <button type="button" onClick={() => setShowForgot(true)} className="text-[#E5091B] font-semibold">
                     Forgot Password?
                   </button>
                 </div>
-                <button type="submit" className="w-full py-3 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white font-semibold text-sm shadow-md">Login</button>
+                <button
+                  type="submit"
+                  disabled={loggingIn}
+                  className="w-full py-3 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white font-semibold text-sm shadow-md disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                >
+                  {loggingIn && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {loggingIn ? 'Signing in...' : 'Login'}
+                </button>
               </form>
               <p className="text-center text-xs text-slate-500">New to CCCP? <Link to="/register" className="font-semibold text-[#171717]">Register</Link></p>
             </>
@@ -179,55 +230,398 @@ export function RegisterPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const returnTo = location.state?.from || sessionStorage.getItem('cccp_return_to') || '/dashboard';
-  const [form, setForm] = useState({ name: '', email: '', mobile: '', password: '', confirm: '', terms: false });
+
+  const [form, setForm] = useState({
+    name: '',
+    mobile: '',
+    email: '',
+    city: '',
+    pincode: '',
+    password: '',
+    vehicleRegNo: '',
+    fuelType: 'Petrol',
+    referralCode: '',
+    terms: true,
+  });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showOptional, setShowOptional] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const updateField = (key, value) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (errors[key]) setErrors((prev) => ({ ...prev, [key]: '' }));
+    if (submitError) setSubmitError('');
+  };
+
+  const passwordStrength = (() => {
+    const p = form.password;
+    if (!p) return null;
+    if (p.length < 6) return { label: 'At least 6 characters needed', tone: 'text-amber-700', bar: 'w-1/3 bg-amber-500' };
+    const hasNumOrSym = /[\d!@#$%^&*]/.test(p);
+    if (p.length >= 8 && hasNumOrSym) {
+      return { label: 'Strong password', tone: 'text-emerald-700', bar: 'w-full bg-emerald-600' };
+    }
+    return { label: 'Good password', tone: 'text-slate-600', bar: 'w-2/3 bg-slate-700' };
+  })();
+
+  const validate = () => {
+    const next = {};
+    if (form.name.trim().length < 2) next.name = 'Enter your full name';
+    if (!/^[6-9]\d{9}$/.test(form.mobile)) next.mobile = 'Enter a valid 10-digit mobile number';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) next.email = 'Enter a valid email address';
+    if (form.city.trim().length < 2) next.city = 'Enter your city';
+    if (!/^\d{6}$/.test(form.pincode)) next.pincode = 'Enter a 6-digit pincode';
+    if (form.password.length < 6) next.password = 'Password must be at least 6 characters';
+    if (!form.terms) next.terms = 'Please accept the Terms & Privacy Policy';
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!validate()) return;
+    setSubmitting(true);
+    setSubmitError('');
+    const result = await register(form);
+    setSubmitting(false);
+    if (!result?.success) {
+      setSubmitError(result?.message || 'Registration failed. Please check your details.');
+      return;
+    }
+    sessionStorage.removeItem('cccp_return_to');
+    navigate(returnTo, { replace: true });
+  };
+
+  const inputBase =
+    'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#171717] placeholder:text-slate-400 focus:outline-none focus:border-[#E5091B] focus:ring-2 focus:ring-[#E5091B]/10 transition-colors';
+
   return (
-    <div className="min-h-[calc(100vh-4rem)] grid lg:grid-cols-2 bg-[#F5F5F5]">
-      {/* Left Automotive Visual */}
-      <div className="relative bg-[#171717] text-white flex flex-col justify-end p-8 sm:p-12 min-h-[280px] lg:min-h-full overflow-hidden">
+    <div className="min-h-[calc(100vh-4rem)] grid lg:grid-cols-12 items-stretch bg-[#F5F5F5]">
+      {/* Left Automotive Editorial Visual */}
+      <div className="lg:col-span-5 relative bg-[#171717] text-white flex flex-col justify-between p-8 sm:p-12 min-h-[260px] lg:min-h-full overflow-hidden">
         <img
-          src="https://images.unsplash.com/photo-1530046339160-ce3e530c7d2f?auto=format&fit=crop&w=1200&q=80"
-          alt="Technician inspecting vehicle"
-          className="absolute inset-0 w-full h-full object-cover opacity-50"
+          src="/images/service-center.jpg"
+          alt="CCCP certified car care service bay"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-40"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#171717] via-[#171717]/70 to-transparent" />
-        <div className="relative z-10 max-w-md space-y-3 animate-page-enter">
-          <span className="inline-block px-3 py-1 rounded-full bg-white/15 border border-white/20 text-red-300 text-[11px] font-bold uppercase tracking-widest">
-            Join CCCP
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-extrabold leading-tight">
-            Create Your <span className="text-[#E5091B]">Car Care</span> Account
+        <div className="absolute inset-0 bg-gradient-to-b from-[#171717]/85 via-[#171717]/75 to-[#171717]/95" />
+
+        <div className="relative z-10 space-y-3 max-w-md">
+          <p className="text-xs font-semibold text-red-400 tracking-wide">
+            CCCP Customer Account
+          </p>
+          <h2 className="text-3xl sm:text-4xl font-extrabold leading-tight tracking-tight text-white [text-wrap:balance]">
+            Smarter Car Care, Ready in <span className="text-[#E5091B]">30 Seconds</span>
           </h2>
-          <p className="text-sm text-slate-200 border-l-2 border-[#E5091B] pl-3">
-            Your Car, Our Care. Always at Your Service.
+          <p className="text-sm text-neutral-300 leading-relaxed">
+            Sign up once with just the essentials. We match you to verified nearby hubs and keep every service record organized.
+          </p>
+        </div>
+
+        <div className="relative z-10 hidden lg:block space-y-4 pt-8 border-t border-white/15 max-w-md">
+          <div className="space-y-3 text-sm text-neutral-200">
+            <div className="flex items-baseline gap-3">
+              <span className="font-mono text-xs text-red-400 tabular-nums">01.</span>
+              <span>Instant hub and doorstep matching using your service pincode.</span>
+            </div>
+            <div className="flex items-baseline gap-3">
+              <span className="font-mono text-xs text-red-400 tabular-nums">02.</span>
+              <span>Live service tracking, transparent estimates, and photo QC proof.</span>
+            </div>
+            <div className="flex items-baseline gap-3">
+              <span className="font-mono text-xs text-red-400 tabular-nums">03.</span>
+              <span>Digital invoices, vehicle garage, and insurance renewal alerts.</span>
+            </div>
+          </div>
+          <p className="text-xs text-neutral-400 pt-2">
+            Trusted Service · Certified Technicians · Genuine OEM Parts
           </p>
         </div>
       </div>
 
-      {/* Right Existing Registration Form */}
-      <div className="flex flex-col items-center justify-center p-6 sm:p-12">
-        <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 p-8 shadow-xl space-y-4">
-          <h1 className="text-2xl font-extrabold text-[#171717] text-center">Create Account</h1>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!form.terms || form.password !== form.confirm) return;
-              register(form);
-              sessionStorage.removeItem('cccp_return_to');
-              navigate(returnTo, { replace: true });
-            }}
-            className="space-y-3"
-          >
-            <input required placeholder="Full Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-4 py-2.5 rounded-xl border text-sm" />
-            <input required type="email" placeholder="Email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-4 py-2.5 rounded-xl border text-sm" />
-            <input required placeholder="Mobile Number" value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} className="w-full px-4 py-2.5 rounded-xl border text-sm" />
-            <input required type="password" placeholder="Password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full px-4 py-2.5 rounded-xl border text-sm" />
-            <input required type="password" placeholder="Confirm Password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} className="w-full px-4 py-2.5 rounded-xl border text-sm" />
-            <label className="flex items-center gap-2 text-xs text-slate-600">
-              <input type="checkbox" checked={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.checked })} /> I accept Terms & Conditions
-            </label>
-            <button type="submit" className="w-full py-3 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white font-semibold text-sm shadow-md">Register</button>
+      {/* Right Low-Friction Registration Form */}
+      <div className="lg:col-span-7 flex flex-col items-center justify-center p-5 sm:p-10">
+        <div className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
+          <div className="space-y-1">
+            <h1 className="text-2xl font-extrabold text-[#171717] tracking-tight">
+              Create Your Account
+            </h1>
+            <p className="text-xs text-slate-500">
+              Just the essentials to book services near you · Takes under 30 seconds
+            </p>
+          </div>
+
+          {submitError && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            {/* Full Name & Mobile */}
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Full Name *
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                  <input
+                    type="text"
+                    autoComplete="name"
+                    value={form.name}
+                    onChange={(e) => updateField('name', e.target.value)}
+                    placeholder="e.g., Aarav Sharma"
+                    className={`${inputBase} pl-10`}
+                  />
+                </div>
+                {errors.name && <p className="text-xs text-[#E5091B] mt-1">{errors.name}</p>}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Mobile Number *
+                </label>
+                <div className="flex items-center rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:border-[#E5091B] focus-within:ring-2 focus-within:ring-[#E5091B]/10 transition-colors">
+                  <span className="px-3 py-2.5 bg-[#F5F5F5] text-xs font-mono font-semibold text-slate-600 border-r border-slate-200 select-none">
+                    +91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    maxLength={10}
+                    value={form.mobile}
+                    onChange={(e) => updateField('mobile', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="9845012345"
+                    className="w-full px-3 py-2.5 text-sm font-mono tabular-nums text-[#171717] placeholder:text-slate-400 focus:outline-none"
+                  />
+                </div>
+                {errors.mobile && <p className="text-xs text-[#E5091B] mt-1">{errors.mobile}</p>}
+              </div>
+            </div>
+
+            {/* Email */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Email Address *
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={form.email}
+                  onChange={(e) => updateField('email', e.target.value)}
+                  placeholder="you@example.com"
+                  className={`${inputBase} pl-10`}
+                />
+              </div>
+              {errors.email && <p className="text-xs text-[#E5091B] mt-1">{errors.email}</p>}
+            </div>
+
+            {/* City & Service Pincode */}
+            <div className="grid sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  City *
+                </label>
+                <input
+                  type="text"
+                  autoComplete="address-level2"
+                  value={form.city}
+                  onChange={(e) => updateField('city', e.target.value)}
+                  placeholder="e.g., Bengaluru"
+                  className={inputBase}
+                />
+                {errors.city && <p className="text-xs text-[#E5091B] mt-1">{errors.city}</p>}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Service Pincode *
+                </label>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="postal-code"
+                    maxLength={6}
+                    value={form.pincode}
+                    onChange={(e) => updateField('pincode', e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="560038"
+                    className={`${inputBase} pl-10 font-mono tabular-nums`}
+                  />
+                </div>
+                {errors.pincode && <p className="text-xs text-[#E5091B] mt-1">{errors.pincode}</p>}
+              </div>
+            </div>
+
+            {/* Password (single clean input with visibility toggle) */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Create Password *
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={form.password}
+                  onChange={(e) => updateField('password', e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className={`${inputBase} pl-10 pr-10`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#171717] transition-colors"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
+                </button>
+              </div>
+              {passwordStrength && (
+                <div className="mt-1.5 flex items-center gap-2">
+                  <div className="flex-1 h-1 rounded-full bg-slate-100 overflow-hidden">
+                    <div className={`h-full rounded-full transition-all ${passwordStrength.bar}`} />
+                  </div>
+                  <span className={`text-[11px] font-medium ${passwordStrength.tone}`}>
+                    {passwordStrength.label}
+                  </span>
+                </div>
+              )}
+              {errors.password && <p className="text-xs text-[#E5091B] mt-1">{errors.password}</p>}
+            </div>
+
+            {/* Optional Quick Details Toggle (Zero clutter by default) */}
+            <div className="pt-1 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowOptional((v) => !v)}
+                className="w-full flex items-center justify-between py-2 text-xs font-semibold text-slate-600 hover:text-[#171717] transition-colors cursor-pointer"
+              >
+                <span>Add Car Number or Referral Code (Optional)</span>
+                <ChevronDown
+                  className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${showOptional ? 'rotate-180' : ''}`}
+                  strokeWidth={1.75}
+                />
+              </button>
+
+              {showOptional && (
+                <div className="pt-2 pb-1 space-y-3">
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Vehicle Reg. Number
+                      </label>
+                      <div className="relative">
+                        <Car className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                        <input
+                          type="text"
+                          maxLength={15}
+                          value={form.vehicleRegNo}
+                          onChange={(e) => updateField('vehicleRegNo', e.target.value.toUpperCase())}
+                          placeholder="KA 03 MN 4821"
+                          className={`${inputBase} pl-10 font-mono uppercase`}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Fuel Type
+                      </label>
+                      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F5F5F5]">
+                        {['Petrol', 'Diesel', 'EV', 'CNG'].map((fuel) => (
+                          <button
+                            key={fuel}
+                            type="button"
+                            onClick={() => updateField('fuelType', fuel)}
+                            className={`py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                              form.fuelType === fuel
+                                ? 'bg-[#171717] text-white'
+                                : 'text-slate-600 hover:text-[#171717]'
+                            }`}
+                          >
+                            {fuel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Referral Code
+                    </label>
+                    <div className="relative">
+                      <Tag className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                      <input
+                        type="text"
+                        maxLength={24}
+                        value={form.referralCode}
+                        onChange={(e) => updateField('referralCode', e.target.value.toUpperCase())}
+                        placeholder="e.g., FIC-CUST-1021"
+                        className={`${inputBase} pl-10 font-mono uppercase`}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Terms */}
+            <div>
+              <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={form.terms}
+                  onChange={(e) => updateField('terms', e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300 text-[#E5091B] focus:ring-[#E5091B]"
+                />
+                <span>
+                  I agree to CCCP&apos;s <span className="font-semibold text-[#171717]">Terms of Service</span> and <span className="font-semibold text-[#171717]">Privacy Policy</span>.
+                </span>
+              </label>
+              {errors.terms && <p className="text-xs text-[#E5091B] mt-1">{errors.terms}</p>}
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3 px-6 rounded-xl bg-[#E5091B] hover:bg-[#C80818] disabled:opacity-60 text-white font-semibold text-sm shadow-sm transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                  <span>Creating Account...</span>
+                </>
+              ) : (
+                <>
+                  <span>Create Account</span>
+                  <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                </>
+              )}
+            </button>
           </form>
-          <p className="text-center text-xs text-slate-500">Already have an account? <Link to="/login" className="font-semibold text-[#171717]">Login</Link></p>
+
+          <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <span>
+              Already have an account?{' '}
+              <Link to="/login" className="font-semibold text-[#171717] hover:text-[#E5091B] transition-colors">
+                Sign in
+              </Link>
+            </span>
+            <Link to="/franchise-register" className="text-slate-500 hover:text-[#171717] font-medium transition-colors">
+              Own a garage? Partner with us
+            </Link>
+          </div>
         </div>
       </div>
     </div>
@@ -261,7 +655,7 @@ export function DashboardPage() {
   const { customer, vehicles, bookings, notifications } = useCustomer();
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="w-full px-4 sm:px-6 lg:px-8 space-y-6">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         <div className="bg-[#171717] text-white rounded-2xl p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h1 className="text-2xl font-extrabold">Welcome back, {customer.name}</h1>
@@ -322,81 +716,480 @@ export function DashboardPage() {
 }
 
 export function ProfilePage() {
-  const { customer, vehicles, updateProfile } = useCustomer();
-  const [name, setName] = useState(customer.name);
-  const [address, setAddress] = useState(customer.address);
-  const [saved, setSaved] = useState(false);
+  const { customer, vehicles, updateProfile, changePassword } = useCustomer();
+  const [activeTab, setActiveTab] = useState('details'); // 'details' | 'security'
+  const [isEditing, setIsEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [profileNotice, setProfileNotice] = useState(null);
+
+  const [form, setForm] = useState({
+    name: customer.name || '',
+    email: customer.email || '',
+    phone: customer.phone || customer.mobile || '',
+    altPhone: customer.altPhone || '',
+    dob: customer.dob || '',
+    gender: customer.gender || '',
+    address: customer.address || '',
+    city: customer.city || '',
+    state: customer.state || '',
+    pincode: customer.pincode || '',
+  });
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwNotice, setPwNotice] = useState(null);
 
   useEffect(() => {
-    setAddress(customer.address || '');
-  }, [customer.address]);
+    if (!isEditing) {
+      setForm({
+        name: customer.name || '',
+        email: customer.email || '',
+        phone: customer.phone || customer.mobile || '',
+        altPhone: customer.altPhone || '',
+        dob: customer.dob || '',
+        gender: customer.gender || '',
+        address: customer.address || '',
+        city: customer.city || '',
+        state: customer.state || '',
+        pincode: customer.pincode || '',
+      });
+    }
+  }, [customer, isEditing]);
+
+  const initials = (customer.name || 'CU')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+
+  const pwChecks = {
+    minLength: newPassword.length >= 8,
+    hasLetter: /[A-Za-z]/.test(newPassword),
+    hasNumber: /\d/.test(newPassword),
+    hasBonus: /[^A-Za-z0-9]/.test(newPassword) || (/[A-Z]/.test(newPassword) && /[a-z]/.test(newPassword)),
+  };
+  const pwScore = Object.values(pwChecks).filter(Boolean).length;
+  const pwLabel = !newPassword ? '' : pwScore <= 1 ? 'Weak' : pwScore === 2 ? 'Fair' : pwScore === 3 ? 'Good' : 'Strong';
+  const pwBarTone = pwScore <= 1 ? 'bg-rose-500' : pwScore === 2 ? 'bg-amber-500' : pwScore === 3 ? 'bg-sky-500' : 'bg-emerald-500';
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setProfileNotice(null);
+    if (form.name.trim().length < 2) {
+      setProfileNotice({ type: 'error', text: 'Full name must be at least 2 characters.' });
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateProfile({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.replace(/\D/g, '').slice(-10),
+        altPhone: form.altPhone.trim() ? form.altPhone.replace(/\D/g, '').slice(-10) : '',
+        dob: form.dob,
+        gender: form.gender,
+        address: form.address.trim(),
+        city: form.city.trim(),
+        state: form.state.trim(),
+        pincode: form.pincode.replace(/\D/g, '').slice(0, 6),
+      });
+      setIsEditing(false);
+      setProfileNotice({ type: 'success', text: 'Profile details updated successfully.' });
+      setTimeout(() => setProfileNotice(null), 4000);
+    } catch (err) {
+      setProfileNotice({ type: 'error', text: err.message || 'Unable to save profile.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e) => {
+    e.preventDefault();
+    setPwNotice(null);
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setPwNotice({ type: 'error', text: 'New password must be at least 8 characters and include letters and numbers.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwNotice({ type: 'error', text: 'New password and confirmation do not match.' });
+      return;
+    }
+    setPwSaving(true);
+    try {
+      await changePassword({ currentPassword, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPwNotice({ type: 'success', text: 'Password updated successfully. Use your new password on next sign-in.' });
+    } catch (err) {
+      setPwNotice({ type: 'error', text: err.message || 'Unable to update password.' });
+    } finally {
+      setPwSaving(false);
+    }
+  };
+
+  const inputCls = 'w-full px-4 py-2.5 rounded-xl border border-[#E5E5E5] bg-white text-[15px] text-[#171717] focus:outline-none focus:ring-2 focus:ring-[#E5091B]/20 focus:border-[#E5091B]';
 
   return (
-    <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        <div className="bg-white rounded-2xl border border-[#EBEBEB] p-6 sm:p-8 space-y-4">
-          <h1 className="text-2xl font-extrabold text-[#171717]">My Profile</h1>
-          {saved && <p className="text-sm text-emerald-600 font-semibold">Profile saved!</p>}
-          <input value={name} onChange={(e) => setName(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border text-sm" />
-          <input disabled value={customer.email} className="w-full px-4 py-2.5 rounded-xl border text-sm bg-[#F5F5F5]" />
-          <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border text-sm" />
-          <button onClick={() => { updateProfile({ name, address }); setSaved(true); }} className="px-5 py-2.5 rounded-xl bg-[#E5091B] text-white text-sm font-semibold">Save Changes</button>
-        </div>
-
-        {/* My Vehicles Section */}
-        <div className="bg-white rounded-2xl border border-[#EBEBEB] p-6 sm:p-8 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-extrabold text-[#171717]">My Vehicles</h2>
-              <p className="text-xs text-[#666666] mt-0.5">
-                Registered vehicles linked to your CCCP account.
-              </p>
+    <div className="bg-[#F5F5F5] min-h-screen py-6">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-5">
+        {/* Identity Header */}
+        <div className="bg-white rounded-2xl border border-[#EBEBEB] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="w-16 h-16 rounded-2xl bg-[#171717] text-white font-extrabold text-2xl flex items-center justify-center shrink-0">
+              {initials}
             </div>
-            <div className="flex flex-wrap gap-2">
-              <Link
-                to="/vehicles"
-                className="px-4 py-2 rounded-xl border border-[#E5E5E5] text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
-              >
-                Manage Vehicles
-              </Link>
-              <Link
-                to="/vehicles?add=true"
-                className="px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-bold hover:bg-[#B80716]"
-              >
-                + Add Vehicle
-              </Link>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-extrabold text-[#171717] truncate">{customer.name || 'Customer Account'}</h1>
+              <p className="text-sm text-[#666666] mt-0.5 truncate">
+                Registered Vehicle Owner · {customer.email || '—'} {customer.phone || customer.mobile ? `· ${customer.phone || customer.mobile}` : ''}
+              </p>
             </div>
           </div>
 
-          {vehicles.length === 0 ? (
-            <div className="p-6 rounded-xl bg-[#FAFAFA] border border-[#EBEBEB] text-center space-y-2">
-              <Car className="w-8 h-8 text-[#CCCCCC] mx-auto" strokeWidth={1.75} />
-              <p className="text-sm font-bold text-[#171717]">No vehicles registered yet</p>
-              <p className="text-xs text-[#666666]">Add your vehicle to book services faster.</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {vehicles.map((v) => (
-                <div
-                  key={v.id}
-                  className="p-4 rounded-xl border border-[#EBEBEB] bg-[#FAFAFA] space-y-2"
+          <div className="flex items-center gap-2.5 shrink-0">
+            {activeTab === 'details' && !isEditing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileNotice(null);
+                  setIsEditing(true);
+                }}
+                className="px-5 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#B80716] text-white text-sm font-semibold cursor-pointer"
+              >
+                Edit Profile
+              </button>
+            )}
+            {activeTab === 'details' && isEditing && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditing(false);
+                    setProfileNotice(null);
+                  }}
+                  className="px-4 py-2.5 rounded-xl border border-[#E5E5E5] text-sm font-semibold text-[#171717] hover:bg-[#F5F5F5] cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#171717] text-white">
-                      {v.regNumber}
-                    </span>
-                    <span className="text-[11px] font-semibold text-[#666666]">
-                      {v.vehicleType || 'Car'}
-                    </span>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="customer-profile-form"
+                  disabled={saving}
+                  className="px-5 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#B80716] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  {saving ? 'Saving...' : 'Save Changes'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Two-Column Settings Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <aside className="lg:col-span-3 xl:col-span-2 bg-white rounded-2xl border border-[#EBEBEB] p-2 flex lg:flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('details')}
+              className={`flex-1 lg:flex-none flex items-center gap-2.5 px-3.5 py-3 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                activeTab === 'details' ? 'bg-[#FFF0F1] text-[#E5091B]' : 'text-[#555555] hover:bg-[#F5F5F5]'
+              }`}
+            >
+              <User className="w-4 h-4" strokeWidth={1.75} />
+              <span>Profile Details</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditing(false);
+                setActiveTab('security');
+              }}
+              className={`flex-1 lg:flex-none flex items-center gap-2.5 px-3.5 py-3 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                activeTab === 'security' ? 'bg-[#FFF0F1] text-[#E5091B]' : 'text-[#555555] hover:bg-[#F5F5F5]'
+              }`}
+            >
+              <Lock className="w-4 h-4" strokeWidth={1.75} />
+              <span>Password &amp; Security</span>
+            </button>
+          </aside>
+
+          <div className="lg:col-span-9 xl:col-span-10 space-y-5">
+            {activeTab === 'details' && (
+              <form
+                id="customer-profile-form"
+                onSubmit={handleSave}
+                className="bg-white rounded-2xl border border-[#EBEBEB] p-5 sm:p-6 space-y-5"
+              >
+                <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-3">
+                  <div>
+                    <h2 className="text-base font-bold text-[#171717]">Personal &amp; Contact Information</h2>
+                    <p className="text-sm text-[#666666] mt-0.5">Used for service pickups, invoices, and insurance reminders.</p>
                   </div>
-                  <p className="text-sm font-extrabold text-[#171717]">
-                    {v.brand} {v.model}
-                  </p>
-                  <p className="text-xs text-[#666666]">Fuel: {v.fuelType}</p>
+                  {isEditing && <span className="text-sm font-semibold text-[#E5091B]">Editing</span>}
                 </div>
-              ))}
+
+                {profileNotice && (
+                  <div
+                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold ${
+                      profileNotice.type === 'error'
+                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    }`}
+                  >
+                    {profileNotice.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                    <span>{profileNotice.text}</span>
+                  </div>
+                )}
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-5">
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Full Name</label>
+                    {isEditing ? (
+                      <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required className={inputCls} />
+                    ) : (
+                      <p className="text-base font-semibold text-[#171717]">{customer.name || '—'}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Email Address</label>
+                    {isEditing ? (
+                      <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required className={inputCls} />
+                    ) : (
+                      <p className="text-base font-semibold text-[#171717]">{customer.email || '—'}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Mobile Number</label>
+                    {isEditing ? (
+                      <input maxLength={10} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })} className={`${inputCls} font-mono`} />
+                    ) : (
+                      <p className="text-base font-mono font-semibold text-[#171717]">{customer.phone || customer.mobile || '—'}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Alternate Contact</label>
+                    {isEditing ? (
+                      <input maxLength={10} value={form.altPhone} onChange={(e) => setForm({ ...form, altPhone: e.target.value.replace(/\D/g, '').slice(0, 10) })} placeholder="Optional" className={`${inputCls} font-mono`} />
+                    ) : (
+                      <p className="text-base font-mono font-semibold text-[#171717]">{customer.altPhone || 'Not provided'}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Date of Birth</label>
+                    {isEditing ? (
+                      <input type="date" value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} className={inputCls} />
+                    ) : (
+                      <p className="text-base font-semibold text-[#171717]">{customer.dob || 'Not provided'}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Gender</label>
+                    {isEditing ? (
+                      <select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })} className={inputCls}>
+                        <option value="">Select</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    ) : (
+                      <p className="text-base font-semibold text-[#171717]">{customer.gender || 'Not provided'}</p>
+                    )}
+                  </div>
+
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Pickup / Street Address</label>
+                    {isEditing ? (
+                      <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={inputCls} />
+                    ) : (
+                      <p className="text-base font-semibold text-[#171717]">{customer.address || 'Not provided'}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">City &amp; State</label>
+                    {isEditing ? (
+                      <div className="grid grid-cols-2 gap-2">
+                        <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="City" className={inputCls} />
+                        <input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} placeholder="State" className={inputCls} />
+                      </div>
+                    ) : (
+                      <p className="text-base font-semibold text-[#171717]">
+                        {[customer.city, customer.state].filter(Boolean).join(', ') || 'Not provided'}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Service PIN Code</label>
+                    {isEditing ? (
+                      <input maxLength={6} value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })} placeholder="6-digit PIN" className={`${inputCls} font-mono`} />
+                    ) : (
+                      <p className="text-base font-mono font-semibold text-[#171717]">{customer.pincode || 'Not provided'}</p>
+                    )}
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {activeTab === 'security' && (
+              <form onSubmit={handlePasswordSubmit} className="bg-white rounded-2xl border border-[#EBEBEB] p-5 sm:p-6 space-y-5">
+                <div className="border-b border-[#F0F0F0] pb-3">
+                  <h2 className="text-base font-bold text-[#171717]">Change Account Password</h2>
+                  <p className="text-sm text-[#666666] mt-0.5">Choose a strong password with at least 8 characters, including letters and numbers.</p>
+                </div>
+
+                {pwNotice && (
+                  <div
+                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold ${
+                      pwNotice.type === 'error'
+                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    }`}
+                  >
+                    {pwNotice.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                    <span>{pwNotice.text}</span>
+                  </div>
+                )}
+
+                <div className="max-w-xl space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Current Password</label>
+                    <div className="relative">
+                      <input
+                        type={showCurrentPw ? 'text' : 'password'}
+                        required
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        placeholder="Enter current password"
+                        className={`${inputCls} pr-10`}
+                      />
+                      <button type="button" onClick={() => setShowCurrentPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#888888] hover:text-[#171717]">
+                        {showCurrentPw ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">New Password</label>
+                    <div className="relative">
+                      <input
+                        type={showNewPw ? 'text' : 'password'}
+                        required
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Minimum 8 chars with letters & numbers"
+                        className={`${inputCls} pr-10`}
+                      />
+                      <button type="button" onClick={() => setShowNewPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#888888] hover:text-[#171717]">
+                        {showNewPw ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
+                      </button>
+                    </div>
+                    {newPassword && (
+                      <div className="mt-2 flex items-center gap-1.5">
+                        {[1, 2, 3, 4].map((seg) => (
+                          <span key={seg} className={`h-1.5 flex-1 rounded-full ${pwScore >= seg ? pwBarTone : 'bg-slate-200'}`} />
+                        ))}
+                        <span className="ml-2 text-xs font-semibold text-[#555555]">{pwLabel}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-[#666666] mb-1">Confirm New Password</label>
+                    <div className="relative">
+                      <input
+                        type={showConfirmPw ? 'text' : 'password'}
+                        required
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Re-enter new password"
+                        className={`${inputCls} pr-10`}
+                      />
+                      <button type="button" onClick={() => setShowConfirmPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#888888] hover:text-[#171717]">
+                        {showConfirmPw ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={pwSaving}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#B80716] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    <Lock className="w-4 h-4" strokeWidth={1.75} />
+                    <span>{pwSaving ? 'Updating Password...' : 'Update Password'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* My Vehicles Section */}
+            <div className="bg-white rounded-2xl border border-[#EBEBEB] p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-extrabold text-[#171717]">My Vehicles</h2>
+                  <p className="text-sm text-[#666666] mt-0.5">
+                    Registered vehicles linked to your CCCP account.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    to="/vehicles"
+                    className="px-4 py-2 rounded-xl border border-[#E5E5E5] text-sm font-semibold text-[#171717] hover:bg-[#F5F5F5]"
+                  >
+                    Manage Vehicles
+                  </Link>
+                  <Link
+                    to="/vehicles?add=true"
+                    className="px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-bold hover:bg-[#B80716]"
+                  >
+                    + Add Vehicle
+                  </Link>
+                </div>
+              </div>
+
+              {vehicles.length === 0 ? (
+                <div className="p-6 rounded-xl bg-[#FAFAFA] border border-[#EBEBEB] text-center space-y-2">
+                  <Car className="w-8 h-8 text-[#CCCCCC] mx-auto" strokeWidth={1.75} />
+                  <p className="text-sm font-bold text-[#171717]">No vehicles registered yet</p>
+                  <p className="text-xs text-[#666666]">Add your vehicle to book services faster.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {vehicles.map((v) => (
+                    <div
+                      key={v.id}
+                      className="p-4 rounded-xl border border-[#EBEBEB] bg-[#FAFAFA] space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#171717] text-white">
+                          {v.regNumber}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#666666]">
+                          {v.vehicleType || 'Car'}
+                        </span>
+                      </div>
+                      <p className="text-sm font-extrabold text-[#171717]">
+                        {v.brand} {v.model}
+                      </p>
+                      <p className="text-xs text-[#666666]">Fuel: {v.fuelType}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
       </div>
     </div>
@@ -410,17 +1203,37 @@ export function VehiclesPage() {
   const [form, setForm] = useState({ regNumber: '', brand: '', model: '', year: 2023, fuelType: 'Petrol', transmission: 'Manual' });
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="w-full px-4 sm:px-6 lg:px-8 space-y-6">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         <div className="flex justify-between items-center">
           <h1 className="text-3xl font-extrabold text-[#171717]">My Vehicles</h1>
           <button onClick={() => setShowAdd((s) => !s)} className="inline-flex items-center gap-1 px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-sm font-semibold"><Plus className="w-4 h-4" /> Add Vehicle</button>
         </div>
         {showAdd && (
-          <form onSubmit={(e) => { e.preventDefault(); addVehicle(form); setShowAdd(false); }} className="bg-white p-6 rounded-2xl border grid sm:grid-cols-3 gap-4">
-            <input required placeholder="Reg Number" value={form.regNumber} onChange={(e) => setForm({ ...form, regNumber: e.target.value.toUpperCase() })} className="px-3 py-2 rounded-xl border text-sm" />
-            <input required placeholder="Brand" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} className="px-3 py-2 rounded-xl border text-sm" />
-            <input required placeholder="Model" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="px-3 py-2 rounded-xl border text-sm" />
-            <button type="submit" className="sm:col-span-3 w-fit px-5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold">Save Vehicle</button>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await addVehicle(form);
+              setForm({ regNumber: '', brand: '', model: '', year: 2023, fuelType: 'Petrol', transmission: 'Manual' });
+              setShowAdd(false);
+            }}
+            className="bg-white p-6 rounded-2xl border grid sm:grid-cols-3 gap-4"
+          >
+            <input required placeholder="Reg Number (e.g. KA-01-MG-4410)" value={form.regNumber} onChange={(e) => setForm({ ...form, regNumber: e.target.value.toUpperCase() })} className="px-3 py-2 rounded-xl border text-sm font-mono uppercase" />
+            <input required placeholder="Brand (e.g. Hyundai)" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} className="px-3 py-2 rounded-xl border text-sm" />
+            <input required placeholder="Model (e.g. Creta SX)" value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className="px-3 py-2 rounded-xl border text-sm" />
+            <select value={form.fuelType} onChange={(e) => setForm({ ...form, fuelType: e.target.value })} className="px-3 py-2 rounded-xl border text-sm bg-white">
+              <option>Petrol</option>
+              <option>Diesel</option>
+              <option>CNG</option>
+              <option>Electric</option>
+              <option>Hybrid</option>
+            </select>
+            <select value={form.transmission} onChange={(e) => setForm({ ...form, transmission: e.target.value })} className="px-3 py-2 rounded-xl border text-sm bg-white">
+              <option>Manual</option>
+              <option>Automatic</option>
+            </select>
+            <input type="number" min="1995" max="2027" placeholder="Year" value={form.year} onChange={(e) => setForm({ ...form, year: Number(e.target.value) })} className="px-3 py-2 rounded-xl border text-sm font-mono" />
+            <button type="submit" className="sm:col-span-3 w-fit px-5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold">Save Vehicle to My Garage</button>
           </form>
         )}
         <div className="grid md:grid-cols-3 gap-6">
@@ -445,39 +1258,95 @@ export function VehiclesPage() {
 }
 
 export function BookServicePage() {
-  const { vehicles, createBooking, selectedCenterId } = useCustomer();
+  const {
+    customer,
+    vehicles,
+    liveCatalog,
+    liveFranchises,
+    fetchFranchisesByPincode,
+    createBooking,
+    selectedCenterId,
+  } = useCustomer();
+
+  const catalogList = liveCatalog.length > 0
+    ? liveCatalog.map((c) => ({
+        id: c._id,
+        name: c.name,
+        category: c.category || 'Car Care',
+        price: Number(c.basePrice || c.price || 1999),
+        duration: c.estimatedMinutes ? `${c.estimatedMinutes} mins` : '90 mins',
+      }))
+    : SERVICES_CATALOG;
+
+  const workshopList = liveFranchises.length > 0
+    ? liveFranchises.map((f) => ({
+        id: f._id,
+        name: f.garageName,
+        code: f.franchiseCode || '',
+        city: f.city || '',
+        pincode: f.pincode || '',
+        address: f.address || `${f.city}, ${f.state}`,
+        modes: f.supportedModes || ['shop_visit'],
+      }))
+    : SERVICE_CENTERS.map((c) => ({
+        id: c.id,
+        name: c.name,
+        code: '',
+        city: c.city,
+        pincode: c.pincode,
+        address: c.address || `${c.city} — ${c.pincode}`,
+        modes: ['shop_visit', 'doorstep'],
+      }));
+
   const [step, setStep] = useState(1);
   const [vehId, setVehId] = useState(vehicles[0]?.id || '');
-  const [srvIds, setSrvIds] = useState(['srv-1']);
-  const [ctrId, setCtrId] = useState(selectedCenterId || SERVICE_CENTERS[0].id);
-  const [date, setDate] = useState('2026-12-12');
-  const [slot, setSlot] = useState('10:00 AM - 11:00 AM');
+  const [srvIds, setSrvIds] = useState([]);
+  const [serviceMode, setServiceMode] = useState('shop_visit');
+  const [servicePincode, setServicePincode] = useState(customer?.pincode || '560038');
+  const [serviceAddress, setServiceAddress] = useState(customer?.address || '');
+  const [ctrId, setCtrId] = useState(selectedCenterId || '');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [slot, setSlot] = useState('10:00 AM - 12:00 PM');
   const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(null);
 
-  const selectedServices = SERVICES_CATALOG.filter((s) => srvIds.includes(s.id));
-  const charges = selectedServices.reduce((s, x) => s + x.price, 0);
+  useEffect(() => {
+    if (!vehId && vehicles[0]?.id) setVehId(vehicles[0].id);
+  }, [vehicles, vehId]);
+
+  useEffect(() => {
+    if (srvIds.length === 0 && catalogList[0]?.id) setSrvIds([catalogList[0].id]);
+  }, [catalogList, srvIds.length]);
+
+  useEffect(() => {
+    if (!ctrId && workshopList[0]?.id) setCtrId(workshopList[0].id);
+  }, [workshopList, ctrId]);
+
+  const selectedServices = catalogList.filter((s) => srvIds.includes(s.id));
+  const selectedVehicle = vehicles.find((x) => x.id === vehId) || vehicles[0];
+  const selectedWorkshop = workshopList.find((x) => x.id === ctrId) || workshopList[0];
+  const charges = selectedServices.reduce((s, x) => s + Number(x.price || 0), 0);
   const taxes = Math.round(charges * 0.18);
   const totalAmount = charges + taxes;
 
-  const stepLabels = ['Vehicle', 'Services', 'Center', 'Schedule', 'Details', 'Summary', 'Done'];
+  const stepLabels = ['Vehicle', 'Services', 'Workshop', 'Schedule', 'Notes', 'Summary', 'Done'];
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-8 px-4 flex justify-center">
       <div className="w-full max-w-[820px] min-h-[680px] flex flex-col items-center">
-        <div className="w-full max-w-[750px] flex-1 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col justify-between gap-6">
+        <div className="w-full max-w-[760px] flex-1 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col justify-between gap-6">
           <div className="space-y-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h1 className="text-2xl font-extrabold text-[#171717]">Book a Car Service</h1>
                 <p className="text-xs text-slate-500 mt-0.5">Step {step} of 7 — {stepLabels[step - 1]}</p>
               </div>
-              <span className="text-xs font-bold text-[#E5091B] bg-red-50 px-3 py-1 rounded-full">
+              <span className="text-xs font-mono font-bold text-[#E5091B] bg-red-50 px-3 py-1 rounded-full tabular-nums">
                 {Math.round((step / 7) * 100)}%
               </span>
             </div>
 
-            {/* Progress Bar */}
             <div className="grid grid-cols-7 gap-2">
               {stepLabels.map((label, idx) => {
                 const num = idx + 1;
@@ -494,89 +1363,241 @@ export function BookServicePage() {
               })}
             </div>
 
-        {step === 1 && (
-          <div className="grid sm:grid-cols-2 gap-4 pt-2">
-            {vehicles.map((v) => (
-              <button key={v.id} onClick={() => setVehId(v.id)} className={`p-4 rounded-xl border text-left transition-all ${vehId === v.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}>
-                <p className="font-bold text-base text-[#171717]">{v.brand} {v.model}</p>
-                <p className="text-xs font-mono text-slate-500 mt-1">{v.regNumber}</p>
-                <p className="text-xs text-slate-400 mt-1">{v.fuelType} • {v.year}</p>
-              </button>
-            ))}
-          </div>
-        )}
-        {step === 2 && (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-2">
-            {SERVICES_CATALOG.map((s) => (
-              <button key={s.id} onClick={() => setSrvIds((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id]))} className={`p-4 rounded-xl border flex flex-col justify-between text-left transition-all ${srvIds.includes(s.id) ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}>
-                <span className="font-semibold text-sm text-[#171717]">{s.name}</span>
-                <span className="font-bold text-sm text-[#E5091B] mt-2">₹{s.price.toLocaleString()}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        {step === 3 && (
-          <div className="grid sm:grid-cols-2 gap-4 pt-2">
-            {SERVICE_CENTERS.map((c) => (
-              <button key={c.id} onClick={() => setCtrId(c.id)} className={`p-4 rounded-xl border text-left transition-all ${ctrId === c.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}>
-                <p className="font-bold text-base text-[#171717]">{c.name}</p>
-                <p className="text-xs text-slate-500 mt-1">{c.city} • {c.pincode}</p>
-                <p className="text-xs text-slate-400 mt-1">{c.hours}</p>
-              </button>
-            ))}
-          </div>
-        )}
-        {step === 4 && (
-          <div className="grid sm:grid-cols-2 gap-4 pt-2">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Appointment Date</label>
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Time Slot</label>
-              <select value={slot} onChange={(e) => setSlot(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm">
-                <option>09:00 AM - 10:00 AM</option><option>10:00 AM - 11:00 AM</option><option>02:00 PM - 03:00 PM</option>
-              </select>
-            </div>
-          </div>
-        )}
-        {step === 5 && <textarea rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Describe vehicle issues or special instructions..." className="w-full p-4 rounded-xl border text-sm mt-2" />}
-        {step === 6 && (
-          <div className="p-5 rounded-xl bg-[#F5F5F5] border border-slate-200 space-y-3 text-sm mt-2">
-            <p><strong>Date & Slot:</strong> {date} • {slot}</p>
-            <p><strong>Services:</strong> {selectedServices.map((s) => s.name).join(', ')}</p>
-            <p className="text-lg font-extrabold text-[#171717] pt-2 border-t border-slate-200">Total (incl. GST): ₹{totalAmount.toLocaleString()}</p>
-          </div>
-        )}
-        {step === 7 && confirmed && (
-          <div className="text-center py-4 space-y-2.5">
-            <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
-            <h2 className="text-xl font-bold text-[#171717]">Booking Confirmed! ({confirmed.id})</h2>
-            <Link to="/bookings" className="inline-block px-5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold">View My Bookings</Link>
-          </div>
-        )}
-        </div>
-        {step < 7 && (
-          <div className="flex justify-between pt-3 border-t border-slate-100">
-            <button disabled={step === 1} onClick={() => setStep((s) => s - 1)} className="px-4 py-2 rounded-xl border text-xs font-semibold disabled:opacity-40"><ArrowLeft className="w-3.5 h-3.5 inline mr-1" /> Back</button>
-            {step < 6 ? (
-              <button onClick={() => setStep((s) => s + 1)} className="px-5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold">Continue <ArrowRight className="w-3.5 h-3.5 inline ml-1" /></button>
-            ) : (
-              <button
-                onClick={() => {
-                  const v = vehicles.find((x) => x.id === vehId);
-                  const c = SERVICE_CENTERS.find((x) => x.id === ctrId);
-                  const bk = createBooking({ vehicleId: vehId, vehicleLabel: v ? `${v.brand} ${v.model} (${v.regNumber})` : 'Vehicle', services: selectedServices.map((s) => s.name), centerId: ctrId, centerName: c?.name || 'CCCP Hub', date, timeSlot: slot, notes, charges, discount: 0, taxes, totalAmount });
-                  setConfirmed(bk);
-                  setStep(7);
-                }}
-                className="px-5 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold"
-              >
-                Confirm Booking
-              </button>
+            {step === 1 && (
+              <div className="grid sm:grid-cols-2 gap-4 pt-2">
+                {vehicles.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setVehId(v.id)}
+                    className={`p-4 rounded-xl border text-left transition-all ${vehId === v.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
+                  >
+                    <p className="font-bold text-base text-[#171717]">{v.brand} {v.model}</p>
+                    <p className="text-xs font-mono text-slate-600 mt-1">{v.regNumber}</p>
+                    <p className="text-xs text-slate-400 mt-1">{v.fuelType} · {v.year}</p>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {step === 2 && (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-2">
+                {catalogList.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setSrvIds((p) => (p.includes(s.id) ? p.filter((x) => x !== s.id) : [...p, s.id]))}
+                    className={`p-4 rounded-xl border flex flex-col justify-between text-left transition-all ${srvIds.includes(s.id) ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
+                  >
+                    <div>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{s.category || 'Car Care'}</span>
+                      <p className="font-semibold text-sm text-[#171717] mt-0.5">{s.name}</p>
+                    </div>
+                    <span className="font-bold font-mono text-sm text-[#E5091B] mt-3 tabular-nums">₹{Number(s.price).toLocaleString('en-IN')}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-4 pt-2">
+                <div className="grid sm:grid-cols-2 gap-3 p-4 rounded-xl bg-[#FAFAFA] border border-slate-200">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Delivery Mode</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { id: 'shop_visit', label: 'Shop Visit' },
+                        { id: 'doorstep', label: 'Doorstep / Pickup' },
+                      ].map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setServiceMode(m.id);
+                            fetchFranchisesByPincode(servicePincode, m.id);
+                          }}
+                          className={`py-2 px-3 rounded-lg border text-xs font-semibold ${serviceMode === m.id ? 'border-[#E5091B] bg-red-50 text-[#E5091B]' : 'border-slate-200 bg-white text-slate-700'}`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Service Pincode</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={servicePincode}
+                        onChange={(e) => setServicePincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="e.g. 560038"
+                        className="flex-1 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => fetchFranchisesByPincode(servicePincode, serviceMode)}
+                        className="px-3 py-2 rounded-lg bg-[#171717] text-white text-xs font-semibold"
+                      >
+                        Find Hubs
+                      </button>
+                    </div>
+                  </div>
+                  {serviceMode === 'doorstep' && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Doorstep / Pickup Address</label>
+                      <input
+                        type="text"
+                        value={serviceAddress}
+                        onChange={(e) => setServiceAddress(e.target.value)}
+                        placeholder="Flat / Street / Landmark for technician arrival"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-4">
+                  {workshopList.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setCtrId(c.id)}
+                      className={`p-4 rounded-xl border text-left transition-all ${ctrId === c.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-sm text-[#171717]">{c.name}</p>
+                        {c.code && <span className="font-mono text-[11px] text-slate-500">{c.code}</span>}
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1">{c.address}</p>
+                      <p className="text-[11px] text-slate-400 mt-1 font-mono">PIN {c.pincode} · Verified CCCP Hub</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {step === 4 && (
+              <div className="grid sm:grid-cols-2 gap-4 pt-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">Appointment Date</label>
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">Time Slot</label>
+                  <select value={slot} onChange={(e) => setSlot(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm bg-white">
+                    <option>09:00 AM - 11:00 AM</option>
+                    <option>10:00 AM - 12:00 PM</option>
+                    <option>02:00 PM - 04:00 PM</option>
+                    <option>04:00 PM - 06:00 PM</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {step === 5 && (
+              <textarea
+                rows={5}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Describe vehicle issues, warning lights, or special instructions for the workshop..."
+                className="w-full p-4 rounded-xl border text-sm mt-2"
+              />
+            )}
+
+            {step === 6 && (
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-200 text-xs mt-2 overflow-hidden">
+                <div className="p-4 grid sm:grid-cols-2 gap-4 bg-white">
+                  <div>
+                    <span className="text-slate-400 uppercase text-[10px] font-semibold">Vehicle</span>
+                    <p className="font-bold text-sm text-[#171717] mt-0.5">{selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model}` : 'Vehicle'}</p>
+                    <p className="font-mono text-slate-500">{selectedVehicle?.regNumber}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 uppercase text-[10px] font-semibold">Locked CCCP Workshop</span>
+                    <p className="font-bold text-sm text-[#171717] mt-0.5">{selectedWorkshop?.name}</p>
+                    <p className="text-slate-500">{serviceMode === 'doorstep' ? 'Doorstep / Pickup' : 'Shop Visit (In-Bay)'} · PIN {servicePincode}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 uppercase text-[10px] font-semibold">Date &amp; Slot</span>
+                    <p className="font-semibold text-[#171717] mt-0.5">{date} · {slot}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 uppercase text-[10px] font-semibold">Selected Services</span>
+                    <p className="font-semibold text-[#171717] mt-0.5">{selectedServices.map((s) => s.name).join(', ')}</p>
+                  </div>
+                </div>
+                <div className="p-4 bg-[#FAFAFA] flex items-center justify-between">
+                  <span className="text-slate-600 font-medium">Total Payable (incl. 18% GST)</span>
+                  <span className="text-lg font-extrabold font-mono text-[#E5091B] tabular-nums">₹{totalAmount.toLocaleString('en-IN')}</span>
+                </div>
+              </div>
+            )}
+
+            {step === 7 && confirmed && (
+              <div className="text-center py-6 space-y-3">
+                <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" strokeWidth={1.75} />
+                <h2 className="text-xl font-extrabold text-[#171717]">Booking Confirmed — {confirmed.id}</h2>
+                <p className="text-xs text-slate-600 max-w-md mx-auto">
+                  Locked with <strong>{confirmed.centerName}</strong> for {confirmed.date} ({confirmed.timeSlot}). The workshop owner has received your booking and will assign a certified technician shortly.
+                </p>
+                <div className="flex justify-center gap-3 pt-2">
+                  <Link to={`/bookings/${confirmed.id}`} className="px-5 py-2.5 rounded-xl bg-[#171717] text-white text-xs font-semibold">View Booking Details</Link>
+                  <Link to={`/track?booking=${confirmed.id}`} className="px-5 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">Track Service</Link>
+                </div>
+              </div>
             )}
           </div>
-        )}
+
+          {step < 7 && (
+            <div className="flex justify-between pt-3 border-t border-slate-100">
+              <button disabled={step === 1} onClick={() => setStep((s) => s - 1)} className="px-4 py-2 rounded-xl border text-xs font-semibold disabled:opacity-40"><ArrowLeft className="w-3.5 h-3.5 inline mr-1" /> Back</button>
+              {step < 6 ? (
+                <button
+                  disabled={step === 2 && srvIds.length === 0}
+                  onClick={() => setStep((s) => s + 1)}
+                  className="px-5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold disabled:opacity-40"
+                >
+                  Continue <ArrowRight className="w-3.5 h-3.5 inline ml-1" />
+                </button>
+              ) : (
+                <button
+                  disabled={submitting}
+                  onClick={async () => {
+                    setSubmitting(true);
+                    const bk = await createBooking({
+                      vehicleId: selectedVehicle?.id,
+                      vehicleRegNo: selectedVehicle?.regNumber,
+                      vehicleBrand: selectedVehicle?.brand,
+                      vehicleModel: selectedVehicle?.model,
+                      vehicleLabel: selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model} (${selectedVehicle.regNumber})` : 'Vehicle',
+                      serviceId: selectedServices[0]?.id,
+                      services: selectedServices.map((s) => s.name),
+                      centerId: selectedWorkshop?.id,
+                      centerName: selectedWorkshop?.name || 'CCCP Hub',
+                      serviceMode,
+                      servicePincode,
+                      serviceAddress,
+                      date,
+                      timeSlot: slot,
+                      notes,
+                      charges,
+                      discount: 0,
+                      taxes,
+                      totalAmount,
+                    });
+                    setSubmitting(false);
+                    setConfirmed(bk);
+                    setStep(7);
+                  }}
+                  className="px-5 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold disabled:opacity-60 inline-flex items-center gap-1.5"
+                >
+                  {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {submitting ? 'Confirming...' : 'Confirm Booking'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -587,18 +1608,40 @@ export function MyBookingsPage() {
   const { bookings } = useCustomer();
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="w-full px-4 space-y-4">
-        <h1 className="text-3xl font-extrabold text-[#171717]">My Bookings</h1>
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-extrabold text-[#171717]">My Bookings</h1>
+            <p className="text-xs text-slate-500 mt-0.5">Live service appointments synced with your assigned CCCP workshop.</p>
+          </div>
+          <Link to="/book" className="px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">+ Book Service</Link>
+        </div>
         {bookings.map((b) => (
-          <div key={b.id} className="bg-white rounded-2xl border p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div>
-              <span className="font-mono text-xs font-bold text-[#171717]">{b.id}</span> <span className="px-2 py-0.5 rounded-full bg-red-50 text-[#E5091B] text-xs font-semibold">{b.status}</span>
-              <h2 className="font-bold text-lg text-[#171717]">{b.vehicleLabel}</h2>
-              <p className="text-xs text-slate-500">{b.services.join(', ')} • {b.centerName} • {b.date}</p>
+          <div key={b.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 bg-[#FAFAFA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="font-mono text-xs font-bold text-[#171717]">{b.id}</span>
+                <span className="text-xs font-semibold text-[#E5091B]">{b.status}</span>
+                <span className="text-xs text-slate-400">·</span>
+                <span className="text-xs text-slate-600">{b.serviceMode === 'doorstep' ? 'Doorstep / Pickup' : 'Shop Visit'}</span>
+              </div>
+              <span className="font-mono text-sm font-extrabold text-[#171717] tabular-nums">₹{Number(b.totalAmount || 0).toLocaleString('en-IN')}</span>
             </div>
-            <div className="flex gap-2">
-              <Link to={`/bookings/${b.id}`} className="px-3.5 py-2 rounded-xl border text-xs font-semibold">Details</Link>
-              <Link to={`/track?booking=${b.id}`} className="px-3.5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold">Track</Link>
+            <div className="p-5 grid sm:grid-cols-3 gap-4 items-center text-xs">
+              <div>
+                <div className="text-[11px] text-slate-400 uppercase font-semibold">Vehicle &amp; Service</div>
+                <div className="font-bold text-sm text-[#171717] mt-0.5">{b.vehicleLabel}</div>
+                <div className="text-slate-600 mt-0.5">{(b.services || []).join(', ')}</div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-400 uppercase font-semibold">Workshop &amp; Schedule</div>
+                <div className="font-semibold text-[#171717] mt-0.5">{b.centerName}</div>
+                <div className="text-slate-500 mt-0.5">{b.date} · {b.timeSlot}</div>
+              </div>
+              <div className="flex sm:justify-end gap-2">
+                <Link to={`/bookings/${b.id}`} className="px-3.5 py-2 rounded-xl border border-slate-200 hover:border-[#171717] text-xs font-semibold text-[#171717]">View Details</Link>
+                <Link to={`/track?booking=${b.id}`} className="px-3.5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold">Track</Link>
+              </div>
             </div>
           </div>
         ))}
@@ -610,33 +1653,90 @@ export function MyBookingsPage() {
 export function BookingDetailsPage() {
   const { id } = useParams();
   const { bookings, cancelBooking, handleAdditionalRepair } = useCustomer();
-  const b = bookings.find((x) => x.id === id) || bookings[0];
+  const b = bookings.find((x) => x.id === id || x._id === id) || bookings[0];
   if (!b) return null;
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="w-full px-4 bg-white rounded-2xl border p-8 space-y-4">
-        <h1 className="text-2xl font-extrabold text-[#171717]">{b.id} — {b.vehicleLabel}</h1>
-        <p className="text-sm text-slate-600">{b.services.join(', ')} • {b.centerName} • {b.date} ({b.timeSlot})</p>
-        <p className="text-sm"><strong>Status:</strong> {b.status} • <strong>Payment:</strong> {b.paymentStatus} (₹{b.totalAmount})</p>
-        {b.additionalRepairs?.map((rep) => (
-          <div key={rep.id} className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex justify-between items-center">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-5">
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+          <div className="px-6 py-4 bg-[#FAFAFA] border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="font-bold text-sm">{rep.title} (₹{rep.estimatedCost})</p>
-              <p className="text-xs text-slate-600">{rep.reason}</p>
-            </div>
-            {rep.status === 'Pending' ? (
-              <div className="flex gap-2">
-                <button onClick={() => handleAdditionalRepair(b.id, rep.id, 'Approved')} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Approve</button>
-                <button onClick={() => handleAdditionalRepair(b.id, rep.id, 'Rejected')} className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold">Reject</button>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-xl font-extrabold text-[#171717]">{b.vehicleLabel}</h1>
+                <span className="font-mono text-xs text-slate-500">{b.id}</span>
               </div>
-            ) : (
-              <span className="text-xs font-bold">{rep.status}</span>
-            )}
+              <p className="text-xs text-slate-500 mt-0.5">Status: <strong className="text-[#E5091B]">{b.status}</strong> · Last updated {b.lastUpdated}</p>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px] text-slate-400 uppercase font-semibold">Total Amount</div>
+              <div className="text-xl font-extrabold font-mono text-[#171717] tabular-nums">₹{Number(b.totalAmount || 0).toLocaleString('en-IN')}</div>
+            </div>
           </div>
-        ))}
-        <div className="flex gap-3 pt-4">
-          <Link to={`/payment/${b.id}`} className="px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">Pay Now (Demo)</Link>
-          <button onClick={() => cancelBooking(b.id)} className="px-4 py-2 rounded-xl border border-red-200 text-red-600 text-xs font-semibold">Cancel Booking</button>
+
+          <dl className="grid sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-200 text-xs">
+            <div className="p-5 space-y-1">
+              <dt className="text-[11px] font-semibold uppercase text-slate-400">Booked Service</dt>
+              <dd className="font-bold text-slate-900">{(b.services || []).join(', ')}</dd>
+              <dd className="text-slate-500">{b.serviceMode === 'doorstep' ? 'Doorstep / Pickup' : 'Shop Visit (In-Bay)'}</dd>
+            </div>
+            <div className="p-5 space-y-1">
+              <dt className="text-[11px] font-semibold uppercase text-slate-400">Locked Workshop</dt>
+              <dd className="font-bold text-slate-900">{b.centerName}</dd>
+              <dd className="text-slate-500 font-mono">{b.centerCode || (b.servicePincode ? `PIN ${b.servicePincode}` : 'Verified Hub')}</dd>
+            </div>
+            <div className="p-5 space-y-1">
+              <dt className="text-[11px] font-semibold uppercase text-slate-400">Schedule</dt>
+              <dd className="font-bold text-slate-900">{b.date}</dd>
+              <dd className="text-slate-500">{b.timeSlot}</dd>
+            </div>
+            <div className="p-5 space-y-1">
+              <dt className="text-[11px] font-semibold uppercase text-slate-400">Assigned Technician</dt>
+              <dd className="font-bold text-slate-900">{b.technician?.name || 'Awaiting Assignment'}</dd>
+              <dd className="text-slate-500 font-mono">{b.technician?.phone || 'Assigned by workshop'}</dd>
+            </div>
+          </dl>
+
+          {(b.delayRemarks || b.qcRemarks || b.notes) && (
+            <div className="px-6 py-4 border-t border-slate-200 bg-[#FAFAFA] grid sm:grid-cols-2 gap-4 text-xs">
+              {b.notes && <div><span className="text-slate-400 block">Your Notes</span><span className="text-slate-800 font-medium">{b.notes}</span></div>}
+              {b.qcRemarks && <div><span className="text-slate-400 block">Workshop / QC Update</span><span className="text-emerald-800 font-medium">{b.qcRemarks}</span></div>}
+              {b.delayRemarks && <div className="sm:col-span-2 text-amber-800 font-medium">SLA Update: {b.delayRemarks}</div>}
+            </div>
+          )}
+
+          {b.additionalRepairs?.length > 0 && (
+            <div className="px-6 py-4 border-t border-slate-200 space-y-3">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">Technician Extra-Work Estimates</h2>
+              {b.additionalRepairs.map((rep) => (
+                <div key={rep.id} className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-sm text-slate-900">{rep.title} · <span className="font-mono text-[#E5091B]">₹{Number(rep.estimatedCost || 0).toLocaleString('en-IN')}</span></p>
+                    <p className="text-xs text-slate-600 mt-0.5">{rep.reason}</p>
+                  </div>
+                  {rep.status === 'Pending' ? (
+                    <div className="flex gap-2 shrink-0">
+                      <button onClick={() => handleAdditionalRepair(b.id, rep.id, 'Approved')} className="px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Approve Estimate</button>
+                      <button onClick={() => handleAdditionalRepair(b.id, rep.id, 'Rejected')} className="px-3.5 py-2 rounded-lg border border-red-200 bg-white text-red-700 text-xs font-semibold">Decline</button>
+                    </div>
+                  ) : (
+                    <span className={`text-xs font-bold ${rep.status === 'Approved' ? 'text-emerald-700' : 'text-red-700'}`}>{rep.status}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="px-6 py-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <Link to={`/track?booking=${b.id}`} className="px-4 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold">Live Service Tracker</Link>
+            <div className="flex gap-2">
+              {b.paymentStatus !== 'Paid' && (
+                <Link to={`/payment/${b.id}`} className="px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">Pay Now</Link>
+              )}
+              {!['Completed', 'Delivered', 'Cancelled'].includes(b.status) && (
+                <button onClick={() => cancelBooking(b.id)} className="px-4 py-2 rounded-xl border border-red-200 text-red-600 text-xs font-semibold">Cancel Booking</button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -647,14 +1747,23 @@ export function TrackServicePage() {
   const { bookings } = useCustomer();
   const [searchParams] = useSearchParams();
   const b = bookings.find((x) => x.id === searchParams.get('booking')) || bookings[0];
+  if (!b) return null;
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="w-full px-4 bg-white rounded-2xl border p-8 space-y-4">
-        <h1 className="text-2xl font-extrabold text-[#171717]">Track Service — {b?.id}</h1>
-        <div className="space-y-3 pt-2">
+      <div className="max-w-3xl mx-auto px-4 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200">
+          <div>
+            <h1 className="text-2xl font-extrabold text-[#171717]">Live Service Tracking</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              <span className="font-mono font-bold text-[#171717]">{b.id}</span> · {b.vehicleLabel} · {b.centerName}
+            </p>
+          </div>
+          <span className="text-xs font-bold text-[#E5091B]">{b.status}</span>
+        </div>
+        <div className="space-y-3">
           {TRACKING_STAGES.map((st, idx) => (
-            <div key={st} className="flex items-center gap-3">
-              {idx < b.currentStageIndex ? <CheckCircle2 className="w-5 h-5 text-emerald-600" /> : idx === b.currentStageIndex ? <Wrench className="w-5 h-5 text-[#E5091B]" /> : <Circle className="w-5 h-5 text-slate-300" />}
+            <div key={st} className="flex items-center gap-3 p-3 rounded-xl border border-slate-100 bg-[#FAFAFA]">
+              {idx < b.currentStageIndex ? <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" /> : idx === b.currentStageIndex ? <Wrench className="w-5 h-5 text-[#E5091B] shrink-0" /> : <Circle className="w-5 h-5 text-slate-300 shrink-0" />}
               <span className={`text-sm font-semibold ${idx === b.currentStageIndex ? 'text-[#E5091B]' : 'text-[#171717]'}`}>{idx + 1}. {st}</span>
             </div>
           ))}
@@ -830,58 +1939,262 @@ export function SettingsPage() {
   );
 }
 
+const CUSTOMER_FUEL_TYPES = ['Petrol', 'Diesel', 'CNG', 'Electric', 'Hybrid'];
+const CUSTOMER_POLICY_TYPES = ['Renewal', 'New Car', 'Expired'];
+const CUSTOMER_PLAN_TYPES = ['Zero-Dep', 'Comprehensive', 'Standalone OD', 'Third-Party'];
+const CUSTOMER_NCB_SLABS = [0, 20, 25, 35, 45, 50];
+
+const LEAD_STATUS_META = {
+  new: { label: 'Submitted to Supervisor', step: 1, tone: 'bg-slate-100 text-slate-700 border-slate-200' },
+  contacted: { label: 'Supervisor Reviewing', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
+  filling_in_app: { label: 'Supervisor Processing', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
+  details_collected: { label: 'Details Verified', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
+  otp_pending: { label: 'Call for OTP', step: 3, tone: 'bg-amber-50 text-amber-800 border-amber-200' },
+  call_for_otp: { label: 'Call for OTP', step: 3, tone: 'bg-amber-50 text-amber-800 border-amber-200' },
+  quoted: { label: 'Quote Shared by Supervisor', step: 4, tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  quote_sent: { label: 'Quote Shared by Supervisor', step: 4, tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  policy_issued: { label: 'Policy Issued', step: 5, tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  rejected: { label: 'Closed / Declined', step: 0, tone: 'bg-red-50 text-red-700 border-red-200' },
+};
+
+const CUSTOMER_COVERAGE_GUIDES = [
+  {
+    id: 'zero-dep',
+    planType: 'Zero-Dep',
+    badge: 'Most Popular',
+    name: 'Zero-Depreciation Shield',
+    desc: '100% claim payout on plastic, fibre, glass, and rubber parts without depreciation cuts.',
+    benefits: ['Zero parts depreciation deduction', 'Cashless repairs at CCCP hubs', 'Ideal for cars up to 5 years old'],
+  },
+  {
+    id: 'comprehensive',
+    planType: 'Comprehensive',
+    badge: 'All-Round Cover',
+    name: 'Comprehensive Car Cover',
+    desc: 'Protection against accidents, theft, fire, floods, and mandatory third-party liability.',
+    benefits: ['Own-damage & third-party cover', 'Retain up to 50% NCB discount', 'Customizable IDV & add-ons'],
+  },
+  {
+    id: 'standalone-od',
+    planType: 'Standalone OD',
+    badge: 'Smart Renewal',
+    name: 'Standalone Own-Damage',
+    desc: 'Renew only own-damage protection while keeping your active multi-year third-party cover.',
+    benefits: ['No duplicate TP premium', 'Keep your NCB intact', 'Quick supervisor-assisted quotes'],
+  },
+  {
+    id: 'third-party',
+    planType: 'Third-Party',
+    badge: 'IRDAI Mandatory',
+    name: 'Third-Party Liability',
+    desc: 'Essential legal cover protecting against third-party injury, death, or property damage.',
+    benefits: ['Motor Vehicles Act compliant', 'Optional owner-driver PA cover', 'Fast digital policy issuance'],
+  },
+];
+
 export function InsuranceDetailsPage() {
-  const { isAuthenticated, customer } = useCustomer();
-  const [showAppForm, setShowAppForm] = useState(false);
-  const appsKey = `cccp_insurance_apps_${customer?.email || 'guest'}`;
-  const [submittedApps, setSubmittedApps] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(appsKey) || '[]');
-    } catch {
-      return [];
+  const {
+    isAuthenticated,
+    customer,
+    vehicles,
+    insuranceLeads,
+    syncInsuranceLeads,
+    submitInsuranceLead,
+  } = useCustomer();
+  const [searchParams] = useSearchParams();
+  const initialPlanParam = searchParams.get('planType') || '';
+  const initialPlanType = CUSTOMER_PLAN_TYPES.includes(initialPlanParam) ? initialPlanParam : 'Zero-Dep';
+
+  const [customerName, setCustomerName] = useState(customer?.name || '');
+  const [customerPhone, setCustomerPhone] = useState(
+    String(customer?.mobile || customer?.phone || '').replace(/\D/g, '').slice(-10)
+  );
+  const [regNumber, setRegNumber] = useState('');
+  const [carMake, setCarMake] = useState('');
+  const [carModel, setCarModel] = useState('');
+  const [carVariant, setCarVariant] = useState('');
+  const [fuelType, setFuelType] = useState('Petrol');
+  const [regYear, setRegYear] = useState(2023);
+  const [rtoCode, setRtoCode] = useState('');
+  const [policyType, setPolicyType] = useState('Renewal');
+  const [previousExpiryDate, setPreviousExpiryDate] = useState('');
+  const [planType, setPlanType] = useState(initialPlanType);
+  const [claimMadeLastYear, setClaimMadeLastYear] = useState(false);
+  const [ncbPercent, setNcbPercent] = useState(25);
+  const [notes, setNotes] = useState('');
+
+  const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [formSuccess, setFormSuccess] = useState('');
+
+  useEffect(() => {
+    if (customer?.name && !customerName) {
+      setCustomerName(customer.name);
     }
-  });
+    const cleanPhone = String(customer?.mobile || customer?.phone || '').replace(/\D/g, '').slice(-10);
+    if (cleanPhone && !customerPhone) {
+      setCustomerPhone(cleanPhone);
+    }
+  }, [customer?.name, customer?.mobile, customer?.phone, customerName, customerPhone]);
+
+  useEffect(() => {
+    if (CUSTOMER_PLAN_TYPES.includes(initialPlanParam)) {
+      setPlanType(initialPlanParam);
+    }
+  }, [initialPlanParam]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    syncInsuranceLeads();
+    const timer = setInterval(() => {
+      syncInsuranceLeads();
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, syncInsuranceLeads]);
+
+  const handleQuickFillVehicle = (veh) => {
+    const reg = String(veh.regNumber || '').toUpperCase();
+    setRegNumber(reg);
+    setCarMake(veh.brand || '');
+    setCarModel(veh.model || '');
+    setFuelType(CUSTOMER_FUEL_TYPES.includes(veh.fuelType) ? veh.fuelType : 'Petrol');
+    setRegYear(Number(veh.year) || 2023);
+    if (reg.length >= 4) {
+      const compact = reg.replace(/[^A-Z0-9]/g, '');
+      setRtoCode(compact.length >= 4 ? `${compact.slice(0, 2)}-${compact.slice(2, 4)}` : reg.slice(0, 5));
+    }
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await syncInsuranceLeads();
+    setRefreshing(false);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    setFormSuccess('');
+
+    const digits = String(customerPhone || '').replace(/\D/g, '');
+    if (customerName.trim().length < 2) {
+      setFormError('Please enter the customer full name.');
+      return;
+    }
+    if (digits.length < 10) {
+      setFormError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (regNumber.trim().length < 3) {
+      setFormError('Please enter the vehicle registration number (or "NEW CAR").');
+      return;
+    }
+    if (!carMake.trim() || !carModel.trim()) {
+      setFormError('Please enter both car Make and Model.');
+      return;
+    }
+
+    setSubmitting(true);
+    const derivedRto =
+      rtoCode.trim().toUpperCase() ||
+      (() => {
+        const compact = regNumber.replace(/[^A-Z0-9]/g, '').toUpperCase();
+        return compact.length >= 4 ? `${compact.slice(0, 2)}-${compact.slice(2, 4)}` : 'KA-01';
+      })();
+
+    const res = await submitInsuranceLead({
+      customerName: customerName.trim(),
+      customerPhone: digits.slice(-10),
+      vehicleRegNo: regNumber.trim().toUpperCase(),
+      carMake: carMake.trim(),
+      carModel: carModel.trim(),
+      carVariant: carVariant.trim(),
+      fuelType,
+      regYear: Number(regYear) || 2023,
+      rtoCode: derivedRto,
+      policyType,
+      previousExpiryDate,
+      planType,
+      claimMadeLastYear,
+      ncbPercent: claimMadeLastYear ? 0 : Number(ncbPercent),
+      notes: notes.trim(),
+      source: 'Website Quote Form',
+    });
+    setSubmitting(false);
+
+    if (!res.success) {
+      setFormError(res.message || 'Could not submit insurance request.');
+      return;
+    }
+
+    setFormSuccess(
+      'Your insurance request has been sent to our Insurance Supervisor desk. Any quote, insurer, or policy updates will appear live below.'
+    );
+    setRegNumber('');
+    setCarMake('');
+    setCarModel('');
+    setCarVariant('');
+    setRtoCode('');
+    setPreviousExpiryDate('');
+    setNotes('');
+    await syncInsuranceLeads();
+  };
 
   if (!isAuthenticated) {
     return (
       <div className="bg-[#F5F5F5] min-h-screen py-12">
-        <div className="w-full px-4 sm:px-6 lg:px-8 space-y-8">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Car Insurance Services</span>
-              <h1 className="text-3xl font-extrabold text-[#171717] mt-1">Insurance Plans & Coverage</h1>
-              <p className="text-sm text-slate-600 mt-1">Explore partner insurance providers, coverage options, and claim assistance.</p>
+              <h1 className="text-3xl font-extrabold text-[#171717] mt-1">Insurance Plans &amp; Coverage</h1>
+              <p className="text-sm text-slate-600 mt-1">
+                Sign in to submit your car insurance details directly to our Insurance Supervisor desk and track live policy updates.
+              </p>
             </div>
             <div className="flex gap-3">
               <Link to="/contact" className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-[#171717]">
                 Get Insurance Assistance
               </Link>
-              <Link to="/login" className="px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">
-                Login to View My Insurance
+              <Link
+                to="/login"
+                state={{ from: '/insurance' }}
+                onClick={() => sessionStorage.setItem('cccp_return_to', '/insurance')}
+                className="px-4 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold"
+              >
+                Login to Fill Insurance Form
               </Link>
             </div>
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {INSURANCE_CATALOG.map((ins) => (
-              <div key={ins.id} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+            {CUSTOMER_COVERAGE_GUIDES.map((plan) => (
+              <div key={plan.id} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
                 <div>
-                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-red-50 text-[#E5091B] text-[11px] font-semibold mb-3">
-                    {ins.badge}
+                  <span className="inline-block px-2.5 py-0.5 rounded-md bg-red-50 text-[#E5091B] text-[11px] font-bold mb-3">
+                    {plan.badge}
                   </span>
-                  <h2 className="text-lg font-bold text-[#171717]">{ins.name}</h2>
-                  <p className="text-xs font-semibold text-slate-500 mt-1">{ins.provider}</p>
-                  <p className="text-xs text-slate-600 mt-3">{ins.coverage}</p>
+                  <h2 className="text-lg font-bold text-[#171717]">{plan.name}</h2>
+                  <p className="text-xs text-slate-600 mt-2 leading-relaxed">{plan.desc}</p>
                   <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
-                    {ins.benefits.map((b) => (
-                      <li key={b} className="flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> {b}
+                    {plan.benefits.map((b) => (
+                      <li key={b} className="flex items-start gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                        <span>{b}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
-                <Link to="/login" className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-[#E5091B] hover:underline">
-                  Login to View My Insurance <ArrowRight className="w-3.5 h-3.5" />
+                <Link
+                  to="/login"
+                  state={{ from: `/insurance?planType=${encodeURIComponent(plan.planType)}` }}
+                  onClick={() =>
+                    sessionStorage.setItem('cccp_return_to', `/insurance?planType=${encodeURIComponent(plan.planType)}`)
+                  }
+                  className="mt-5 inline-flex items-center gap-1 text-xs font-semibold text-[#E5091B] hover:underline"
+                >
+                  Login to Apply <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
                 </Link>
               </div>
             ))}
@@ -891,125 +2204,521 @@ export function InsuranceDetailsPage() {
     );
   }
 
+  const issuedCount = insuranceLeads.filter((l) => l.status === 'policy_issued').length;
+  const inReviewCount = insuranceLeads.filter((l) => l.status !== 'policy_issued' && l.status !== 'rejected').length;
+
   return (
-    <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="w-full px-4 sm:px-6 lg:px-8 space-y-6">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-neutral-900 via-neutral-800 to-red-950 text-white p-6 md:p-8 mb-6 shadow-md">
-          {/* Decorative CSS-only glow accents */}
-          <div className="pointer-events-none absolute -top-12 -right-12 w-48 h-48 rounded-full bg-red-600/20 blur-2xl" />
-          <div className="pointer-events-none absolute -bottom-14 left-1/3 w-56 h-56 rounded-full bg-red-600/15 blur-2xl" />
-
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-red-200 text-xs font-semibold">
+    <div className="bg-[#F5F5F5] min-h-screen py-8 sm:py-10">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
+        {/* Top Banner */}
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0B2545] via-[#13325C] to-[#1E3A5F] text-white p-6 md:p-7 shadow-md">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white/10 text-sky-200 text-xs font-semibold">
                 <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Instant Digital Policy & Zero Paperwork
+                Supervisor-Assisted Car Insurance Desk
               </span>
-              <div>
-                <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Insurance Details</h1>
-                <p className="text-sm text-neutral-300 mt-1">
-                  Policies associated with {customer.name}'s registered vehicles.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2.5 pt-1">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-xs font-medium text-neutral-200">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  2 Active Policies
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-xs font-medium text-neutral-200">
-                  <span className="w-2 h-2 rounded-full bg-amber-400" />
-                  1 Expiring Soon
-                </span>
-              </div>
+              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Car Insurance Request &amp; Live Policy Status</h1>
+              <p className="text-sm text-slate-200 max-w-2xl">
+                Fill your vehicle and policy details below. Our Insurance Supervisor will review your request, compare partner quotes, and update your IDV, premium, and issued policy live right here.
+              </p>
             </div>
-
-            <div className="flex flex-col items-start md:items-end gap-1.5 shrink-0">
-              <button
-                onClick={() => setShowAppForm((v) => !v)}
-                className="inline-flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-semibold px-5 py-3 rounded-xl shadow-md text-sm transition-colors"
-              >
-                {showAppForm ? 'Back to Insurance' : 'Apply for Insurance'}
-                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
-              </button>
-              {!showAppForm && (
-                <span className="text-[11px] text-neutral-300 font-medium">Get Quote in 2 Mins →</span>
-              )}
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <div className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-center">
+                <div className="font-mono text-lg font-extrabold tabular-nums">{inReviewCount}</div>
+                <div className="text-[11px] text-slate-200">In Progress</div>
+              </div>
+              <div className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-center">
+                <div className="font-mono text-lg font-extrabold tabular-nums text-emerald-200">{issuedCount}</div>
+                <div className="text-[11px] text-emerald-100">Policies Issued</div>
+              </div>
             </div>
           </div>
         </div>
 
-        {showAppForm ? (
-          <InsuranceApplicationForm
-            onClose={() => setShowAppForm(false)}
-            onSubmitted={(app) => setSubmittedApps((prev) => [app, ...prev])}
-          />
-        ) : (
-          <>
-            {submittedApps.length > 0 && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-                <h2 className="text-lg font-extrabold text-[#171717]">Submitted Insurance Applications</h2>
-                <div className="grid md:grid-cols-2 gap-4">
-                  {submittedApps.map((app) => (
-                    <div key={app.id} className="p-4 rounded-xl bg-[#FAFAFA] border border-[#EBEBEB] text-xs space-y-1">
-                      <div className="flex justify-between items-center">
-                        <span className="font-mono font-bold text-[#171717]">{app.id}</span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">{app.status}</span>
-                      </div>
-                      <p className="font-bold text-sm text-[#171717]">{app.brand} {app.model} ({app.regNumber})</p>
-                      <p className="text-[#555555]">{app.planLabel} • ₹{Number(app.totalPremium).toLocaleString('en-IN')}</p>
-                      <p className="text-[#888888]">Submitted on {app.submittedDate}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+        {/* Main 2-Column Layout: Form (Left/Top) + Live Supervisor Updates (Right/Bottom) */}
+        <div className="grid lg:grid-cols-12 gap-6 items-start">
+          {/* Customer Insurance Form matching Image 2 */}
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-6 py-4 bg-gradient-to-r from-[#0b2545] to-[#163a6b] text-white">
+              <h2 className="text-base font-bold text-white">Submit Car Insurance Details</h2>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Enter your car and policy information so our Insurance Supervisor can fetch partner quotes and issue your policy.
+              </p>
+            </div>
 
-            <div className="grid md:grid-cols-2 gap-6">
-          {INITIAL_CUSTOMER_POLICIES.map((pol) => (
-            <div key={pol.id} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-              <div className="flex items-start justify-between gap-3">
+            <form onSubmit={handleSubmit} className="p-6 space-y-6">
+              {formError && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-center gap-2.5 text-xs font-medium text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              {formSuccess && (
+                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs font-medium text-emerald-800">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" strokeWidth={1.75} />
+                  <span>{formSuccess}</span>
+                </div>
+              )}
+
+              {/* Quick Fill from Registered Vehicles */}
+              {vehicles.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <p className="text-xs font-semibold text-slate-700">Quick-fill from your saved garage:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {vehicles.map((v) => (
+                      <button
+                        key={v.id || v.regNumber}
+                        type="button"
+                        onClick={() => handleQuickFillVehicle(v)}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-[#0B2545] hover:text-[#0B2545] text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Car className="w-3.5 h-3.5 text-[#E5091B]" strokeWidth={1.75} />
+                        <span>{v.brand} {v.model} ({v.regNumber})</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 1. Customer Name & Mobile */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <span className="font-mono text-xs font-bold text-slate-500">{pol.policyNumber}</span>
-                  <h2 className="text-xl font-bold text-[#171717] mt-0.5">{pol.vehicleBrand} {pol.vehicleModel}</h2>
-                  <p className="text-xs font-mono text-slate-500">{pol.vehicleReg}</p>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Customer Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="e.g. Karthik Subramanian"
+                    className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                  />
                 </div>
-                <span className={`px-3 py-1 rounded-full text-xs font-bold ${pol.status === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                  {pol.status}
-                </span>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    10-Digit Mobile Number *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={15}
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="e.g. 9845123409"
+                    className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs bg-[#F5F5F5] p-4 rounded-xl">
-                <div><p className="text-slate-500">Provider</p><p className="font-bold text-[#171717]">{pol.provider}</p></div>
-                <div><p className="text-slate-500">Policy Type</p><p className="font-bold text-[#171717]">{pol.policyType}</p></div>
-                <div><p className="text-slate-500">Start Date</p><p className="font-semibold">{pol.startDate}</p></div>
-                <div><p className="text-slate-500">Expiry Date</p><p className="font-semibold text-[#E5091B]">{pol.expiryDate}</p></div>
-                <div><p className="text-slate-500">IDV</p><p className="font-bold">₹{pol.idv.toLocaleString()}</p></div>
-                <div><p className="text-slate-500">Premium</p><p className="font-bold">₹{pol.premiumAmount.toLocaleString()}</p></div>
+              {/* 2. Vehicle Identification */}
+              <div className="pt-5 border-t border-slate-200">
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3.5">
+                  Vehicle Identification
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Reg Number / New Car *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={24}
+                      value={regNumber}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase();
+                        setRegNumber(val);
+                        const compact = val.replace(/[^A-Z0-9]/g, '');
+                        if (compact.length >= 4 && !rtoCode) {
+                          setRtoCode(`${compact.slice(0, 2)}-${compact.slice(2, 4)}`);
+                        }
+                      }}
+                      placeholder="KA-03-MN-4410"
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono uppercase bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Make *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={60}
+                      value={carMake}
+                      onChange={(e) => setCarMake(e.target.value)}
+                      placeholder="Hyundai"
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Model *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={60}
+                      value={carModel}
+                      onChange={(e) => setCarModel(e.target.value)}
+                      placeholder="Creta"
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Variant
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={carVariant}
+                      onChange={(e) => setCarVariant(e.target.value)}
+                      placeholder="SX 1.5 IVT"
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Fuel Type
+                    </label>
+                    <select
+                      value={fuelType}
+                      onChange={(e) => setFuelType(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                    >
+                      {CUSTOMER_FUEL_TYPES.map((f) => (
+                        <option key={f} value={f}>{f}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Reg Year
+                      </label>
+                      <input
+                        type="number"
+                        min={1995}
+                        max={2030}
+                        value={regYear}
+                        onChange={(e) => setRegYear(Number(e.target.value))}
+                        className="w-full px-2.5 py-2.5 rounded-lg text-sm font-mono tabular-nums bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        RTO
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={16}
+                        value={rtoCode}
+                        onChange={(e) => setRtoCode(e.target.value.toUpperCase())}
+                        placeholder="KA-03"
+                        className="w-full px-2.5 py-2.5 rounded-lg text-sm font-mono uppercase bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <div className="text-xs text-slate-600">
-                <p><strong>Coverage:</strong> {pol.coverage}</p>
-                {pol.claims.length > 0 && (
-                  <p className="mt-1"><strong>Last Claim:</strong> {pol.claims[0].id} — {pol.claims[0].status} (₹{pol.claims[0].amount.toLocaleString()})</p>
+              {/* 3. Policy Status, Claim History & NCB */}
+              <div className="pt-5 border-t border-slate-200">
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3.5">
+                  Policy Status, Claim History &amp; NCB
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Policy Type
+                    </label>
+                    <select
+                      value={policyType}
+                      onChange={(e) => setPolicyType(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                    >
+                      {CUSTOMER_POLICY_TYPES.map((p) => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Previous Expiry Date
+                    </label>
+                    <input
+                      type="date"
+                      value={previousExpiryDate}
+                      onChange={(e) => setPreviousExpiryDate(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Desired Plan Type
+                    </label>
+                    <select
+                      value={planType}
+                      onChange={(e) => setPlanType(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                    >
+                      {CUSTOMER_PLAN_TYPES.map((pt) => (
+                        <option key={pt} value={pt}>{pt}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 items-center">
+                  <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={claimMadeLastYear}
+                      onChange={(e) => {
+                        setClaimMadeLastYear(e.target.checked);
+                        if (e.target.checked) setNcbPercent(0);
+                      }}
+                      className="w-4 h-4 mt-0.5 rounded border-slate-300 text-[#0B2545] focus:ring-[#0B2545]"
+                    />
+                    <span className="text-xs sm:text-sm leading-snug">
+                      Claim made in previous policy year (resets NCB to 0%)
+                    </span>
+                  </label>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Eligible NCB %
+                    </label>
+                    <select
+                      disabled={claimMadeLastYear}
+                      value={claimMadeLastYear ? 0 : ncbPercent}
+                      onChange={(e) => setNcbPercent(Number(e.target.value))}
+                      className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono tabular-nums bg-white border border-slate-300 text-slate-900 disabled:opacity-50"
+                    >
+                      {CUSTOMER_NCB_SLABS.map((slab) => (
+                        <option key={slab} value={slab}>
+                          {slab}% NCB
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Optional Customer Notes */}
+              <div className="pt-4 border-t border-slate-200">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Additional Preferences / Add-on Notes (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Preferred insurer, engine protect / RSA add-ons, or best time for supervisor call..."
+                  className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                />
+              </div>
+
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-slate-500">
+                  Routed directly to the Insurance Supervisor queue upon submission.
+                </p>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-6 py-3 rounded-xl bg-[#E5091B] hover:bg-[#C80818] disabled:opacity-60 text-white text-sm font-semibold shadow-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                      Submitting...
+                    </>
+                  ) : (
+                    <>
+                      Submit Insurance Request
+                      <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Right Column: Live Insurance Requests & Supervisor Updates */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-[#171717]">My Insurance Requests &amp; Policy Updates</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Updated live by our Insurance Supervisor desk.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={refreshing}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                  Refresh
+                </button>
+              </div>
+
+              <div className="p-4 space-y-4 max-h-[760px] overflow-y-auto">
+                {insuranceLeads.length === 0 ? (
+                  <div className="py-10 px-4 text-center space-y-2">
+                    <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                      <FileCheck2 className="w-5 h-5" strokeWidth={1.75} />
+                    </div>
+                    <p className="text-sm font-bold text-slate-800">No insurance requests submitted yet</p>
+                    <p className="text-xs text-slate-500 max-w-xs mx-auto">
+                      Fill out the car insurance form to send your details to our Insurance Supervisor. Your quotes and issued policy will appear right here.
+                    </p>
+                  </div>
+                ) : (
+                  insuranceLeads.map((lead) => {
+                    const meta = LEAD_STATUS_META[lead.status] || LEAD_STATUS_META.new;
+                    const insurer = lead.insurerName || lead.policyDetails?.insurerPartner || '';
+                    const premium = Number(lead.quotedPremium || lead.policyDetails?.quotedPremium || 0);
+                    const idv = Number(lead.idvAmount || 0);
+                    const policyNo = lead.policyNumber || lead.policyDetails?.policyNumber || '';
+                    const carTitle =
+                      [lead.carMake, lead.carModel, lead.carVariant].filter(Boolean).join(' ') ||
+                      lead.vehicleDetails?.makeModelVariant ||
+                      lead.vehicleModel ||
+                      'Car Insurance';
+                    const hasSupervisorUpdate = Boolean(
+                      insurer || premium > 0 || idv > 0 || policyNo || lead.lastOtpNote || lead.status !== 'new'
+                    );
+
+                    return (
+                      <div
+                        key={lead._id || lead.leadCode}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[11px] font-bold text-slate-500">
+                                {lead.leadCode || 'INS'}
+                              </span>
+                              <span className="font-mono text-xs font-extrabold text-[#0B2545]">
+                                {lead.vehicleRegNo}
+                              </span>
+                            </div>
+                            <h3 className="text-sm font-bold text-[#171717] mt-0.5">{carTitle}</h3>
+                            <p className="text-xs text-slate-500">
+                              {lead.policyType || lead.inquiryType || 'Renewal'} · {lead.planType || 'Comprehensive'} ·{' '}
+                              {lead.fuelType || 'Petrol'} {lead.regYear ? `(${lead.regYear})` : ''} · NCB {lead.ncbPercent ?? 0}%
+                            </p>
+                          </div>
+                          <span className={`px-2.5 py-1 rounded-md border text-[11px] font-bold shrink-0 ${meta.tone}`}>
+                            {meta.label}
+                          </span>
+                        </div>
+
+                        {/* 5-Stage Progress Bar */}
+                        {meta.step > 0 && (
+                          <div className="grid grid-cols-5 gap-1">
+                            {[1, 2, 3, 4, 5].map((s) => (
+                              <div
+                                key={s}
+                                className={`h-1.5 rounded-full ${
+                                  s <= meta.step ? 'bg-[#0B2545]' : 'bg-slate-200'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Supervisor Updates Panel */}
+                        <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2">
+                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            <span>Supervisor Updates</span>
+                            <span className="inline-flex items-center gap-1 font-normal normal-case text-slate-400">
+                              <Clock className="w-3 h-3" strokeWidth={1.75} />
+                              {lead.updatedAt ? new Date(lead.updatedAt).toLocaleDateString('en-IN') : 'Just now'}
+                            </span>
+                          </div>
+
+                          {!hasSupervisorUpdate ? (
+                            <p className="text-xs text-slate-500 leading-relaxed">
+                              Waiting for Insurance Supervisor review. Once updated, your partner insurer, IDV, quoted premium, and policy number will appear here automatically.
+                            </p>
+                          ) : (
+                            <div className="space-y-2 text-xs">
+                              <div className="grid grid-cols-2 gap-2.5">
+                                <div>
+                                  <span className="text-slate-500 block text-[11px]">Partner Insurer</span>
+                                  <span className="font-bold text-slate-900">{insurer || 'Reviewing partners'}</span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500 block text-[11px]">Quoted / Final Premium</span>
+                                  <span className="font-mono font-bold text-slate-900">
+                                    {premium > 0 ? `₹${premium.toLocaleString('en-IN')}` : 'Pending quote'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500 block text-[11px]">Insured Value (IDV)</span>
+                                  <span className="font-mono font-semibold text-slate-900">
+                                    {idv > 0 ? `₹${idv.toLocaleString('en-IN')}` : 'To be confirmed'}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500 block text-[11px]">Policy Number</span>
+                                  <span className="font-mono font-semibold text-emerald-700">
+                                    {policyNo || 'Pending issuance'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {lead.nextExpiryDate && (
+                                <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between">
+                                  <span className="text-slate-500">Policy Valid Until</span>
+                                  <span className="font-mono font-bold text-slate-900">{lead.nextExpiryDate}</span>
+                                </div>
+                              )}
+
+                              {Array.isArray(lead.addons) && lead.addons.length > 0 && (
+                                <div className="pt-1.5 border-t border-slate-100">
+                                  <span className="text-slate-500 block text-[11px] mb-1">Included Add-Ons</span>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {lead.addons.map((addon) => (
+                                      <span
+                                        key={addon}
+                                        className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium"
+                                      >
+                                        {addon}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {(lead.lastOtpNote || lead.notes) && (
+                                <div className="pt-1.5 border-t border-slate-100 text-slate-600">
+                                  <span className="font-semibold text-slate-800">Desk Note: </span>
+                                  {lead.lastOtpNote || lead.notes}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
-
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-                <button onClick={() => alert(`Viewing ${pol.documentName} (demo).`)} className="px-3.5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold">
-                  View Policy Document
-                </button>
-                <button onClick={() => alert(`Downloading ${pol.documentName} (demo).`)} className="px-3.5 py-2 rounded-xl border text-xs font-semibold">
-                  Download Document
-                </button>
-                <Link to="/support" className="px-3.5 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">
-                  Renew Insurance
-                </Link>
-              </div>
             </div>
-          ))}
+          </div>
         </div>
-          </>
-        )}
       </div>
     </div>
   );

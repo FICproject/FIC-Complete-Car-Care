@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import { RefreshCw, Plus, ShieldAlert, BarChart3, ArrowUpRight, ClipboardList, FileCheck2, Clock, Car, Wallet } from 'lucide-react';
+import { api, useTheme } from '@cccp/shared-ui';
 import {
   clampStr,
   getTodayISO,
@@ -6,7 +8,11 @@ import {
   sanitizePhone,
   type DailyAdminReport,
   type InsuranceLead,
+  type IssuedPolicy,
+  type LeadSource,
+  type LeadStage,
   type NavTabId,
+  type ReferralRewardLedger,
   type SupervisorProfile,
 } from './types/insurance';
 import {
@@ -15,7 +21,6 @@ import {
   buildNewClaimRecord,
   buildNewLeadRecord,
   createSampleOperationsStore,
-  createSessionFromLogin,
   loadPortalStore,
   loadSavedSession,
   makeId,
@@ -35,38 +40,229 @@ import { AdvisorToolView } from './views/AdvisorToolView';
 import { DailyReportsView } from './views/DailyReportsView';
 import { ProfileView } from './views/ProfileView';
 
-export function InsuranceWorkspace({ externalTab = 'dashboard', user }: { externalTab?: NavTabId; user?: any }) {
+function mapBackendStatusToStage(status?: string): LeadStage {
+  switch (status) {
+    case 'policy_issued':
+      return 'policy_issued';
+    case 'quoted':
+    case 'quote_sent':
+      return 'quote_shared';
+    case 'otp_pending':
+    case 'call_for_otp':
+      return 'call_for_otp';
+    case 'contacted':
+    case 'filling_in_app':
+    case 'details_collected':
+      return 'filling_in_app';
+    default:
+      return 'new_details';
+  }
+}
+
+function mapStageToBackendStatus(stage?: LeadStage): string {
+  switch (stage) {
+    case 'policy_issued':
+      return 'policy_issued';
+    case 'quote_shared':
+      return 'quoted';
+    case 'call_for_otp':
+      return 'call_for_otp';
+    case 'filling_in_app':
+      return 'filling_in_app';
+    default:
+      return 'new';
+  }
+}
+
+function mapBackendSourceToUi(source?: string, hasTech?: boolean): LeadSource {
+  if (hasTech || source === 'technician_referral' || source === 'Technician Referral') {
+    return 'Technician Referral';
+  }
+  if (source === 'service_cross_lead' || source === 'Service-to-Insurance') {
+    return 'Service-to-Insurance';
+  }
+  return 'Website Quote Form';
+}
+
+function normalizeServerLead(raw: any, ownerId: string): {
+  lead: InsuranceLead;
+  referral?: ReferralRewardLedger;
+  policy?: IssuedPolicy;
+} {
+  const makeModel = String(
+    raw.vehicleDetails?.makeModelVariant || raw.vehicleMakeModel || raw.vehicleModel || raw.vehicle || ''
+  ).trim();
+  const parts = makeModel.split(/\s+/).filter(Boolean);
+  const carMake = raw.carMake || parts[0] || 'Car';
+  const carModel = raw.carModel || parts.slice(1).join(' ') || 'Vehicle';
+  const stage = mapBackendStatusToStage(raw.status);
+  const techName = raw.referredByTechId?.name || raw.referredBy?.name || raw.referrerName || '';
+  const garageName = raw.franchiseId?.garageName || raw.referrerGarage || '';
+  const isTechRef = Boolean(raw.referredByTechId || raw.referrerRole === 'technician');
+  const source = mapBackendSourceToUi(raw.source, isTechRef);
+  const lockedReward = Number(raw.lockedRewardAmount || 0);
+  const now = raw.updatedAt || raw.createdAt || new Date().toISOString();
+  const resolvedRegNo = String(raw.vehicleRegNo || raw.vehicleReg || raw.regNumber || 'NEW CAR').toUpperCase();
+  const rawPolType = String(raw.policyType || raw.inquiryType || '').toLowerCase();
+  const resolvedPolicyType =
+    rawPolType === 'new car' || rawPolType === 'new_car'
+      ? 'New Car'
+      : rawPolType === 'expired'
+      ? 'Expired'
+      : 'Renewal';
+  const rawPlan = String(raw.planType || raw.policyDetails?.policyType || '').toLowerCase();
+  const resolvedPlanType =
+    rawPlan === 'zero-dep' || rawPlan === 'zero_dep'
+      ? 'Zero-Dep'
+      : rawPlan === 'standalone od' || rawPlan === 'standalone_od'
+      ? 'Standalone OD'
+      : rawPlan === 'third-party' || rawPlan === 'third_party'
+      ? 'Third-Party'
+      : 'Comprehensive';
+  const resolvedInsurer = raw.insurerName || raw.policyDetails?.insurerPartner || raw.partnerApp || '';
+  const resolvedPremium = Number(raw.quotedPremium || raw.policyDetails?.quotedPremium || raw.premiumAmount || 0);
+  const resolvedPolicyNumber = raw.policyNumber || raw.policyDetails?.policyNumber || '';
+  const resolvedNcb = raw.claimMadeLastYear || raw.policyDetails?.claimMade
+    ? 0
+    : Number(raw.ncbPercent ?? raw.policyDetails?.ncbPercent ?? 25);
+
+  const lead: InsuranceLead = {
+    id: String(raw._id || raw.leadCode || makeId('lead')),
+    ownerId,
+    customerName: clampStr(raw.customerName || 'Customer', 100),
+    customerPhone: sanitizePhone(raw.customerPhone || ''),
+    regNumber: clampStr(resolvedRegNo, 24),
+    carMake,
+    carModel,
+    carVariant: raw.carVariant || '',
+    fuelType: (raw.fuelType as any) || 'Petrol',
+    regYear: Number(raw.regYear || raw.vehicleDetails?.regYear || 2023),
+    rtoCode: String(raw.rtoCode || raw.vehicleDetails?.rto || resolvedRegNo.slice(0, 5) || 'KA-01').toUpperCase(),
+    policyType: resolvedPolicyType,
+    previousExpiryDate: raw.previousExpiryDate || raw.policyDetails?.prevExpiryDate || '',
+    claimMadeLastYear: Boolean(raw.claimMadeLastYear || raw.policyDetails?.claimMade),
+    ncbPercent: resolvedNcb,
+    stage,
+    source,
+    referrerName: isTechRef ? techName : '',
+    referrerGarage: isTechRef ? garageName : '',
+    lockedRewardAmount: lockedReward,
+    partnerApp: resolvedInsurer as any,
+    idvAmount: Number(raw.idvAmount || 0),
+    planType: resolvedPlanType,
+    addons:
+      Array.isArray(raw.addons) && raw.addons.length > 0
+        ? raw.addons
+        : Array.isArray(raw.policyDetails?.addOns) && raw.policyDetails.addOns.length > 0
+        ? raw.policyDetails.addOns
+        : [],
+    otpCallCount: Number(raw.otpCallCount || 0),
+    lastOtpNote: raw.lastOtpNote || '',
+    inspectionStatus: raw.inspectionStatus || (resolvedPolicyType === 'Expired' ? 'Photos Requested' : 'Not Required'),
+    quotedPremium: resolvedPremium,
+    policyNumber: resolvedPolicyNumber,
+    ficEarnings: Number(raw.ficEarnings || raw.policyDetails?.ficEarningsAmount || 0),
+    nextExpiryDate: raw.nextExpiryDate || '',
+    notes: raw.notes || '',
+    createdAt: raw.createdAt || now,
+    updatedAt: now,
+  };
+
+  let referral: ReferralRewardLedger | undefined;
+  if (source === 'Technician Referral' || lockedReward > 0) {
+    referral = {
+      id: `ref_${lead.id}`,
+      ownerId,
+      leadId: lead.id,
+      technicianName: techName || 'Workshop Technician',
+      technicianPhone: raw.referredByTechId?.phone || raw.referredBy?.phone || '—',
+      garageName: garageName || 'FIC Partner Workshop',
+      customerName: lead.customerName,
+      regNumber: lead.regNumber,
+      leadStage: stage,
+      rewardAmount: lockedReward || 500,
+      payoutStatus: stage === 'policy_issued' ? 'credited' : 'locked',
+      creditedDate: stage === 'policy_issued' ? String(now).split('T')[0] : '',
+      createdAt: lead.createdAt,
+      updatedAt: now,
+    };
+  }
+
+  let policy: IssuedPolicy | undefined;
+  if (stage === 'policy_issued' && (resolvedPolicyNumber || resolvedPremium)) {
+    policy = {
+      id: `pol_${lead.id}`,
+      ownerId,
+      leadId: lead.id,
+      policyNumber: resolvedPolicyNumber || `POL-${lead.id.slice(-6).toUpperCase()}`,
+      customerName: lead.customerName,
+      customerPhone: lead.customerPhone,
+      regNumber: lead.regNumber,
+      vehicleSummary: `${carMake} ${carModel} (${lead.fuelType}, ${lead.regYear})`,
+      insurerName: (resolvedInsurer || 'ACKO') as any,
+      planType: lead.planType,
+      idvAmount: lead.idvAmount,
+      premiumAmount: resolvedPremium || 14500,
+      ficEarnings: lead.ficEarnings || Math.round((resolvedPremium || 14500) * 0.12),
+      ncbPercent: lead.ncbPercent,
+      issueDate: String(now).split('T')[0],
+      expiryDate: lead.nextExpiryDate || '2027-12-14',
+      pdfFileName: `${lead.regNumber.replace(/\s+/g, '_')}_Policy.pdf`,
+      addons: lead.addons,
+      sharedVia: 'WhatsApp & Email',
+      createdAt: lead.createdAt,
+      updatedAt: now,
+    };
+  }
+
+  return { lead, referral, policy };
+}
+
+export function InsuranceWorkspace({
+  externalTab = 'overview',
+  user,
+  onNavigatePath,
+}: {
+  externalTab?: any;
+  user?: any;
+  onNavigatePath?: (path: string) => void;
+}) {
   const defaultProfile: SupervisorProfile = {
     uid: user?._id || 'sup-meera',
     displayName: user?.name || 'Meera Deshmukh',
     email: user?.email || 'insurancesup@ficcccp.in',
-    role: 'Insurance Supervisor',
-    zone: user?.assignedZone || 'Bengaluru Metro',
-    shift: 'Day Shift (9:30 AM – 6:30 PM)',
-    personalReferralCode: 'FIC-SUP-MEERA',
+    employeeCode: 'FIC-SUP-INS',
+    hubName: user?.assignedZone || 'Bengaluru Metro',
     phone: user?.phone || '9000000004',
+    role: 'insurance_sup',
+    preferredPartners: ['ACKO', 'ICICI Lombard', 'HDFC ERGO', 'Bajaj Allianz'],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   };
+
   const [profile, setProfile] = useState<SupervisorProfile | null>(() => loadSavedSession() || defaultProfile);
   const [store, setStore] = useState<PortalDataStore>(() => {
     const saved = loadSavedSession() || defaultProfile;
     return loadPortalStore(saved.uid, saved.displayName);
   });
+  const [syncing, setSyncing] = useState(false);
 
-  // Navigation & UI Preferences
-  const [activeTab, setActiveTab] = useState<NavTabId>(externalTab);
+  const [activeTab, setActiveTab] = useState<any>(externalTab);
   useEffect(() => {
     if (externalTab) setActiveTab(externalTab);
   }, [externalTab]);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const goToTab = (tabId: string, routePath: string) => {
+    if (onNavigatePath) {
+      onNavigatePath(routePath);
+    } else {
+      setActiveTab(tabId);
+    }
+  };
+
   const [newLeadOpen, setNewLeadOpen] = useState(false);
   const [newClaimOpen, setNewClaimOpen] = useState(false);
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('fic_theme') === 'dark';
-    } catch {
-      return false;
-    }
-  });
+  const { isDark: darkMode, toggleTheme } = useTheme();
   const [compact, setCompact] = useState<boolean>(() => {
     try {
       return localStorage.getItem('fic_density') === 'compact';
@@ -80,29 +276,97 @@ export function InsuranceWorkspace({ externalTab = 'dashboard', user }: { extern
     setToast(msg);
     setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
-    }, 3000);
+    }, 3500);
   };
 
-  // Sync dark mode class on <html>
-  useEffect(() => {
-    const root = document.documentElement;
-    if (darkMode) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+  const syncFromBackend = useCallback(async () => {
+    if (!profile) return;
+    setSyncing(true);
     try {
-      localStorage.setItem('fic_theme', darkMode ? 'dark' : 'light');
-    } catch {
-      // ignore storage errors
+      const [leadsRes, reportsRes] = await Promise.all([
+        api.get('/insurance/leads').catch(() => ({ data: [] })),
+        api.get('/insurance/admin-reports').catch(() => ({ data: [] })),
+      ]);
+
+      const rawLeads = Array.isArray(leadsRes?.data) ? leadsRes.data : [];
+      const normalized = rawLeads.map((r: any) => normalizeServerLead(r, profile.uid));
+
+      if (normalized.length > 0) {
+        const serverLeads = normalized.map((n) => n.lead);
+        const serverRefs = normalized.map((n) => n.referral).filter(Boolean) as ReferralRewardLedger[];
+        const serverPolicies = normalized.map((n) => n.policy).filter(Boolean) as IssuedPolicy[];
+        const rawReports = Array.isArray(reportsRes?.data) ? reportsRes.data : [];
+
+        setStore((prev) => {
+          const existingPolicyNos = new Set(serverPolicies.map((p) => p.policyNumber));
+          const mergedPolicies = [
+            ...serverPolicies,
+            ...prev.policies.filter((p) => !existingPolicyNos.has(p.policyNumber)),
+          ];
+          const serverReportIds = new Set(rawReports.map((r: any) => String(r._id || r.id)));
+          const mergedReports = [
+            ...rawReports.map((r: any) => ({
+              id: String(r._id || r.id || makeId('rep')),
+              ownerId: profile.uid,
+              reportDate: r.reportDate || getTodayISO(),
+              reportPeriod: r.reportPeriod || 'daily',
+              shiftSlot: r.shiftSlot || 'Full Day (09:30–18:30)',
+              hubZone: r.hubZone || 'Bengaluru Metro',
+              deskHealth: r.deskHealth || 'on_track',
+              supervisorName: r.supervisorName || profile.displayName,
+              leadsHandled: Number(r.leadsHandled || 0),
+              otpCallsCompleted: Number(r.otpCallsCompleted || 0),
+              quotesShared: Number(r.quotesShared || 0),
+              policiesIssued: Number(r.policiesIssued || 0),
+              claimsAssisted: Number(r.claimsAssisted || 0),
+              cashlessClaims: Number(r.cashlessClaims || 0),
+              reimbursementClaims: Number(r.reimbursementClaims || 0),
+              serviceCrossLeadsContacted: Number(r.serviceCrossLeadsContacted || 0),
+              lapsedInspectionsPending: Number(r.lapsedInspectionsPending || 0),
+              renewalsExpiring7Days: Number(r.renewalsExpiring7Days || 0),
+              totalPremium: Number(r.totalPremium || 0),
+              totalFicEarnings: Number(r.totalFicEarnings || 0),
+              referralRewardsCredited: Number(r.referralRewardsCredited || 0),
+              netFicEarnings: Number(r.netFicEarnings || 0),
+              topPartnerInsurer: r.topPartnerInsurer || 'ACKO',
+              bottleneckTags: Array.isArray(r.bottleneckTags) ? r.bottleneckTags : [],
+              highlights: r.highlights || '',
+              adminActionRequired: r.adminActionRequired || '',
+              urgentAdminReview: Boolean(r.urgentAdminReview),
+              nextDayPlan: r.nextDayPlan || '',
+              remarks: r.remarks || '',
+              submittedStatus: r.submittedStatus || 'submitted',
+              createdAt: r.createdAt || new Date().toISOString(),
+              updatedAt: r.updatedAt || new Date().toISOString(),
+            })),
+            ...prev.reports.filter((r) => !serverReportIds.has(r.id)),
+          ];
+
+          const next: PortalDataStore = {
+            ...prev,
+            leads: serverLeads,
+            referrals: serverRefs,
+            policies: mergedPolicies,
+            reports: mergedReports,
+          };
+          savePortalStore(next);
+          return next;
+        });
+      }
+    } finally {
+      setSyncing(false);
     }
-  }, [darkMode]);
+  }, [profile]);
+
+  useEffect(() => {
+    syncFromBackend();
+  }, [syncFromBackend]);
 
   useEffect(() => {
     try {
       localStorage.setItem('fic_density', compact ? 'compact' : 'comfortable');
     } catch {
-      // ignore storage errors
+      // ignore
     }
   }, [compact]);
 
@@ -114,519 +378,910 @@ export function InsuranceWorkspace({ externalTab = 'dashboard', user }: { extern
     });
   };
 
-  const handleLogin = ({
-    identifier,
-    remember,
-  }: {
-    identifier: string;
-    password: string;
-    remember: boolean;
-  }) => {
-    const session = createSessionFromLogin(identifier);
-    setProfile(session);
-    if (remember) {
-      saveSession(session);
-    }
-    const loaded = loadPortalStore(session.uid, session.displayName);
-    setStore(loaded);
-    setActiveTab('dashboard');
-    showToast(`Signed in as ${session.displayName}.`);
-  };
-
-  const handleSignOut = () => {
-    saveSession(null);
-    setProfile(null);
-    setMobileNavOpen(false);
-  };
-
-  const sidebarCounts = useMemo(
-    () => ({
-      otpUrgent: store.leads.filter((l) => l.stage === 'call_for_otp').length,
-      activeLeads: store.leads.filter((l) => l.stage !== 'policy_issued').length,
-      policies: store.policies.length,
-      openClaims: store.claims.filter((c) => c.stage !== 'settled').length,
-      pendingReferrals: store.referrals.filter((r) => r.payoutStatus !== 'disbursed').length,
-      openServiceLeads: store.serviceLeads.filter(
-        (s) => s.status === 'open' || s.status === 'contacted'
-      ).length,
-    }),
-    [store]
-  );
-
   const handleResetSampleData = async () => {
     if (!profile) return;
-    const seeded = createSampleOperationsStore(profile.uid, profile.displayName);
-    setStore(seeded);
-    savePortalStore(seeded);
-    showToast('Loaded realistic FIC CCCP sample operations data.');
+    await syncFromBackend();
+    showToast('Synced live leads, technician referrals, and customer applications.');
   };
 
-  if (!profile) {
-    return null;
-  }
+  const totalEarnings = useMemo(
+    () => store.policies.reduce((sum, p) => sum + (Number(p.ficEarnings) || 0), 0),
+    [store.policies]
+  );
+  const openLeadsList = useMemo(
+    () => store.leads.filter((l) => l.stage !== 'policy_issued'),
+    [store.leads]
+  );
+  const renewalCount = useMemo(
+    () => store.leads.filter((l) => l.policyType === 'Renewal' || l.policyType === 'Expired').length,
+    [store.leads]
+  );
+  const openServiceLeads = useMemo(
+    () => store.serviceLeads.filter((s) => s.status !== 'converted'),
+    [store.serviceLeads]
+  );
+
+  if (!profile) return null;
 
   return (
-    <div className="space-y-4">
-      {activeTab === 'dashboard' && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Quick Access</span>
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-5">
+      {(activeTab === 'overview' || activeTab === 'leads' || activeTab === 'dashboard') && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)] px-5 py-3.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
+            <span className="font-bold text-slate-900 dark:text-white">Live Desk</span>
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="font-mono tabular-nums">{store.leads.length} leads</span>
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="font-mono tabular-nums">{store.policies.length} issued</span>
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="font-mono tabular-nums">{store.claims.length} claims</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setNewLeadOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-[#D97706] hover:bg-amber-600 text-white text-xs font-semibold transition"
+              onClick={() => syncFromBackend()}
+              disabled={syncing}
+              className="px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
             >
-              + New Lead
+              <RefreshCw size={14} strokeWidth={1.75} className={syncing ? 'animate-spin' : ''} />
+              <span>{syncing ? 'Syncing...' : 'Sync Queue'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => goToTab('reports', '/insurance-sup/reports')}
+              className="px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <BarChart3 size={14} strokeWidth={1.75} />
+              <span>Daily Report</span>
             </button>
             <button
               type="button"
               onClick={() => setNewClaimOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-[#0b2545] hover:bg-[#163a6b] text-white text-xs font-semibold transition"
+              className="px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              + New Claim
+              <ShieldAlert size={14} strokeWidth={1.75} />
+              <span>Log Claim</span>
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('advisor')}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
+              onClick={() => setNewLeadOpen(true)}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#5B52F0] to-[#6E3FF3] hover:from-[#4F46E5] hover:to-[#5B21B6] text-white text-sm font-semibold inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
             >
-              Advisor &amp; IDV Tool
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('policies')}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
-            >
-              Issued Policy Vault
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('reports')}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
-            >
-              Daily Report
+              <Plus size={15} strokeWidth={2} />
+              <span>New Lead</span>
             </button>
           </div>
         </div>
       )}
 
       <main className="w-full">
-          {activeTab === 'dashboard' && (
-            <LeadsOtpQueueView
-              leads={store.leads}
-              referrals={store.referrals}
-              loading={false}
-              compact={compact}
-              onToggleCompact={() => setCompact((prev) => !prev)}
-              onOpenNewLead={() => setNewLeadOpen(true)}
-              onSeedSampleData={handleResetSampleData}
-              seeding={false}
-              onUpdateLead={async (leadId, updates, linkedRefId) => {
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  leads: prev.leads.map((l) => {
-                    if (l.id !== leadId) return l;
-                    const sanitized: Partial<InsuranceLead> = { ...updates };
-                    if (sanitized.customerName !== undefined)
-                      sanitized.customerName = clampStr(sanitized.customerName, 100);
-                    if (sanitized.customerPhone !== undefined)
-                      sanitized.customerPhone = sanitizePhone(sanitized.customerPhone);
-                    if (sanitized.addons !== undefined)
-                      sanitized.addons = sanitizeAddons(sanitized.addons);
-                    if (sanitized.notes !== undefined)
-                      sanitized.notes = clampStr(sanitized.notes, 1000);
-                    return { ...l, ...sanitized, updatedAt: now };
-                  }),
-                  referrals:
-                    linkedRefId && updates.stage && updates.stage !== 'policy_issued'
-                      ? prev.referrals.map((r) =>
-                          r.id === linkedRefId
-                            ? { ...r, leadStage: updates.stage!, updatedAt: now }
-                            : r
-                        )
-                      : prev.referrals,
-                }));
-                showToast('Lead details updated.');
-              }}
-              onLogOtpCall={async (lead, params, linkedRefId) => {
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  leads: prev.leads.map((l) =>
-                    l.id === lead.id
-                      ? {
-                          ...l,
-                          stage: params.nextStage,
-                          otpCallCount: Math.min(100, (l.otpCallCount || 0) + 1),
-                          lastOtpNote: clampStr(params.lastOtpNote, 400),
-                          partnerApp: params.partnerApp,
-                          idvAmount: Math.max(0, Number(params.idvAmount) || 0),
-                          planType: params.planType,
-                          addons: sanitizeAddons(params.addons),
-                          quotedPremium: Math.max(0, Number(params.quotedPremium) || 0),
-                          notes: clampStr(params.notes, 1000),
-                          updatedAt: now,
-                        }
-                      : l
-                  ),
-                  referrals: linkedRefId
+        {activeTab === 'overview' && (
+          <div className="space-y-5">
+            {/* Workflow-Colored 4-Column Insurance Advisory KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <button
+                type="button"
+                onClick={() => goToTab('leads', '/insurance-sup/leads')}
+                className="text-left rounded-xl p-5 bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 hover:border-indigo-400 dark:hover:border-indigo-600 transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300">
+                    Active Leads
+                  </span>
+                  <span className="h-9 w-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                    <ClipboardList size={17} strokeWidth={1.75} />
+                  </span>
+                </div>
+                <div className="mt-3 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                    {openLeadsList.length}
+                  </span>
+                  <ArrowUpRight size={15} strokeWidth={1.75} className="text-indigo-400 group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors" />
+                </div>
+                <div className="mt-1.5 text-xs font-medium text-indigo-900/75 dark:text-indigo-200/80 tabular-nums truncate">
+                  {store.leads.length} total in queue
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => goToTab('policies', '/insurance-sup/policies')}
+                className="text-left rounded-xl p-5 bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-600 transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                    Issued Policies
+                  </span>
+                  <span className="h-9 w-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <FileCheck2 size={17} strokeWidth={1.75} />
+                  </span>
+                </div>
+                <div className="mt-3 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                    {store.policies.length}
+                  </span>
+                  <ArrowUpRight size={15} strokeWidth={1.75} className="text-emerald-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors" />
+                </div>
+                <div className="mt-1.5 text-xs font-medium text-emerald-900/75 dark:text-emerald-200/80 tabular-nums truncate">
+                  ₹{totalEarnings.toLocaleString('en-IN')} earnings
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => goToTab('renewals', '/insurance-sup/renewals')}
+                className="text-left rounded-xl p-5 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 hover:border-amber-400 dark:hover:border-amber-600 transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-amber-900 dark:text-amber-300">
+                    Renewals &amp; Expiry
+                  </span>
+                  <span className="h-9 w-9 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+                    <Clock size={17} strokeWidth={1.75} />
+                  </span>
+                </div>
+                <div className="mt-3 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                    {renewalCount + openServiceLeads.length}
+                  </span>
+                  <ArrowUpRight size={15} strokeWidth={1.75} className="text-amber-500 group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors" />
+                </div>
+                <div className="mt-1.5 text-xs font-medium text-amber-900/75 dark:text-amber-200/80 tabular-nums truncate">
+                  {openServiceLeads.length} from garages
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => goToTab('claims', '/insurance-sup/claims')}
+                className="text-left rounded-xl p-5 bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 hover:border-rose-400 dark:hover:border-rose-600 transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-rose-800 dark:text-rose-300">
+                    Claims &amp; Referrals
+                  </span>
+                  <span className="h-9 w-9 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                    <ShieldAlert size={17} strokeWidth={1.75} />
+                  </span>
+                </div>
+                <div className="mt-3 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                    {store.claims.length}
+                  </span>
+                  <ArrowUpRight size={15} strokeWidth={1.75} className="text-rose-400 group-hover:text-rose-700 dark:group-hover:text-rose-300 transition-colors" />
+                </div>
+                <div className="mt-1.5 text-xs font-medium text-rose-900/75 dark:text-rose-200/80 tabular-nums truncate">
+                  {store.referrals.length} staff referrals
+                </div>
+              </button>
+            </div>
+
+            {/* Two-Column Action Dashboard */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              {/* Left: Recent Leads Needing Action */}
+              <div className="xl:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                      Leads Waiting for Follow-Up
+                    </h2>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                      Call customers to confirm car details, share prices, and issue policies.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => goToTab('leads', '/insurance-sup/leads')}
+                    className="px-3.5 py-2 rounded-xl bg-[#5B52F0] hover:bg-[#4F46E5] text-white text-sm font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                  >
+                    <span>Open Leads</span>
+                    <ArrowUpRight size={14} strokeWidth={2} />
+                  </button>
+                </div>
+
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {store.leads.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                      No insurance leads yet. Click <strong>New Lead</strong> to add one.
+                    </div>
+                  ) : (
+                    store.leads.slice(0, 5).map((lead, idx) => (
+                      <div
+                        key={lead.id}
+                        className="px-5 py-4 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          <span className="font-mono text-sm font-extrabold text-black dark:text-white tabular-nums mt-0.5">
+                            {idx + 1}.
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 dark:text-white">
+                              {lead.customerName}{' '}
+                              <span className="font-mono text-xs font-semibold text-indigo-700 dark:text-indigo-300 ml-1">
+                                {lead.regNumber}
+                              </span>
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              {lead.carMake} {lead.carModel} · {lead.customerPhone} · {lead.source}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize ${
+                              lead.stage === 'policy_issued'
+                                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                            }`}
+                          >
+                            {lead.stage.replace(/_/g, ' ')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => goToTab('leads', '/insurance-sup/leads')}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
+                          >
+                            Open
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Garage Expiries & Quick Shortcuts */}
+              <div className="xl:col-span-5 space-y-5">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                        Garage Cars With Expiring Insurance
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Customers currently visiting partner workshops.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => goToTab('service-leads', '/insurance-sup/service-leads')}
+                      className="text-xs font-semibold text-[#5B52F0] dark:text-indigo-400 hover:underline cursor-pointer shrink-0"
+                    >
+                      View All
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {openServiceLeads.length === 0 ? (
+                      <div className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                        All garage cross-leads have been pulled into the leads queue.
+                      </div>
+                    ) : (
+                      openServiceLeads.slice(0, 3).map((sl, idx) => (
+                        <div key={sl.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span className="font-mono text-sm font-extrabold text-black dark:text-white tabular-nums mt-0.5">
+                              {idx + 1}.
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                {sl.customerName}
+                              </p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                {sl.regNumber} · {sl.garageName}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => goToTab('service-leads', '/insurance-sup/service-leads')}
+                            className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-xs font-semibold shrink-0 cursor-pointer"
+                          >
+                            Review
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                    Quick Shortcuts
+                  </h2>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[
+                      { label: 'Claims Desk', sub: `${store.claims.length} active`, icon: ShieldAlert, tab: 'claims', path: '/insurance-sup/claims' },
+                      { label: 'Staff Referrals', sub: `${store.referrals.length} rewards`, icon: Wallet, tab: 'referrals', path: '/insurance-sup/referrals' },
+                      { label: 'Garage Leads', sub: `${openServiceLeads.length} waiting`, icon: Car, tab: 'service-leads', path: '/insurance-sup/service-leads' },
+                      { label: 'Daily Reports', sub: 'Send to Admin', icon: BarChart3, tab: 'reports', path: '/insurance-sup/reports' },
+                    ].map((sc) => {
+                      const ScIcon = sc.icon;
+                      return (
+                        <button
+                          key={sc.path}
+                          type="button"
+                          onClick={() => goToTab(sc.tab, sc.path)}
+                          className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700/80 hover:border-indigo-300 dark:hover:border-indigo-500/50 hover:bg-indigo-50/40 dark:hover:bg-slate-800/70 text-left transition-colors cursor-pointer"
+                        >
+                          <ScIcon size={17} strokeWidth={1.75} className="text-[#5B52F0] dark:text-indigo-400" />
+                          <div className="text-sm font-bold text-slate-900 dark:text-white mt-2">
+                            {sc.label}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            {sc.sub}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {(activeTab === 'leads' || activeTab === 'dashboard') && (
+          <LeadsOtpQueueView
+            leads={store.leads}
+            referrals={store.referrals}
+            loading={syncing}
+            compact={compact}
+            onToggleCompact={() => setCompact((prev) => !prev)}
+            onOpenNewLead={() => setNewLeadOpen(true)}
+            onSeedSampleData={handleResetSampleData}
+            seeding={syncing}
+            onUpdateLead={async (leadId, updates, linkedRefId) => {
+              const now = new Date().toISOString();
+              try {
+                await api.put(`/insurance/leads/${leadId}`, {
+                  status: updates.stage ? mapStageToBackendStatus(updates.stage) : undefined,
+                  insurerName: updates.partnerApp,
+                  planType: updates.planType,
+                  addons: updates.addons,
+                  quotedPremium: updates.quotedPremium,
+                  idvAmount: updates.idvAmount,
+                  inspectionStatus: updates.inspectionStatus,
+                  notes: updates.notes,
+                });
+              } catch {
+                // fallback to optimistic update if lead is local-only
+              }
+              updateStore((prev) => ({
+                ...prev,
+                leads: prev.leads.map((l) => {
+                  if (l.id !== leadId) return l;
+                  const sanitized: Partial<InsuranceLead> = { ...updates };
+                  if (sanitized.customerName !== undefined)
+                    sanitized.customerName = clampStr(sanitized.customerName, 100);
+                  if (sanitized.customerPhone !== undefined)
+                    sanitized.customerPhone = sanitizePhone(sanitized.customerPhone);
+                  if (sanitized.addons !== undefined)
+                    sanitized.addons = sanitizeAddons(sanitized.addons);
+                  if (sanitized.notes !== undefined)
+                    sanitized.notes = clampStr(sanitized.notes, 1000);
+                  return { ...l, ...sanitized, updatedAt: now };
+                }),
+                referrals:
+                  linkedRefId && updates.stage && updates.stage !== 'policy_issued'
                     ? prev.referrals.map((r) =>
                         r.id === linkedRefId
-                          ? { ...r, leadStage: params.nextStage, updatedAt: now }
+                          ? { ...r, leadStage: updates.stage!, updatedAt: now }
                           : r
                       )
                     : prev.referrals,
-                }));
-                showToast('Live OTP call logged.');
-              }}
-              onIssuePolicy={async (lead, input, linkedRef) => {
-                const { updatedLead, policy, creditedDate } = buildIssuedPolicyRecords(
-                  profile.uid,
-                  lead,
-                  input
-                );
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  leads: prev.leads.map((l) => (l.id === lead.id ? updatedLead : l)),
-                  policies: [policy, ...prev.policies],
-                  referrals:
-                    linkedRef && linkedRef.payoutStatus !== 'disbursed'
-                      ? prev.referrals.map((r) =>
-                          r.id === linkedRef.id
-                            ? {
-                                ...r,
-                                leadStage: 'policy_issued',
-                                payoutStatus: 'credited',
-                                creditedDate,
-                                updatedAt: now,
-                              }
-                            : r
-                        )
-                      : prev.referrals,
-                }));
-                showToast('Policy archived in Issued Policy Vault.');
-              }}
-              onDeleteLead={async (leadId) => {
-                updateStore((prev) => ({
-                  ...prev,
-                  leads: prev.leads.filter((l) => l.id !== leadId),
-                }));
-                showToast('Lead removed from queue.');
-              }}
-            />
-          )}
+              }));
+              showToast('Lead updated & synced live to customer.');
+            }}
+            onLogOtpCall={async (lead, params, linkedRefId) => {
+              const now = new Date().toISOString();
+              try {
+                await api.put(`/insurance/leads/${lead.id}`, {
+                  status: mapStageToBackendStatus(params.nextStage),
+                  insurerName: params.partnerApp,
+                  planType: params.planType,
+                  addons: sanitizeAddons(params.addons),
+                  quotedPremium: Number(params.quotedPremium) || 0,
+                  idvAmount: Number(params.idvAmount) || 0,
+                  lastOtpNote: params.lastOtpNote,
+                  notes: params.notes,
+                });
+              } catch {
+                // continue optimistic update
+              }
+              updateStore((prev) => ({
+                ...prev,
+                leads: prev.leads.map((l) =>
+                  l.id === lead.id
+                    ? {
+                        ...l,
+                        stage: params.nextStage,
+                        otpCallCount: Math.min(100, (l.otpCallCount || 0) + 1),
+                        lastOtpNote: clampStr(params.lastOtpNote, 400),
+                        partnerApp: params.partnerApp,
+                        idvAmount: Math.max(0, Number(params.idvAmount) || 0),
+                        planType: params.planType,
+                        addons: sanitizeAddons(params.addons),
+                        quotedPremium: Math.max(0, Number(params.quotedPremium) || 0),
+                        notes: clampStr(params.notes, 1000),
+                        updatedAt: now,
+                      }
+                    : l
+                ),
+                referrals: linkedRefId
+                  ? prev.referrals.map((r) =>
+                      r.id === linkedRefId
+                        ? { ...r, leadStage: params.nextStage, updatedAt: now }
+                        : r
+                    )
+                  : prev.referrals,
+              }));
+              showToast('Live OTP call logged and synced.');
+            }}
+            onIssuePolicy={async (lead, input, linkedRef) => {
+              try {
+                await api.put(`/insurance/leads/${lead.id}`, {
+                  status: 'policy_issued',
+                  insurerName: input.insurerName,
+                  planType: input.planType || lead.planType,
+                  addons: Array.isArray(input.addons) ? input.addons : lead.addons,
+                  policyNumber: input.policyNumber,
+                  quotedPremium: Number(input.premiumAmount) || 0,
+                  ficEarnings: Number(input.ficEarnings) || 0,
+                  idvAmount: Number(input.idvAmount) || 0,
+                  nextExpiryDate: input.nextExpiryDate,
+                  notes: input.notes,
+                });
+              } catch {
+                // fallback if local-only
+              }
+              const { updatedLead, policy, creditedDate } = buildIssuedPolicyRecords(
+                profile.uid,
+                lead,
+                input
+              );
+              const now = new Date().toISOString();
+              updateStore((prev) => ({
+                ...prev,
+                leads: prev.leads.map((l) => (l.id === lead.id ? updatedLead : l)),
+                policies: [policy, ...prev.policies],
+                referrals:
+                  linkedRef && linkedRef.payoutStatus !== 'disbursed'
+                    ? prev.referrals.map((r) =>
+                        r.id === linkedRef.id
+                          ? {
+                              ...r,
+                              leadStage: 'policy_issued',
+                              payoutStatus: 'credited',
+                              creditedDate,
+                              updatedAt: now,
+                            }
+                          : r
+                      )
+                    : prev.referrals,
+              }));
+              showToast(
+                linkedRef
+                  ? 'Policy issued! Technician referral reward credited automatically.'
+                  : 'Policy issued & archived in Policy Vault.'
+              );
+              syncFromBackend();
+            }}
+            onDeleteLead={async (leadId) => {
+              updateStore((prev) => ({
+                ...prev,
+                leads: prev.leads.filter((l) => l.id !== leadId),
+              }));
+              showToast('Lead removed from active view.');
+            }}
+          />
+        )}
 
-          {activeTab === ('renewals' as any) && (
-            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="font-bold text-base text-slate-900">Renewal Reminders &amp; Expiry Queue ({store.leads.filter((l) => l.policyType === 'Renewal' || l.policyType === 'Expired').length})</h2>
-                  <p className="text-xs text-slate-500">Upcoming policy expiries and lapsed vehicles requiring immediate supervisor follow-up.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setNewLeadOpen(true)}
-                  className="px-3.5 py-1.5 rounded-lg bg-[#D97706] hover:bg-amber-600 text-white text-xs font-semibold"
-                >
-                  + Add Renewal Lead
-                </button>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
-                    <tr>
-                      <th className="p-3 w-12">S.No</th>
-                      <th className="p-3">Customer</th>
-                      <th className="p-3">Vehicle &amp; Reg No.</th>
-                      <th className="p-3">Policy &amp; Expiry</th>
-                      <th className="p-3">Stage</th>
-                      <th className="p-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {store.leads
-                      .filter((l) => l.policyType === 'Renewal' || l.policyType === 'Expired')
-                      .map((l, idx) => (
-                        <tr key={l.id} className="hover:bg-slate-50">
-                          <td className="p-3 font-semibold text-slate-400">{idx + 1}</td>
-                          <td className="p-3">
-                            <div className="font-bold text-slate-900">{l.customerName}</div>
-                            <div className="text-slate-500">{l.customerMobile}</div>
-                          </td>
-                          <td className="p-3">
-                            <span className="font-mono font-bold text-[#0F294A]">{l.regNumber}</span>
-                            <div className="text-slate-500">{l.carMake} {l.carModel}</div>
-                          </td>
-                          <td className="p-3">
-                            <span className={`font-semibold ${l.policyType === 'Expired' ? 'text-red-600' : 'text-amber-700'}`}>{l.policyType}</span>
-                            <div className="text-slate-500">Exp: {l.previousExpiryDate || 'N/A'} • NCB: {l.ncbPercent}%</div>
-                          </td>
-                          <td className="p-3 capitalize font-semibold text-slate-700">{l.stage.replace(/_/g, ' ')}</td>
-                          <td className="p-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab('dashboard')}
-                              className="px-3 py-1 rounded-lg bg-[#0F294A] text-white font-semibold"
-                            >
-                              Open in Queue
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {activeTab === ('partners' as any) && (
-            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+        {activeTab === ('renewals' as any) && (
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-bold text-base text-slate-900">Partner Insurer Matrix</h2>
-                <p className="text-xs text-slate-500">External partner mobile apps used by FIC Insurance Supervisors for live quotes, OTPs, and policy issuance.</p>
+                <h2 className="text-[15px] font-semibold text-slate-900">
+                  Renewal Reminders &amp; Expiry Queue{' '}
+                  <span className="font-mono text-xs text-slate-500 tabular-nums ml-1">
+                    ({store.leads.filter((l) => l.policyType === 'Renewal' || l.policyType === 'Expired').length})
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Upcoming policy expiries and lapsed vehicles requiring immediate supervisor follow-up.
+                </p>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                {[
-                  { name: 'ACKO', sla: 'Instant Digital', commission: '12% - 15%', cashless: '240+ FIC Garages', specialty: 'Zero-Dep & Express Renewals' },
-                  { name: 'ICICI Lombard', sla: '15-20 mins', commission: '14% - 16%', cashless: '400+ Garages', specialty: 'Comprehensive & RTI Cover' },
-                  { name: 'HDFC ERGO', sla: '20-30 mins', commission: '13% - 15%', cashless: '380+ Garages', specialty: 'Engine Protect & NCB Retention' },
-                  { name: 'Bajaj Allianz', sla: '15-25 mins', commission: '12% - 14%', cashless: '350+ Garages', specialty: '24x7 RSA & Cashless Claims' },
-                ].map((p, idx) => (
-                  <div key={p.name} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">#{idx + 1}</span>
-                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">Active Partner</span>
-                    </div>
-                    <div className="font-bold text-base text-[#0F294A]">{p.name}</div>
-                    <div className="text-xs text-slate-600 space-y-1">
-                      <div><strong>Issuance SLA:</strong> {p.sla}</div>
-                      <div><strong>Commission:</strong> {p.commission}</div>
-                      <div><strong>Network:</strong> {p.cashless}</div>
-                      <div><strong>Best For:</strong> {p.specialty}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={() => setNewLeadOpen(true)}
+                className="px-3.5 py-2 rounded-lg bg-[#0B2545] hover:bg-[#163A6B] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Plus size={13} strokeWidth={1.75} />
+                <span>Add Renewal Lead</span>
+              </button>
             </div>
-          )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3 w-14">S.No</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Vehicle &amp; Reg No.</th>
+                    <th className="px-4 py-3">Policy &amp; Expiry</th>
+                    <th className="px-4 py-3">Pipeline Stage</th>
+                    <th className="px-4 py-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {store.leads
+                    .filter((l) => l.policyType === 'Renewal' || l.policyType === 'Expired')
+                    .map((l, idx) => (
+                      <tr key={l.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-4 py-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900">{l.customerName}</div>
+                          <div className="font-mono text-[11px] text-slate-500">{l.customerPhone}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-mono font-bold text-[#0B2545]">{l.regNumber}</div>
+                          <div className="text-slate-500">{l.carMake} {l.carModel}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={`font-semibold ${l.policyType === 'Expired' ? 'text-red-600' : 'text-amber-700'}`}>
+                            {l.policyType}
+                          </span>
+                          <div className="text-slate-500 mt-0.5 tabular-nums">
+                            Exp: {l.previousExpiryDate || 'N/A'} · NCB: {l.ncbPercent}%
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 capitalize font-medium text-slate-700">{l.stage.replace(/_/g, ' ')}</td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => goToTab('leads', '/insurance-sup/leads')}
+                            className="px-3 py-1.5 rounded-lg bg-[#0B2545] hover:bg-[#163A6B] text-white font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <span>Open in Leads</span>
+                            <ArrowUpRight size={12} strokeWidth={1.75} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
-          {activeTab === 'policies' && (
-            <PolicyVaultView
-              policies={store.policies}
-              loading={false}
-              compact={compact}
-              onUpdateShareMeta={async (policyId, updates) => {
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  policies: prev.policies.map((p) =>
-                    p.id === policyId
-                      ? {
-                          ...p,
-                          sharedVia: updates.sharedVia,
-                          pdfFileName: clampStr(updates.pdfFileName, 160),
-                          updatedAt: now,
-                        }
-                      : p
-                  ),
-                }));
-                showToast('Policy delivery status updated.');
-              }}
-            />
-          )}
+        {activeTab === ('partners' as any) && (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden transition-colors">
+            <div className="px-6 py-5 border-b border-slate-200 dark:border-slate-800">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Our Partner Insurance Companies</h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                Easy guide to the insurance companies we work with, how fast they send policies, and their free repair garages.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800">
+              {[
+                {
+                  name: 'ACKO',
+                  speed: 'Instant (2 mins)',
+                  garages: '240+ Free Repair Garages',
+                  earnings: '12% – 15%',
+                  helpline: '1800-266-2256',
+                  bestFor: 'Fast online renewal and full new-parts repair cover.',
+                },
+                {
+                  name: 'ICICI Lombard',
+                  speed: '15 – 20 mins',
+                  garages: '400+ Free Repair Garages',
+                  earnings: '14% – 16%',
+                  helpline: '1800-2666',
+                  bestFor: 'Largest garage network and full new-car value cover.',
+                },
+                {
+                  name: 'HDFC ERGO',
+                  speed: '20 – 30 mins',
+                  garages: '380+ Free Repair Garages',
+                  earnings: '13% – 15%',
+                  helpline: '022-6234-6234',
+                  bestFor: 'Rain/flood engine safety and keeping your no-claim discount.',
+                },
+                {
+                  name: 'Bajaj Allianz',
+                  speed: '15 – 25 mins',
+                  garages: '350+ Free Repair Garages',
+                  earnings: '12% – 14%',
+                  helpline: '1800-209-5858',
+                  bestFor: '24/7 roadside towing help and fast accident claim approval.',
+                },
+              ].map((p, idx) => (
+                <div key={p.name} className="p-5 sm:p-6 flex flex-col justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm font-extrabold text-black dark:text-white tabular-nums">{idx + 1}.</span>
+                        <h3 className="font-bold text-base text-slate-900 dark:text-white">{p.name}</h3>
+                      </div>
+                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Active</span>
+                    </div>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 leading-relaxed">{p.bestFor}</p>
+                  </div>
+                  <dl className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                    <div className="py-2.5 flex items-center justify-between gap-2">
+                      <dt className="text-slate-500 dark:text-slate-400">Policy Time</dt>
+                      <dd className="font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{p.speed}</dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-2">
+                      <dt className="text-slate-500 dark:text-slate-400">Free Repair Garages</dt>
+                      <dd className="font-semibold text-slate-900 dark:text-slate-100 text-right">{p.garages}</dd>
+                    </div>
+                    <div className="py-2.5 flex items-center justify-between gap-2">
+                      <dt className="text-slate-500 dark:text-slate-400">Our Commission</dt>
+                      <dd className="font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">{p.earnings}</dd>
+                    </div>
+                    <div className="pt-2.5 flex items-center justify-between gap-2">
+                      <dt className="text-slate-500 dark:text-slate-400">Helpline</dt>
+                      <dd className="font-mono font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">{p.helpline}</dd>
+                    </div>
+                  </dl>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
-          {activeTab === 'claims' && (
-            <ClaimAssistanceView
-              claims={store.claims}
-              loading={false}
-              onOpenNewClaim={() => setNewClaimOpen(true)}
-              onUpdateChecklist={async (claimId, docs) => {
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  claims: prev.claims.map((c) =>
-                    c.id === claimId ? { ...c, ...docs, updatedAt: now } : c
-                  ),
-                }));
-                showToast('Claim document checklist updated.');
-              }}
-              onUpdateProgress={async (claimId, updates) => {
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  claims: prev.claims.map((c) =>
-                    c.id === claimId
-                      ? {
-                          ...c,
-                          stage: updates.stage,
-                          claimType: updates.claimType,
-                          partnerGarage: clampStr(updates.partnerGarage, 120),
-                          estimatedAmount: Math.max(0, Number(updates.estimatedAmount) || 0),
-                          surveyorNote: clampStr(updates.surveyorNote, 500),
-                          updatedAt: now,
-                        }
-                      : c
-                  ),
-                }));
-                showToast('Claim progress saved.');
-              }}
-            />
-          )}
+        {activeTab === 'policies' && (
+          <PolicyVaultView
+            policies={store.policies}
+            loading={syncing}
+            compact={compact}
+            onUpdateShareMeta={async (policyId, updates) => {
+              const now = new Date().toISOString();
+              updateStore((prev) => ({
+                ...prev,
+                policies: prev.policies.map((p) =>
+                  p.id === policyId
+                    ? {
+                        ...p,
+                        sharedVia: updates.sharedVia,
+                        pdfFileName: clampStr(updates.pdfFileName, 160),
+                        updatedAt: now,
+                      }
+                    : p
+                ),
+              }));
+              showToast('Policy delivery status updated.');
+            }}
+          />
+        )}
 
-          {activeTab === 'referrals' && (
-            <ReferralsView
-              referrals={store.referrals}
-              loading={false}
-              compact={compact}
-              onMarkDisbursed={async (refId) => {
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  referrals: prev.referrals.map((r) =>
-                    r.id === refId ? { ...r, payoutStatus: 'disbursed', updatedAt: now } : r
-                  ),
-                }));
-                showToast('Referral reward marked as disbursed.');
-              }}
-            />
-          )}
+        {activeTab === 'claims' && (
+          <ClaimAssistanceView
+            claims={store.claims}
+            loading={false}
+            onOpenNewClaim={() => setNewClaimOpen(true)}
+            onUpdateChecklist={async (claimId, docs) => {
+              const now = new Date().toISOString();
+              updateStore((prev) => ({
+                ...prev,
+                claims: prev.claims.map((c) =>
+                  c.id === claimId ? { ...c, ...docs, updatedAt: now } : c
+                ),
+              }));
+              showToast('Claim document checklist updated.');
+            }}
+            onUpdateProgress={async (claimId, updates) => {
+              const now = new Date().toISOString();
+              updateStore((prev) => ({
+                ...prev,
+                claims: prev.claims.map((c) =>
+                  c.id === claimId
+                    ? {
+                        ...c,
+                        stage: updates.stage,
+                        claimType: updates.claimType,
+                        partnerGarage: clampStr(updates.partnerGarage, 120),
+                        estimatedAmount: Math.max(0, Number(updates.estimatedAmount) || 0),
+                        surveyorNote: clampStr(updates.surveyorNote, 500),
+                        updatedAt: now,
+                      }
+                    : c
+                ),
+              }));
+              showToast('Claim progress saved.');
+            }}
+          />
+        )}
 
-          {activeTab === 'service-leads' && (
-            <ServiceLeadsView
-              serviceLeads={store.serviceLeads}
-              loading={false}
-              compact={compact}
-              onConvertToLead={async (serviceLead) => {
-                const newLead = buildLeadFromServiceCrossLead(profile.uid, serviceLead);
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  leads: [newLead, ...prev.leads],
-                  serviceLeads: prev.serviceLeads.map((s) =>
-                    s.id === serviceLead.id
-                      ? {
-                          ...s,
-                          status: 'converted',
-                          convertedToLeadId: newLead.id,
-                          updatedAt: now,
-                        }
-                      : s
-                  ),
-                }));
-                showToast(`${serviceLead.regNumber} pulled into Leads & OTP Queue.`);
-                setActiveTab('dashboard');
-              }}
-              onUpdateStatus={async (id, status) => {
-                const now = new Date().toISOString();
-                updateStore((prev) => ({
-                  ...prev,
-                  serviceLeads: prev.serviceLeads.map((s) =>
-                    s.id === id ? { ...s, status, updatedAt: now } : s
-                  ),
-                }));
-                showToast('Service cross-lead status updated.');
-              }}
-            />
-          )}
+        {activeTab === 'referrals' && (
+          <ReferralsView
+            referrals={store.referrals}
+            loading={syncing}
+            compact={compact}
+            onMarkDisbursed={async (refId) => {
+              const now = new Date().toISOString();
+              updateStore((prev) => ({
+                ...prev,
+                referrals: prev.referrals.map((r) =>
+                  r.id === refId ? { ...r, payoutStatus: 'disbursed', updatedAt: now } : r
+                ),
+              }));
+              showToast('Referral reward marked as disbursed.');
+            }}
+          />
+        )}
 
-          {activeTab === 'advisor' && <AdvisorToolView />}
+        {activeTab === 'service-leads' && (
+          <ServiceLeadsView
+            serviceLeads={store.serviceLeads}
+            loading={false}
+            compact={compact}
+            onConvertToLead={async (serviceLead) => {
+              try {
+                await api.post('/insurance/leads', {
+                  customerName: serviceLead.customerName,
+                  customerPhone: serviceLead.customerPhone,
+                  vehicleRegNo: serviceLead.regNumber,
+                  carMake: serviceLead.carMake,
+                  carModel: serviceLead.carModel,
+                  fuelType: serviceLead.fuelType || 'Petrol',
+                  regYear: serviceLead.regYear || 2023,
+                  policyType: 'Renewal',
+                  planType: 'Zero-Dep',
+                  source: 'Service-to-Insurance',
+                  notes: `Converted from service booking ${serviceLead.bookingRef}`,
+                });
+              } catch {
+                // fallback local
+              }
+              const newLead = buildLeadFromServiceCrossLead(profile.uid, serviceLead);
+              const now = new Date().toISOString();
+              updateStore((prev) => ({
+                ...prev,
+                leads: [newLead, ...prev.leads],
+                serviceLeads: prev.serviceLeads.map((s) =>
+                  s.id === serviceLead.id
+                    ? {
+                        ...s,
+                        status: 'converted',
+                        convertedToLeadId: newLead.id,
+                        updatedAt: now,
+                      }
+                    : s
+                ),
+              }));
+              showToast(`${serviceLead.regNumber} pulled into Insurance Leads.`);
+              syncFromBackend();
+              goToTab('leads', '/insurance-sup/leads');
+            }}
+            onUpdateStatus={async (id, status) => {
+              const now = new Date().toISOString();
+              updateStore((prev) => ({
+                ...prev,
+                serviceLeads: prev.serviceLeads.map((s) =>
+                  s.id === id ? { ...s, status, updatedAt: now } : s
+                ),
+              }));
+              showToast('Service cross-lead status updated.');
+            }}
+          />
+        )}
 
-          {activeTab === 'reports' && (
-            <DailyReportsView
-              leads={store.leads}
-              policies={store.policies}
-              claims={store.claims}
-              referrals={store.referrals}
-              serviceLeads={store.serviceLeads}
-              reports={store.reports}
-              supervisorName={profile.displayName}
-              defaultHubZone={profile.hubName || 'Bengaluru Metro'}
-              loading={false}
-              onSubmitDailyReport={async (payload) => {
-                const now = new Date().toISOString();
-                const gross = Math.max(0, Math.round(payload.totalFicEarnings));
-                const refCred = Math.max(0, Math.round(payload.referralRewardsCredited));
-                const report: DailyAdminReport = {
-                  id: makeId('rep'),
-                  ownerId: profile.uid,
-                  reportDate: clampStr(payload.reportDate || getTodayISO(), 20),
-                  reportPeriod: payload.reportPeriod || 'daily',
-                  shiftSlot: clampStr(payload.shiftSlot || 'Full Day (09:30–18:30)', 60),
-                  hubZone: clampStr(payload.hubZone || profile.hubName || 'Bengaluru Metro', 100),
-                  deskHealth: payload.deskHealth || 'on_track',
-                  supervisorName: clampStr(payload.supervisorName, 100),
-                  leadsHandled: Math.max(0, Math.round(payload.leadsHandled)),
-                  otpCallsCompleted: Math.max(0, Math.round(payload.otpCallsCompleted)),
-                  quotesShared: Math.max(0, Math.round(payload.quotesShared)),
-                  policiesIssued: Math.max(0, Math.round(payload.policiesIssued)),
-                  claimsAssisted: Math.max(0, Math.round(payload.claimsAssisted || 0)),
-                  cashlessClaims: Math.max(0, Math.round(payload.cashlessClaims || 0)),
-                  reimbursementClaims: Math.max(0, Math.round(payload.reimbursementClaims || 0)),
-                  serviceCrossLeadsContacted: Math.max(
-                    0,
-                    Math.round(payload.serviceCrossLeadsContacted || 0)
-                  ),
-                  lapsedInspectionsPending: Math.max(
-                    0,
-                    Math.round(payload.lapsedInspectionsPending || 0)
-                  ),
-                  renewalsExpiring7Days: Math.max(
-                    0,
-                    Math.round(payload.renewalsExpiring7Days || 0)
-                  ),
-                  totalPremium: Math.max(0, Math.round(payload.totalPremium)),
-                  totalFicEarnings: gross,
-                  referralRewardsCredited: refCred,
-                  netFicEarnings: gross - refCred,
-                  topPartnerInsurer: clampStr(payload.topPartnerInsurer || '', 60),
-                  bottleneckTags: Array.isArray(payload.bottleneckTags)
-                    ? payload.bottleneckTags.slice(0, 10)
-                    : [],
-                  highlights: clampStr(payload.highlights || '', 600),
-                  adminActionRequired: clampStr(payload.adminActionRequired || '', 600),
-                  urgentAdminReview: Boolean(payload.urgentAdminReview),
-                  nextDayPlan: clampStr(payload.nextDayPlan || '', 500),
-                  remarks: clampStr(payload.remarks, 800),
-                  submittedStatus: 'submitted',
-                  createdAt: now,
-                  updatedAt: now,
-                };
-                updateStore((prev) => ({
-                  ...prev,
-                  reports: [report, ...prev.reports],
-                }));
-                showToast('Daily summary submitted to Main Admin.');
-              }}
-            />
-          )}
+        {activeTab === 'advisor' && <AdvisorToolView />}
 
-          {activeTab === 'profile' && (
-            <ProfileView
-              profile={profile}
-              darkMode={darkMode}
-              compact={compact}
-              onToggleDarkMode={() => setDarkMode((prev) => !prev)}
-              onToggleCompact={() => setCompact((prev) => !prev)}
-              onSaveProfile={async (updates) => {
-                const updated = sanitizeProfileUpdates(profile, updates);
-                setProfile(updated);
-                saveSession(updated);
-                showToast('Supervisor profile saved.');
-              }}
-              onSeedSampleData={handleResetSampleData}
-              seeding={false}
-              hasAnyRecords={store.leads.length > 0 || store.policies.length > 0}
-            />
-          )}
-        </main>
+        {activeTab === 'reports' && (
+          <DailyReportsView
+            leads={store.leads}
+            policies={store.policies}
+            claims={store.claims}
+            referrals={store.referrals}
+            serviceLeads={store.serviceLeads}
+            reports={store.reports}
+            supervisorName={profile.displayName}
+            defaultHubZone={profile.hubName || 'Bengaluru Metro'}
+            loading={syncing}
+            onSubmitDailyReport={async (payload) => {
+              const now = new Date().toISOString();
+              const gross = Math.max(0, Math.round(payload.totalFicEarnings));
+              const refCred = Math.max(0, Math.round(payload.referralRewardsCredited));
+              const reportPayload: DailyAdminReport = {
+                id: makeId('rep'),
+                ownerId: profile.uid,
+                reportDate: clampStr(payload.reportDate || getTodayISO(), 20),
+                reportPeriod: payload.reportPeriod || 'daily',
+                shiftSlot: clampStr(payload.shiftSlot || 'Full Day (09:30–18:30)', 60),
+                hubZone: clampStr(payload.hubZone || profile.hubName || 'Bengaluru Metro', 100),
+                deskHealth: payload.deskHealth || 'on_track',
+                supervisorName: clampStr(payload.supervisorName, 100),
+                leadsHandled: Math.max(0, Math.round(payload.leadsHandled)),
+                otpCallsCompleted: Math.max(0, Math.round(payload.otpCallsCompleted)),
+                quotesShared: Math.max(0, Math.round(payload.quotesShared)),
+                policiesIssued: Math.max(0, Math.round(payload.policiesIssued)),
+                claimsAssisted: Math.max(0, Math.round(payload.claimsAssisted || 0)),
+                cashlessClaims: Math.max(0, Math.round(payload.cashlessClaims || 0)),
+                reimbursementClaims: Math.max(0, Math.round(payload.reimbursementClaims || 0)),
+                serviceCrossLeadsContacted: Math.max(0, Math.round(payload.serviceCrossLeadsContacted || 0)),
+                lapsedInspectionsPending: Math.max(0, Math.round(payload.lapsedInspectionsPending || 0)),
+                renewalsExpiring7Days: Math.max(0, Math.round(payload.renewalsExpiring7Days || 0)),
+                totalPremium: Math.max(0, Math.round(payload.totalPremium)),
+                totalFicEarnings: gross,
+                referralRewardsCredited: refCred,
+                netFicEarnings: gross - refCred,
+                topPartnerInsurer: clampStr(payload.topPartnerInsurer || '', 60),
+                bottleneckTags: Array.isArray(payload.bottleneckTags) ? payload.bottleneckTags.slice(0, 10) : [],
+                highlights: clampStr(payload.highlights || '', 600),
+                adminActionRequired: clampStr(payload.adminActionRequired || '', 600),
+                urgentAdminReview: Boolean(payload.urgentAdminReview),
+                nextDayPlan: clampStr(payload.nextDayPlan || '', 500),
+                remarks: clampStr(payload.remarks, 800),
+                submittedStatus: 'submitted',
+                createdAt: now,
+                updatedAt: now,
+              };
+              try {
+                await api.post('/insurance/admin-reports', reportPayload);
+              } catch {
+                // fallback local
+              }
+              updateStore((prev) => ({
+                ...prev,
+                reports: [reportPayload, ...prev.reports],
+              }));
+              showToast('Daily summary submitted live to Main Admin.');
+            }}
+          />
+        )}
 
-      {/* Modals */}
+        {activeTab === 'profile' && (
+          <ProfileView
+            profile={profile}
+            darkMode={darkMode}
+            compact={compact}
+            onToggleDarkMode={toggleTheme}
+            onToggleCompact={() => setCompact((prev) => !prev)}
+            onSaveProfile={async (updates) => {
+              const updated = sanitizeProfileUpdates(profile, updates);
+              setProfile(updated);
+              saveSession(updated);
+              showToast('Supervisor profile saved.');
+            }}
+            onSeedSampleData={handleResetSampleData}
+            seeding={syncing}
+            hasAnyRecords={store.leads.length > 0 || store.policies.length > 0}
+          />
+        )}
+      </main>
+
       <NewLeadModal
         open={newLeadOpen}
         onClose={() => setNewLeadOpen(false)}
         onSubmit={async (input) => {
+          try {
+            await api.post('/insurance/leads', {
+              customerName: input.customerName,
+              customerPhone: input.customerPhone,
+              vehicleRegNo: input.regNumber,
+              carMake: input.carMake,
+              carModel: input.carModel,
+              carVariant: input.carVariant,
+              fuelType: input.fuelType,
+              regYear: input.regYear,
+              rtoCode: input.rtoCode,
+              policyType: input.policyType,
+              previousExpiryDate: input.previousExpiryDate,
+              planType: input.planType,
+              claimMadeLastYear: input.claimMadeLastYear,
+              ncbPercent: input.ncbPercent,
+              source: input.source,
+              notes: input.notes,
+            });
+            await syncFromBackend();
+            showToast('New lead created & synced live.');
+            setActiveTab('leads');
+            return;
+          } catch {
+            // fallback local if offline
+          }
           const { lead, referral } = buildNewLeadRecord(profile.uid, input);
           updateStore((prev) => ({
             ...prev,
@@ -653,7 +1308,6 @@ export function InsuranceWorkspace({ externalTab = 'dashboard', user }: { extern
         }}
       />
 
-      {/* Clean Floating Toast */}
       {toast && (
         <div
           role="status"

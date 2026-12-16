@@ -16,12 +16,13 @@
     "dev:franchise": "npm run dev --workspace=websites/franchise_owner",
     "dev:technician": "npm run dev --workspace=websites/technician",
     "dev:admin": "npm run dev --workspace=websites/admin",
-    "dev:service-sup": "npm run dev --workspace=websites/service_sup",
-    "dev:insurance-sup": "npm run dev --workspace=websites/insurance_sup",
-    "build": "npm run build --workspace=websites/customer && npm run build --workspace=websites/franchise_owner && npm run build --workspace=websites/technician && npm run build --workspace=websites/admin && npm run build --workspace=websites/service_sup && npm run build --workspace=websites/insurance_sup",
+    "build": "npm run build --workspace=websites/customer && npm run build --workspace=websites/franchise_owner && npm run build --workspace=websites/technician && npm run build --workspace=websites/admin",
     "seed": "npm run seed --workspace=apps/api"
   },
   "engines": {
     "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "nodemailer": "^10.6.7"
   }
 }

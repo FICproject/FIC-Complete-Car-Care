@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   Building2,
   Eye,
@@ -58,7 +57,7 @@ const ROLE_PROFILES = {
     label: 'Service Supervisor',
     shortLabel: 'Service Sup',
     email: 'servicesup@ficcccp.in',
-    prefix: '/service-sup-portal',
+    prefix: '/admin-portal',
     dashboardPath: '/service-sup/dashboard',
     icon: Wrench,
     backdrop: '/images/service-center.jpg',
@@ -93,7 +92,7 @@ const ROLE_PROFILES = {
     label: 'Insurance Supervisor',
     shortLabel: 'Insurance Sup',
     email: 'insurancesup@ficcccp.in',
-    prefix: '/insurance-sup-portal',
+    prefix: '/admin-portal',
     dashboardPath: '/insurance-sup/dashboard',
     icon: ShieldCheck,
     backdrop: '/images/insurance.jpg',
@@ -128,10 +127,10 @@ const ROLE_PROFILES = {
 function detectInitialRole(allowedRoles) {
   if (typeof window !== 'undefined') {
     const p = window.location.pathname;
-    if (p.startsWith('/service-sup-portal') && allowedRoles.includes('service_sup')) {
+    if (p.includes('/service-sup') && allowedRoles.includes('service_sup')) {
       return 'service_sup';
     }
-    if (p.startsWith('/insurance-sup-portal') && allowedRoles.includes('insurance_sup')) {
+    if (p.includes('/insurance-sup') && allowedRoles.includes('insurance_sup')) {
       return 'insurance_sup';
     }
   }
@@ -258,14 +257,6 @@ export function AuthPages({
                 FIC Complete Car Care
               </span>
             </div>
-
-            <a
-              href="/portals"
-              className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft size={15} strokeWidth={1.75} />
-              <span>All Portals</span>
-            </a>
           </header>
 
           {/* Editorial Title + Interactive Role Workflow Preview */}

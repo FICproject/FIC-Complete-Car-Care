@@ -337,7 +337,7 @@ export default function BusinessAnalyticsPage() {
             <tbody className="divide-y divide-slate-100">
               {techRows.map((t, idx) => (
                 <tr key={t.id} className="hover:bg-slate-50">
-                  <td className="py-2.5 px-3 font-medium text-[#64748B]">{idx + 1}</td>
+                  <td className="py-2.5 px-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
                   <td className="py-2.5 px-3 font-semibold text-[#1E293B]">{t.name}</td>
                   <td className="py-2.5 px-3">{t.assigned}</td>
                   <td className="py-2.5 px-3 text-emerald-600 font-semibold">{t.completed}</td>

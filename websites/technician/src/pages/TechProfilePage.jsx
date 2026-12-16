@@ -12,6 +12,7 @@ import {
   X,
   Upload,
   Eye,
+  EyeOff,
   Download,
   Lock,
   Bell,
@@ -35,7 +36,7 @@ const INITIAL_DOCS = [
 ];
 
 export default function TechProfilePage() {
-  const { state, updateState, logout } = useTech();
+  const { state, updateState, logout, updateTechProfile, changePassword } = useTech();
   const navigate = useNavigate();
   const { technician, jobs, reviews = [] } = state;
 
@@ -73,22 +74,34 @@ export default function TechProfilePage() {
     ? (reviews.reduce((s, r) => s + (r.rating || 5), 0) / reviews.length).toFixed(1)
     : '4.8';
 
-  const handleSaveProfile = (e) => {
+  const [showPw, setShowPw] = useState({ current: false, next: false, confirm: false });
+  const [pwSaving, setPwSaving] = useState(false);
+
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.mobile.trim() || !form.email.trim() || !form.address.trim() || !form.city.trim() || !form.state.trim() || !form.pincode.trim()) {
-      setFeedback({ type: 'error', text: 'Please fill in all required personal information fields.' });
+    if (!form.name.trim() || !form.mobile.trim() || !form.email.trim()) {
+      setFeedback({ type: 'error', text: 'Full name, mobile number, and email address are required.' });
       return;
     }
-    updateState((prev) => ({
-      ...prev,
-      technician: {
-        ...prev.technician,
-        ...form,
-      },
-    }));
-    setIsEditing(false);
-    setFeedback({ type: 'success', text: 'Profile information updated successfully.' });
-    setTimeout(() => setFeedback(null), 4000);
+    try {
+      await updateTechProfile({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.mobile,
+        altPhone: form.altMobile,
+        dob: form.dob,
+        gender: form.gender,
+        address: form.address,
+        city: form.city,
+        state: form.state,
+        pincode: form.pincode,
+      });
+      setIsEditing(false);
+      setFeedback({ type: 'success', text: 'Profile information saved successfully.' });
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Unable to save profile changes.' });
+    }
   };
 
   const handleCancelEdit = () => {
@@ -133,23 +146,34 @@ export default function TechProfilePage() {
     setTimeout(() => setFeedback(null), 4000);
   };
 
-  const handlePasswordUpdate = (e) => {
+  const handlePasswordUpdate = async (e) => {
     e.preventDefault();
+    setPasswordMsg(null);
     if (!passwordForm.current || !passwordForm.next || !passwordForm.confirm) {
       setPasswordMsg({ type: 'error', text: 'All password fields are required.' });
       return;
     }
-    if (passwordForm.next.length < 6) {
-      setPasswordMsg({ type: 'error', text: 'New password must be at least 6 characters.' });
+    if (passwordForm.next.length < 8 || !/[A-Za-z]/.test(passwordForm.next) || !/\d/.test(passwordForm.next)) {
+      setPasswordMsg({ type: 'error', text: 'New password must be at least 8 characters with letters and numbers.' });
       return;
     }
     if (passwordForm.next !== passwordForm.confirm) {
       setPasswordMsg({ type: 'error', text: 'New password and confirmation do not match.' });
       return;
     }
-    setPasswordForm({ current: '', next: '', confirm: '' });
-    setPasswordMsg({ type: 'success', text: 'Password updated successfully.' });
-    setTimeout(() => setPasswordMsg(null), 4000);
+    setPwSaving(true);
+    try {
+      await changePassword({
+        currentPassword: passwordForm.current,
+        newPassword: passwordForm.next,
+      });
+      setPasswordForm({ current: '', next: '', confirm: '' });
+      setPasswordMsg({ type: 'success', text: 'Password updated successfully. Use your new password on next sign-in.' });
+    } catch (err) {
+      setPasswordMsg({ type: 'error', text: err.message || 'Could not update password.' });
+    } finally {
+      setPwSaving(false);
+    }
   };
 
   const togglePref = (key) => {
@@ -172,10 +196,10 @@ export default function TechProfilePage() {
     .slice(0, 2);
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="space-y-5 w-full">
       {feedback && (
         <div
-          className={`flex items-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold border ${
+          className={`flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold border ${
             feedback.type === 'success'
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
               : 'bg-rose-50 text-rose-700 border-rose-200'
@@ -199,19 +223,19 @@ export default function TechProfilePage() {
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-extrabold text-[#0F172A]">{technician.name}</h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F2] text-[#109B76] text-[11px] font-semibold">
+              <h1 className="text-2xl font-extrabold text-[#0F172A]">{technician.name}</h1>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#E6F7F2] text-[#109B76] text-xs font-semibold">
                 Active
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold">
+              <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
                 {technician.verificationStatus}
               </span>
             </div>
-            <p className="text-xs text-slate-600 mt-1">
+            <p className="text-sm text-slate-600 mt-1">
               {technician.id} • EMP-2041 • Senior Automobile Technician
             </p>
-            <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-[#109B76]" strokeWidth={1.75} />
+            <p className="text-sm text-slate-500 mt-0.5 flex items-center gap-1">
+              <MapPin className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} />
               FIC Franchise — Indiranagar Hub, {technician.city}
             </p>
           </div>
@@ -221,7 +245,7 @@ export default function TechProfilePage() {
           <select
             value={availability}
             onChange={(e) => handleAvailabilityChange(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#109B76]"
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#109B76]"
           >
             <option value="Available">Available</option>
             <option value="Busy">Busy</option>
@@ -231,23 +255,23 @@ export default function TechProfilePage() {
           {!isEditing ? (
             <button
               onClick={() => setIsEditing(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#109B76] hover:bg-[#0d8565] text-white text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#109B76] hover:bg-[#0d8565] text-white text-sm font-semibold transition-colors"
             >
-              <Edit3 className="w-3.5 h-3.5" strokeWidth={1.75} /> Edit Profile
+              <Edit3 className="w-4 h-4" strokeWidth={1.75} /> Edit Profile
             </button>
           ) : (
             <div className="flex items-center gap-2">
               <button
                 onClick={handleCancelEdit}
-                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold"
+                className="inline-flex items-center gap-1 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-semibold"
               >
-                <X className="w-3.5 h-3.5" strokeWidth={1.75} /> Cancel
+                <X className="w-4 h-4" strokeWidth={1.75} /> Cancel
               </button>
               <button
                 onClick={handleSaveProfile}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#109B76] hover:bg-[#0d8565] text-white text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#109B76] hover:bg-[#0d8565] text-white text-sm font-semibold"
               >
-                <Save className="w-3.5 h-3.5" strokeWidth={1.75} /> Save Changes
+                <Save className="w-4 h-4" strokeWidth={1.75} /> Save Changes
               </button>
             </div>
           )}
@@ -257,13 +281,13 @@ export default function TechProfilePage() {
       {/* 2. Personal Information */}
       <form onSubmit={handleSaveProfile} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h2 className="font-bold text-[#0F172A] flex items-center gap-2 text-sm">
+          <h2 className="font-bold text-[#0F172A] flex items-center gap-2 text-base">
             <User className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} /> Personal Information
           </h2>
-          {isEditing && <span className="text-[11px] font-semibold text-[#109B76]">Editing Mode</span>}
+          {isEditing && <span className="text-xs font-semibold text-[#109B76]">Editing Mode</span>}
         </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 text-sm">
           {[
             { key: 'name', label: 'Full Name *', type: 'text' },
             { key: 'dob', label: 'Date of Birth', type: 'date' },
@@ -433,34 +457,67 @@ export default function TechProfilePage() {
         <div className="grid sm:grid-cols-3 gap-3 text-xs">
           <div>
             <label className="block text-slate-500 font-medium mb-1">Current Password</label>
-            <input
-              type="password"
-              value={passwordForm.current}
-              onChange={(e) => setPasswordForm({ ...passwordForm, current: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#109B76]"
-            />
+            <div className="relative">
+              <input
+                type={showPw.current ? 'text' : 'password'}
+                value={passwordForm.current}
+                onChange={(e) => setPasswordForm({ ...passwordForm, current: e.target.value })}
+                placeholder="Current password"
+                className="w-full px-3 py-2 pr-9 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#109B76]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((p) => ({ ...p, current: !p.current }))}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label="Toggle current password visibility"
+              >
+                {showPw.current ? <EyeOff className="w-3.5 h-3.5" strokeWidth={1.75} /> : <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />}
+              </button>
+            </div>
           </div>
           <div>
             <label className="block text-slate-500 font-medium mb-1">New Password</label>
-            <input
-              type="password"
-              value={passwordForm.next}
-              onChange={(e) => setPasswordForm({ ...passwordForm, next: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#109B76]"
-            />
+            <div className="relative">
+              <input
+                type={showPw.next ? 'text' : 'password'}
+                value={passwordForm.next}
+                onChange={(e) => setPasswordForm({ ...passwordForm, next: e.target.value })}
+                placeholder="Min 8 chars, letters & numbers"
+                className="w-full px-3 py-2 pr-9 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#109B76]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((p) => ({ ...p, next: !p.next }))}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label="Toggle new password visibility"
+              >
+                {showPw.next ? <EyeOff className="w-3.5 h-3.5" strokeWidth={1.75} /> : <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />}
+              </button>
+            </div>
           </div>
           <div>
             <label className="block text-slate-500 font-medium mb-1">Confirm New Password</label>
-            <input
-              type="password"
-              value={passwordForm.confirm}
-              onChange={(e) => setPasswordForm({ ...passwordForm, confirm: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#109B76]"
-            />
+            <div className="relative">
+              <input
+                type={showPw.confirm ? 'text' : 'password'}
+                value={passwordForm.confirm}
+                onChange={(e) => setPasswordForm({ ...passwordForm, confirm: e.target.value })}
+                placeholder="Re-enter new password"
+                className="w-full px-3 py-2 pr-9 rounded-xl border border-slate-200 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#109B76]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw((p) => ({ ...p, confirm: !p.confirm }))}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label="Toggle confirm password visibility"
+              >
+                {showPw.confirm ? <EyeOff className="w-3.5 h-3.5" strokeWidth={1.75} /> : <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />}
+              </button>
+            </div>
           </div>
         </div>
-        <button type="submit" className="px-4 py-2 rounded-xl bg-[#182529] text-white text-xs font-semibold hover:opacity-90">
-          Update Password
+        <button type="submit" disabled={pwSaving} className="px-4 py-2 rounded-xl bg-[#182529] text-white text-xs font-semibold hover:opacity-90 disabled:opacity-60">
+          {pwSaving ? 'Updating Password...' : 'Update Password'}
         </button>
       </form>
 

@@ -139,27 +139,38 @@ export default function TechnicianRegistrationModal({ onClose, onSuccess }) {
     if (validateStep(step)) setStep((s) => Math.min(5, s + 1));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
     setSaving(true);
-    addTechnician({
-      id: form.id,
-      name: form.fullName.trim(),
-      mobile: form.mobile.trim(),
-      email: form.email.trim(),
-      specialization: form.specializations.join(', '),
-      experience: `${form.experience} yrs`,
-      availability: 'Available',
-      serviceCentre: form.serviceCentre,
-      joiningDate: form.joiningDate,
-      verificationStatus: form.aadhaarDoc || form.panDoc ? 'Documents Uploaded' : 'Pending',
-      franchiseId: data.profile.franchiseId,
-      status: form.accountStatus,
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.submit;
+      return next;
     });
-    setSaving(false);
-    if (onSuccess) onSuccess(form.fullName.trim());
-    onClose();
+    try {
+      await addTechnician({
+        id: form.id,
+        name: form.fullName.trim(),
+        mobile: form.mobile.trim(),
+        email: (form.loginEmail || form.email).trim(),
+        password: form.tempPassword || 'Password@123',
+        specialization: form.specializations.join(', '),
+        experience: `${form.experience} yrs`,
+        availability: 'Available',
+        serviceCentre: form.serviceCentre,
+        joiningDate: form.joiningDate,
+        verificationStatus: form.aadhaarDoc || form.panDoc ? 'Documents Uploaded' : 'Pending',
+        franchiseId: data.profile.franchiseId,
+        status: form.accountStatus,
+      });
+      if (onSuccess) onSuccess(form.fullName.trim());
+      onClose();
+    } catch (err) {
+      setErrors((prev) => ({ ...prev, submit: err?.message || 'Unable to register technician right now.' }));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return createPortal(
@@ -367,8 +378,13 @@ export default function TechnicianRegistrationModal({ onClose, onSuccess }) {
 
           {step === 5 && (
             <div className="bg-slate-50 rounded-2xl border border-slate-200 p-5 space-y-2 text-xs">
+              {errors.submit && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+                  {errors.submit}
+                </div>
+              )}
               <p className="font-medium text-sm text-[#0F172A] flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Review Technician Details
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" strokeWidth={1.75} /> Review Technician Details
               </p>
               <p><strong>ID:</strong> {form.id} • <strong>Name:</strong> {form.fullName}</p>
               <p><strong>Mobile:</strong> {form.mobile} • <strong>Email:</strong> {form.email}</p>

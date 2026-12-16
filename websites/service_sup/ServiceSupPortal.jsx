@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Clock,
@@ -20,8 +20,12 @@ import {
   LayoutGrid,
   List,
   Wrench,
+  ArrowUpRight,
+  RefreshCw,
+  Eye,
+  UserCircle,
 } from 'lucide-react';
-import { api, DashboardLayout, StatusBadge } from '@cccp/shared-ui';
+import { api, DashboardLayout, StatusBadge, UserProfilePanel } from '@cccp/shared-ui';
 import { ServicesListingView } from './ServicesListingView';
 import {
   ServiceDailyReportModal,
@@ -29,18 +33,35 @@ import {
   ServiceEscalationModal,
 } from './ServiceReportsModule';
 
-const NAV = [
-  { label: 'Dashboard', path: '/service-sup/dashboard', icon: LayoutDashboard },
-  { label: 'Bookings & Delays', path: '/service-sup/bookings', icon: Clock },
-  { label: 'Customer Queries', path: '/service-sup/queries', icon: MessageSquare },
-  { label: 'Franchise SLA', path: '/service-sup/franchises', icon: Building2 },
-  { label: 'Services Listing', path: '/service-sup/services', icon: Wrench },
-  { label: 'Service Revenue', path: '/service-sup/revenue', icon: IndianRupee },
-  { label: 'QC Photo Queue', path: '/service-sup/qc', icon: Camera },
-  { label: 'Technician Scorecard', path: '/service-sup/scorecard', icon: BarChart3 },
-  { label: 'Procurement Store', path: '/service-sup/store', icon: ShoppingBag },
-  { label: 'Daily Reports & Escalations', path: '/service-sup/reports', icon: FileText },
+const NAV_BASE = [
+  { label: 'Dashboard', path: '/service-sup/dashboard', icon: LayoutDashboard, section: 'Daily Work' },
+  { label: 'Bookings', path: '/service-sup/bookings', icon: Clock, section: 'Daily Work', badgeKey: 'overdue', badgeTone: 'danger' },
+  { label: 'Roadside Help', path: '/service-sup/emergencies', icon: AlertTriangle, section: 'Daily Work', badgeKey: 'emergencies', badgeTone: 'danger' },
+  { label: 'Customer Help', path: '/service-sup/queries', icon: MessageSquare, section: 'Daily Work', badgeKey: 'queries', badgeTone: 'warning' },
+  { label: 'Photo Check', path: '/service-sup/qc', icon: Camera, section: 'Quality & Garages', badgeKey: 'qc', badgeTone: 'warning' },
+  { label: 'Garage Speed', path: '/service-sup/franchises', icon: Building2, section: 'Quality & Garages' },
+  { label: 'Tech Ratings', path: '/service-sup/scorecard', icon: BarChart3, section: 'Quality & Garages' },
+  { label: 'Service List', path: '/service-sup/services', icon: Wrench, section: 'Quality & Garages' },
+  { label: 'Earnings', path: '/service-sup/revenue', icon: IndianRupee, section: 'Money & Reports' },
+  { label: 'Parts Store', path: '/service-sup/store', icon: ShoppingBag, section: 'Money & Reports' },
+  { label: 'Daily Reports', path: '/service-sup/reports', icon: FileText, section: 'Money & Reports' },
 ];
+
+const PAGE_SUBTITLES = {
+  '/service-sup': 'Monitor live garage work, delayed bookings, roadside help calls, and photo checks.',
+  '/service-sup/dashboard': 'Monitor live garage work, delayed bookings, roadside help calls, and photo checks.',
+  '/service-sup/bookings': 'Track garage visits, doorstep services, delays, and customer approvals.',
+  '/service-sup/emergencies': 'Respond to live roadside breakdown calls and send nearby help.',
+  '/service-sup/queries': 'Answer customer questions and resolve delivery issues quickly.',
+  '/service-sup/qc': 'Check completed service photos and approve or request fixes.',
+  '/service-sup/franchises': 'Review partner garage speed, completed jobs, and on-time performance.',
+  '/service-sup/scorecard': 'Check technician job completion, quality ratings, and rework count.',
+  '/service-sup/services': 'View active car service packages, times, and standard prices.',
+  '/service-sup/revenue': 'Track completed service earnings, pending payments, and garage shares.',
+  '/service-sup/store': 'View spare parts stock and manage supply orders from partner garages.',
+  '/service-sup/reports': 'Submit end-of-day shift summaries and view urgent tickets sent to Admin.',
+  '/service-sup/profile': 'View and edit your personal account details or update your password.',
+};
 
 const DELAY_REASONS = [
   { value: 'awaiting_estimate', label: 'Awaiting Customer Extra-Estimate Approval' },
@@ -54,9 +75,11 @@ const DELAY_REASONS = [
 
 export function ServiceSupPortal() {
   const location = useLocation();
+  const navigate = useNavigate();
   const path = location.pathname;
 
   const [bookings, setBookings] = useState([]);
+  const [emergencies, setEmergencies] = useState([]);
   const [estimates, setEstimates] = useState([]);
   const [reports, setReports] = useState([]);
   const [dailyReports, setDailyReports] = useState([]);
@@ -93,22 +116,36 @@ export function ServiceSupPortal() {
   const [productSearch, setProductSearch] = useState('');
   const [productDrawer, setProductDrawer] = useState(null);
   const [storeDetailProduct, setStoreDetailProduct] = useState(null);
+  const [photoLightbox, setPhotoLightbox] = useState(null);
   const [msg, setMsg] = useState('');
 
   const loadData = async () => {
     try {
-      const [b, r, dr, rev, s, o, p] = await Promise.all([
+      const [b, emg, r, dr, rev, s, o, p] = await Promise.all([
         api.get('/bookings'),
-        api.get('/reports'),
-        api.get('/service-sup/daily-reports'),
-        api.get('/service-sup/revenue-summary'),
-        api.get('/admin/staff'),
-        api.get('/store/orders'),
-        api.get('/store/products'),
+        api.get('/emergency-bookings').catch(() => ({ data: [] })),
+        api.get('/reports').catch(() => ({ data: [] })),
+        api.get('/service-sup/daily-reports').catch(() => ({ data: [] })),
+        api.get('/service-sup/revenue-summary').catch(() => ({ data: null })),
+        api.get('/admin/staff').catch(() => ({ data: [] })),
+        api.get('/store/orders').catch(() => ({ data: [] })),
+        api.get('/store/products').catch(() => ({ data: [] })),
       ]);
       const loadedBookings = Array.isArray(b.data) ? b.data : b.data?.bookings || [];
       setBookings(loadedBookings);
-      setEstimates(b.data?.estimates || []);
+      setEmergencies(Array.isArray(emg.data) ? emg.data : []);
+      const extractedEstimates =
+        b.data?.estimates ||
+        loadedBookings.flatMap((bk) =>
+          (bk.estimates || []).map((est) => ({
+            ...est,
+            bookingId: bk._id,
+            totalAmount: est.totalAmount ?? est.amount,
+            customerDecision: est.customerDecision ?? est.status,
+            lineItems: est.lineItems || [{ description: est.description || est.title || 'Additional work' }],
+          }))
+        );
+      setEstimates(extractedEstimates);
       setReports(r.data || []);
       setDailyReports(dr.data || []);
       if (rev.data) setRevSummary(rev.data);
@@ -139,6 +176,20 @@ export function ServiceSupPortal() {
   const qcQueue = bookings.filter((b) => b.status === 'qc_pending');
   const reworkJobs = bookings.filter((b) => b.status === 'rework_required');
   const openQueries = bookings.filter((b) => b.customerQuery?.hasOpenQuery);
+  const activeEmergencies = emergencies.filter((e) => !['Completed', 'Rejected', 'resolved', 'cancelled'].includes(e.status));
+
+  const navItems = useMemo(() => {
+    const counts = {
+      overdue: overdueList.length,
+      emergencies: activeEmergencies.length,
+      queries: openQueries.length,
+      qc: qcQueue.length,
+    };
+    return NAV_BASE.map((item) => ({
+      ...item,
+      badge: item.badgeKey ? counts[item.badgeKey] : 0,
+    }));
+  }, [overdueList.length, activeEmergencies.length, openQueries.length, qcQueue.length]);
 
   const handleSaveDelay = async (e) => {
     e.preventDefault();
@@ -192,144 +243,356 @@ export function ServiceSupPortal() {
   });
 
   const filteredQc = bookings.filter((b) => {
-    if (qcFilter === 'all') return ['qc_pending', 'rework_required', 'completed'].includes(b.status);
+    if (qcFilter === 'all') return ['qc_pending', 'rework_required', 'qc_rejected', 'qc_approved', 'completed', 'delivered'].includes(b.status);
+    if (qcFilter === 'completed') return ['qc_approved', 'completed', 'delivered'].includes(b.status);
+    if (qcFilter === 'rework_required') return ['rework_required', 'qc_rejected'].includes(b.status);
     return b.status === qcFilter;
   });
 
-  const pageTitle = NAV.find((n) => n.path === path)?.label || 'Service Supervisor Dashboard';
+  const pageTitle = path === '/service-sup/profile' ? 'My Profile' : NAV_BASE.find((n) => n.path === path)?.label || 'Dashboard';
+  const pageSubtitle = PAGE_SUBTITLES[path] || PAGE_SUBTITLES['/service-sup/dashboard'];
 
   return (
     <DashboardLayout
-      navItems={NAV}
+      navItems={navItems}
       title={pageTitle}
+      subtitle={pageSubtitle}
       actionButton={
-        <button
-          onClick={() => setShowDailyModal(true)}
-          className="px-4 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1E3A5F] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-        >
-          <Send size={14} strokeWidth={1.75} />
-          <span>Submit Daily Report to Admin</span>
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={loadData}
+            className="h-9 px-3.5 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+          >
+            <RefreshCw size={13} strokeWidth={1.75} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowDailyModal(true)}
+            className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#5B52F0] to-[#6E3FF3] hover:from-[#4F46E5] hover:to-[#5B21B6] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer transition-all"
+          >
+            <Send size={13} strokeWidth={1.75} />
+            <span>Submit Daily Report</span>
+          </button>
+        </div>
       }
     >
-      {msg && <div className="mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">{msg}</div>}
+      {msg && <div className="mb-4 px-4 py-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">{msg}</div>}
 
       {/* 1. DASHBOARD */}
       {(path === '/service-sup/dashboard' || path === '/service-sup') && (
-        <div className="space-y-5">
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">COMPLETED VS PENDING</div>
-              <div className="text-2xl font-extrabold mt-1 text-slate-900">
-                {completedJobs.length} <span className="text-sm font-semibold text-slate-400">/ {pendingJobs.length} pending</span>
+        <div className="space-y-6">
+          {/* Workflow-Colored 4-Column Service Operations Metric Cards */}
+          <section
+            aria-label="Service Operations Overview"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setBookingFilter('all');
+                navigate('/service-sup/bookings');
+              }}
+              className="rounded-xl p-5 text-left bg-teal-50/90 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/70 hover:border-teal-400 dark:hover:border-teal-600 transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-teal-800 dark:text-teal-300">
+                  Completed / Active Jobs
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
+                  <Wrench size={17} strokeWidth={1.75} />
+                </span>
               </div>
-              <div className="text-xs text-slate-500 mt-1">Shop Visit & Doorstep</div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">SERVICE REVENUE</div>
-              <div className="text-2xl font-extrabold text-emerald-700 mt-1">{formatInr(revSummary.completedRevenue)}</div>
-              <div className="text-xs text-amber-700 font-semibold mt-1">Pending: {formatInr(revSummary.pendingRevenue)}</div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">DELAYED & QUERIES</div>
-              <div className="text-2xl font-extrabold text-red-600 mt-1">{overdueList.length}</div>
-              <div className="text-xs text-slate-500 mt-1">Open Customer Queries: {openQueries.length}</div>
-            </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">AWAITING QC & REWORK</div>
-              <div className="text-2xl font-extrabold text-purple-700 mt-1">{qcQueue.length}</div>
-              <div className="text-xs text-amber-700 font-semibold mt-1">Rework Required: {reworkJobs.length}</div>
-            </div>
-          </div>
-
-          {/* Work & Revenue Snapshot Strip */}
-          <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-bold text-[#0F294A] uppercase tracking-wider">Today&apos;s Snapshot:</span>
-              <span className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-semibold">Completed: {completedJobs.length}</span>
-              <span className="px-2.5 py-1 rounded bg-amber-50 text-amber-800 font-semibold">Pending: {pendingJobs.length}</span>
-              <span className="px-2.5 py-1 rounded bg-blue-50 text-blue-800 font-semibold">Revenue: {formatInr(revSummary.completedRevenue)}</span>
-            </div>
-            <button onClick={() => setShowDailyModal(true)} className="text-xs font-semibold text-[#D97706] hover:underline">
-              Review & Send Daily Report →
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                  {completedJobs.length}
+                </span>
+                <ArrowUpRight size={15} strokeWidth={1.75} className="text-teal-400 group-hover:text-teal-700 dark:group-hover:text-teal-300 transition-colors" />
+              </div>
+              <div className="mt-1.5 text-xs font-medium text-teal-900/75 dark:text-teal-200/80 tabular-nums truncate">
+                {pendingJobs.length} active jobs in garages
+              </div>
             </button>
-          </div>
 
-          {/* Priority Incomplete Services & Delay Queue */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
-            <h2 className="font-bold text-base text-slate-900">Priority Incomplete Services & Delay Queue</h2>
-            {bookings.slice(0, 6).map((b) => (
-              <div key={b._id} className="p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full ${isOverdue(b) ? 'bg-red-600' : 'bg-emerald-500'}`} />
-                    <span className="font-bold text-[#0F294A]">{b.bookingCode}</span>
-                    <span className="text-xs text-slate-600">{b.customerId?.name} • {b.vehicleSnapshot?.registrationNumber}</span>
-                    <StatusBadge status={isOverdue(b) ? 'rework_required' : b.status} labelOverride={isOverdue(b) ? 'Overdue' : undefined} />
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    {b.franchiseId?.garageName} • {(b.serviceMode || 'shop_visit').replace(/_/g, ' ')} • Tech: {b.assignedTechId?.name || 'Unassigned'} • {formatInr(b.price)}
-                  </div>
+            <button
+              type="button"
+              onClick={() => navigate('/service-sup/revenue')}
+              className="rounded-xl p-5 text-left bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-600 transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                  Service Revenue
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <IndianRupee size={17} strokeWidth={1.75} />
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                  {formatInr(revSummary.completedRevenue)}
+                </span>
+                <ArrowUpRight size={15} strokeWidth={1.75} className="text-emerald-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors" />
+              </div>
+              <div className="mt-1.5 text-xs font-medium text-emerald-900/75 dark:text-emerald-200/80 tabular-nums truncate">
+                Pending: {formatInr(revSummary.pendingRevenue)}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/service-sup/qc')}
+              className="rounded-xl p-5 text-left bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 hover:border-amber-400 dark:hover:border-amber-600 transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-amber-900 dark:text-amber-300">
+                  Photo Check Queue
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+                  <Camera size={17} strokeWidth={1.75} />
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                  {qcQueue.length}
+                </span>
+                <ArrowUpRight size={15} strokeWidth={1.75} className="text-amber-500 group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors" />
+              </div>
+              <div className="mt-1.5 text-xs font-medium text-amber-900/75 dark:text-amber-200/80 tabular-nums truncate">
+                {reworkJobs.length} marked for rework
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setBookingFilter('overdue');
+                navigate('/service-sup/bookings');
+              }}
+              className="rounded-xl p-5 text-left bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 hover:border-rose-400 dark:hover:border-rose-600 transition-colors cursor-pointer group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-rose-800 dark:text-rose-300">
+                  Delays &amp; Alerts
+                </span>
+                <span className="w-9 h-9 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                  <AlertTriangle size={17} strokeWidth={1.75} />
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline justify-between gap-2">
+                <span className="font-mono text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300">
+                  {overdueList.length}
+                </span>
+                <ArrowUpRight size={15} strokeWidth={1.75} className="text-rose-400 group-hover:text-rose-700 dark:group-hover:text-rose-300 transition-colors" />
+              </div>
+              <div className="mt-1.5 text-xs font-medium text-rose-900/75 dark:text-rose-200/80 tabular-nums truncate">
+                {openQueries.length} queries · {activeEmergencies.length} roadside SOS
+              </div>
+            </button>
+          </section>
+
+          {/* Two-Column Operations Desk */}
+          <div className="grid lg:grid-cols-12 gap-5 items-start">
+            {/* Priority Incomplete Services & Delay Queue */}
+            <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">Priority Active Services &amp; SLA Queue</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Log workshop delays, revise ETAs, or escalate overdue jobs to Main Admin.</p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBookingFilter('all');
+                    navigate('/service-sup/bookings');
+                  }}
+                  className="text-xs font-semibold text-[#5B52F0] dark:text-indigo-400 hover:underline inline-flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <span>View All Bookings</span>
+                  <ArrowUpRight size={13} strokeWidth={1.75} />
+                </button>
+              </div>
+
+              {bookings.length === 0 ? (
+                <div className="px-6 py-10 text-center text-sm text-slate-500">No active bookings in the service queue.</div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {bookings.slice(0, 7).map((b, idx) => {
+                    const overdue = isOverdue(b);
+                    return (
+                      <div
+                        key={b._id}
+                        className="px-5 py-3.5 hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                            <span className="font-mono text-xs font-bold text-[#0B2545]">{b.bookingCode}</span>
+                            <span className="text-sm font-semibold text-slate-900 truncate">{b.customerId?.name || 'Customer'}</span>
+                            <span className="font-mono text-xs text-slate-500">
+                              {b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || '—'}
+                            </span>
+                            <StatusBadge status={overdue ? 'rework_required' : b.status} labelOverride={overdue ? 'SLA Overdue' : undefined} />
+                          </div>
+                          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            <span className="font-medium text-slate-700">{b.franchiseId?.garageName || 'Assigned Workshop'}</span>
+                            <span>·</span>
+                            <span className="capitalize">{(b.serviceMode || b.deliveryMode || 'shop_visit').replace(/_/g, ' ')}</span>
+                            <span>·</span>
+                            <span>Tech: {b.assignedTechId?.name || b.technicianId?.name || 'Unassigned'}</span>
+                            <span>·</span>
+                            <span className="font-mono tabular-nums font-semibold text-slate-700">
+                              {formatInr(b.price ?? b.totalAmount ?? b.baseAmount)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDelayDrawer(b);
+                              setDelayForm({
+                                delayReasonCode: b.delayReasonCode || 'parts_delay',
+                                delayRemarks: b.delayRemarks || '',
+                                revisedEta: '',
+                                supervisorReply: b.customerQuery?.supervisorReply || '',
+                                resolveQuery: true,
+                              });
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#0B2545] hover:bg-[#163A6B] text-white text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            Log Delay
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReportModal({ targetType: 'booking', targetId: b._id, targetLabel: `${b.bookingCode} (${b.franchiseId?.garageName})` })}
+                            className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50/70 hover:bg-red-100/70 text-red-700 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            <AlertTriangle size={12} strokeWidth={1.75} />
+                            <span>Escalate</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right Triage Rail: Roadside Emergencies, QC & Queries */}
+            <div className="lg:col-span-4 space-y-4">
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-slate-900">Immediate Triage</h3>
+                  <span className="font-mono text-xs text-slate-500 tabular-nums">
+                    {activeEmergencies.length + qcQueue.length + openQueries.length} open
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-100">
                   <button
-                    onClick={() => {
-                      setDelayDrawer(b);
-                      setDelayForm({
-                        delayReasonCode: b.delayReasonCode || 'parts_delay',
-                        delayRemarks: b.delayRemarks || '',
-                        revisedEta: '',
-                        supervisorReply: b.customerQuery?.supervisorReply || '',
-                        resolveQuery: true,
-                      });
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#0F294A] text-white text-xs font-semibold"
+                    type="button"
+                    onClick={() => navigate('/service-sup/emergencies')}
+                    className="w-full px-4 py-3.5 text-left hover:bg-slate-50/80 transition-colors flex items-center justify-between gap-3 cursor-pointer"
                   >
-                    Log Delay Reason
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900">Roadside Emergency Desk</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Live SOS &amp; breakdown dispatch</div>
+                    </div>
+                    <span className={`font-mono text-sm font-bold tabular-nums ${activeEmergencies.length > 0 ? 'text-red-600' : 'text-slate-400'}`}>
+                      {activeEmergencies.length}
+                    </span>
                   </button>
+
                   <button
-                    onClick={() => setReportModal({ targetType: 'booking', targetId: b._id, targetLabel: `${b.bookingCode} (${b.franchiseId?.garageName})` })}
-                    className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 text-xs font-semibold inline-flex items-center gap-1"
+                    type="button"
+                    onClick={() => navigate('/service-sup/qc')}
+                    className="w-full px-4 py-3.5 text-left hover:bg-slate-50/80 transition-colors flex items-center justify-between gap-3 cursor-pointer"
                   >
-                    <AlertTriangle size={13} strokeWidth={1.75} />
-                    <span>Report Admin</span>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900">QC Photo Verification</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Awaiting quality sign-off</div>
+                    </div>
+                    <span className={`font-mono text-sm font-bold tabular-nums ${qcQueue.length > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                      {qcQueue.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('/service-sup/queries')}
+                    className="w-full px-4 py-3.5 text-left hover:bg-slate-50/80 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900">Customer Queries</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Pending supervisor responses</div>
+                    </div>
+                    <span className={`font-mono text-sm font-bold tabular-nums ${openQueries.length > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                      {openQueries.length}
+                    </span>
                   </button>
                 </div>
               </div>
-            ))}
+
+              <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-slate-900">Shift Closure</h3>
+                  <span className="font-mono text-[11px] text-slate-500 tabular-nums">{dailyReports.length} submitted</span>
+                </div>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Compile today&apos;s completed jobs, workshop delays, and revenue summary directly to Main Admin.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowDailyModal(true)}
+                  className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#0B2545] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Send size={13} strokeWidth={1.75} />
+                  <span>Review &amp; Send Daily Report</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {/* 2. BOOKINGS & DELAYS (WITH MODE FILTER & EXTRA ESTIMATES) */}
       {path === '/service-sup/bookings' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <div className="flex gap-2">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
               <button
+                type="button"
                 onClick={() => setBookingSubTab('list')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${bookingSubTab === 'list' ? 'bg-[#0F294A] text-white' : 'bg-slate-100 text-slate-600'}`}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                  bookingSubTab === 'list' ? 'bg-white text-[#0B2545] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                Bookings & SLA ({bookings.length})
+                Bookings &amp; SLA <span className="font-mono tabular-nums opacity-70 ml-1">{bookings.length}</span>
               </button>
               <button
+                type="button"
                 onClick={() => setBookingSubTab('estimates')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${bookingSubTab === 'estimates' ? 'bg-[#0F294A] text-white' : 'bg-slate-100 text-slate-600'}`}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                  bookingSubTab === 'estimates' ? 'bg-white text-[#0B2545] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                Extra Estimates & Approvals ({estimates.length})
+                Extra Estimates <span className="font-mono tabular-nums opacity-70 ml-1">{estimates.length}</span>
               </button>
             </div>
             {bookingSubTab === 'list' && (
-              <div className="flex gap-1.5">
+              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 {[
                   { id: 'all', label: 'All Modes' },
                   { id: 'doorstep', label: 'Doorstep' },
                   { id: 'shop_visit', label: 'Shop Visit' },
                 ].map((m) => (
                   <button
+                    type="button"
                     key={m.id}
                     onClick={() => setModeFilter(m.id)}
-                    className={`px-2.5 py-1 rounded text-xs font-semibold border ${modeFilter === m.id ? 'bg-[#D97706] text-white border-[#D97706]' : 'bg-white text-slate-600 border-slate-200'}`}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                      modeFilter === m.id ? 'bg-[#5B52F0] text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
                   >
                     {m.label}
                   </button>
@@ -339,16 +602,21 @@ export function ServiceSupPortal() {
           </div>
 
           {bookingSubTab === 'estimates' ? (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-slate-100">
               {estimates.length === 0 ? (
-                <p className="text-sm text-slate-500 py-4">No extra work estimates raised.</p>
+                <p className="text-sm text-slate-500 p-8 text-center">No extra work estimates raised.</p>
               ) : (
-                estimates.map((est) => {
+                estimates.map((est, idx) => {
                   const linked = bookings.find((b) => String(b._id) === String(est.bookingId));
                   return (
-                    <div key={est._id} className="p-3.5 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div key={est._id} className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50/70">
                       <div>
-                        <span className="font-bold text-[#0F294A]">{linked?.bookingCode || 'Booking'}</span> • Estimate v{est.version} • <strong>{formatInr(est.totalAmount)}</strong>
+                        <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                        <span className="font-mono font-bold text-[#0B2545]">{linked?.bookingCode || 'Booking'}</span>
+                        <span className="text-slate-400 mx-1.5">·</span>
+                        <span className="text-slate-600">Estimate v{est.version}</span>
+                        <span className="text-slate-400 mx-1.5">·</span>
+                        <span className="font-mono font-semibold tabular-nums text-slate-900">{formatInr(est.totalAmount)}</span>
                         <div className="text-slate-500 mt-0.5">{(est.lineItems || []).map((i) => i.description).join(', ')}</div>
                       </div>
                       <StatusBadge status={est.customerDecision === 'approved' ? 'completed' : est.customerDecision === 'rejected' ? 'rejected' : 'assigned'} labelOverride={(est.customerDecision || 'pending').replace(/_/g, ' ')} />
@@ -358,87 +626,156 @@ export function ServiceSupPortal() {
               )}
             </div>
           ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-2">
-              {[
-                { id: 'all', label: `All Bookings (${bookings.length})` },
-                { id: 'completed', label: `Completed (${completedJobs.length})` },
-                { id: 'in_progress', label: `In Progress (${pendingJobs.length})` },
-                { id: 'overdue', label: `Delayed / Overdue (${overdueList.length})` },
-                { id: 'query', label: `Customer Queries (${openQueries.length})` },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => setBookingFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                    bookingFilter === f.id ? 'bg-[#0F294A] text-white border-[#0F294A]' : 'bg-white text-slate-600 border-slate-200'
-                  }`}
-                >
-                  {f.label}
-                </button>
+            <div>
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl">
+                  {[
+                    { id: 'all', label: 'All', count: bookings.length },
+                    { id: 'completed', label: 'Completed', count: completedJobs.length },
+                    { id: 'in_progress', label: 'In Progress', count: pendingJobs.length },
+                    { id: 'overdue', label: 'Overdue', count: overdueList.length },
+                    { id: 'query', label: 'Queries', count: openQueries.length },
+                  ].map((f) => (
+                    <button
+                      type="button"
+                      key={f.id}
+                      onClick={() => setBookingFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                        bookingFilter === f.id ? 'bg-[#5B52F0] text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {f.label} <span className={`font-mono tabular-nums ml-0.5 ${bookingFilter === f.id ? 'text-white/90' : 'opacity-70'}`}>{f.count}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-64">
+                  <Search size={14} strokeWidth={1.75} className="absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    value={bookingSearch}
+                    onChange={(e) => setBookingSearch(e.target.value)}
+                    placeholder="Search Booking, Reg No, Garage..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:border-[#5B52F0]"
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-3">S.No</th>
+                      <th className="px-4 py-3">Booking ID</th>
+                      <th className="px-4 py-3">Customer &amp; Vehicle</th>
+                      <th className="px-4 py-3">Garage</th>
+                      <th className="px-4 py-3">Mode</th>
+                      <th className="px-4 py-3 text-right">Revenue</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Delay Reason</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredBookings.map((b, idx) => (
+                      <tr key={b._id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="px-4 py-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                        <td className="px-4 py-3 font-mono font-bold text-[#0B2545]">{b.bookingCode}</td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900">{b.customerId?.name || 'Customer'}</div>
+                          <div className="text-[11px] font-mono text-slate-500">{b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || '—'}</div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-700">{b.franchiseId?.garageName || 'Assigned Hub'}</td>
+                        <td className="px-4 py-3 capitalize text-slate-600">{(b.serviceMode || b.deliveryMode || 'shop_visit').replace(/_/g, ' ')}</td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">{formatInr(b.price ?? b.totalAmount ?? b.baseAmount)}</td>
+                        <td className="px-4 py-3"><StatusBadge status={isOverdue(b) ? 'rework_required' : b.status} labelOverride={isOverdue(b) ? 'SLA Overdue' : undefined} /></td>
+                        <td className="px-4 py-3 text-slate-500 capitalize">{b.delayReasonCode ? b.delayReasonCode.replace(/_/g, ' ') : '—'}</td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDelayDrawer(b);
+                              setDelayForm({
+                                delayReasonCode: b.delayReasonCode || 'parts_delay',
+                                delayRemarks: b.delayRemarks || '',
+                                revisedEta: '',
+                                supervisorReply: b.customerQuery?.supervisorReply || '',
+                                resolveQuery: true,
+                              });
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#0B2545] hover:bg-[#163A6B] text-white font-semibold cursor-pointer transition-colors"
+                          >
+                            Inspect / Delay
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2A. ROADSIDE EMERGENCIES */}
+      {path === '/service-sup/emergencies' && (
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-base text-slate-900">Live Roadside Emergency Tickets ({emergencies.length})</h2>
+              <p className="text-xs text-slate-500">Customer roadside assistance tickets across all service hubs. Monitor response SLA and intervene if needed.</p>
+            </div>
+            <button onClick={loadData} className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+              Refresh Tickets
+            </button>
+          </div>
+          {emergencies.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">No roadside emergency tickets logged.</div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {emergencies.map((emg, idx) => (
+                <div key={emg._id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                      <span className="font-mono font-bold text-[#0F294A]">{emg.ticketCode || emg._id}</span>
+                      <span className="px-2 py-0.5 rounded bg-red-50 text-red-700 font-semibold">{emg.serviceCategory}</span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">{emg.status}</span>
+                    </div>
+                    <p className="font-semibold text-slate-900">
+                      {emg.customerName} ({emg.mobile}) • {emg.vehicleBrand} {emg.vehicleModel} ({emg.regNumber})
+                    </p>
+                    <p className="text-slate-600">{emg.problemDescription}</p>
+                    <p className="text-slate-500">Location: {emg.address} {emg.pincode ? `— ${emg.pincode}` : ''}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {emg.status === 'New' && (
+                      <button
+                        onClick={async () => {
+                          await api.patch(`/emergency-bookings/${emg._id}/status`, { status: 'Accepted' });
+                          notify(`Emergency ticket ${emg.ticketCode || emg._id} acknowledged.`);
+                          loadData();
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#0F294A] text-white font-semibold"
+                      >
+                        Acknowledge
+                      </button>
+                    )}
+                    {emg.status !== 'Completed' && emg.status !== 'Rejected' && (
+                      <button
+                        onClick={async () => {
+                          await api.patch(`/emergency-bookings/${emg._id}/status`, { status: 'Completed' });
+                          notify(`Emergency ticket ${emg.ticketCode || emg._id} marked completed.`);
+                          loadData();
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold"
+                      >
+                        Mark Resolved
+                      </button>
+                    )}
+                  </div>
+                </div>
               ))}
             </div>
-            <div className="relative w-64">
-              <Search size={14} strokeWidth={1.75} className="absolute left-3 top-2.5 text-slate-400" />
-              <input
-                value={bookingSearch}
-                onChange={(e) => setBookingSearch(e.target.value)}
-                placeholder="Search Booking, Reg No, Garage..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 uppercase">
-                <tr>
-                  <th className="p-3">S.No</th>
-                  <th className="p-3">Booking ID</th>
-                  <th className="p-3">Customer & Vehicle</th>
-                  <th className="p-3">Garage</th>
-                  <th className="p-3">Mode</th>
-                  <th className="p-3">Revenue</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Delay Reason</th>
-                  <th className="p-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredBookings.map((b, idx) => (
-                  <tr key={b._id}>
-                    <td className="p-3 text-slate-500 font-semibold">{idx + 1}</td>
-                    <td className="p-3 font-bold text-[#0F294A]">{b.bookingCode}</td>
-                    <td className="p-3">{b.customerId?.name} • {b.vehicleSnapshot?.registrationNumber}</td>
-                    <td className="p-3">{b.franchiseId?.garageName}</td>
-                    <td className="p-3 capitalize">{(b.serviceMode || 'shop_visit').replace(/_/g, ' ')}</td>
-                    <td className="p-3 font-semibold">{formatInr(b.price)}</td>
-                    <td className="p-3"><StatusBadge status={isOverdue(b) ? 'rework_required' : b.status} labelOverride={isOverdue(b) ? 'Overdue' : undefined} /></td>
-                    <td className="p-3 text-slate-500">{b.delayReasonCode ? b.delayReasonCode.replace('_', ' ') : '—'}</td>
-                    <td className="p-3 flex gap-1.5">
-                      <button
-                        onClick={() => {
-                          setDelayDrawer(b);
-                          setDelayForm({
-                            delayReasonCode: b.delayReasonCode || 'parts_delay',
-                            delayRemarks: b.delayRemarks || '',
-                            revisedEta: '',
-                            supervisorReply: b.customerQuery?.supervisorReply || '',
-                            resolveQuery: true,
-                          });
-                        }}
-                        className="px-2.5 py-1 rounded bg-[#0F294A] text-white font-semibold"
-                      >
-                        Inspect / Delay
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-            </>
           )}
         </div>
       )}
@@ -453,10 +790,11 @@ export function ServiceSupPortal() {
             <div className="space-y-3">
               {bookings
                 .filter((b) => b.customerQuery?.hasOpenQuery || b.customerQuery?.queryText)
-                .map((b) => (
+                .map((b, idx) => (
                   <div key={b._id} className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                         <span className="font-bold text-sm text-[#0F294A]">{b.bookingCode}</span>
                         <span className="text-slate-600">{b.customerId?.name} • {b.vehicleSnapshot?.registrationNumber}</span>
                         <StatusBadge status={b.customerQuery?.hasOpenQuery ? 'escalated' : 'completed'} labelOverride={b.customerQuery?.hasOpenQuery ? 'Open Query' : 'Resolved'} />
@@ -521,7 +859,7 @@ export function ServiceSupPortal() {
               <tbody className="divide-y divide-slate-200">
                 {byFranchise.map((f, idx) => (
                   <tr key={f.name}>
-                    <td className="p-3 text-slate-500 font-semibold">{idx + 1}</td>
+                    <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
                     <td className="p-3 font-bold text-[#0F294A]">{f.name}</td>
                     <td className="p-3 text-emerald-700 font-semibold">{f.completed}</td>
                     <td className="p-3 text-amber-700 font-semibold">{f.pending}</td>
@@ -539,21 +877,21 @@ export function ServiceSupPortal() {
       {path === '/service-sup/revenue' && (
         <div className="space-y-6">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">COMPLETED SERVICE REVENUE</div>
-              <div className="text-2xl font-extrabold text-emerald-700 mt-1">{formatInr(revSummary.completedRevenue)}</div>
+            <div className="bg-emerald-50/90 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/70 p-4">
+              <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Completed Revenue</div>
+              <div className="font-mono text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">{formatInr(revSummary.completedRevenue)}</div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">PENDING PIPELINE REVENUE</div>
-              <div className="text-2xl font-extrabold text-amber-600 mt-1">{formatInr(revSummary.pendingRevenue)}</div>
+            <div className="bg-amber-50/90 dark:bg-amber-950/40 rounded-xl border border-amber-200 dark:border-amber-800/70 p-4">
+              <div className="text-xs font-bold text-amber-900 dark:text-amber-300">Pending Revenue</div>
+              <div className="font-mono text-2xl font-extrabold tabular-nums text-amber-700 dark:text-amber-300 mt-1.5">{formatInr(revSummary.pendingRevenue)}</div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">FIC ROYALTY SHARE</div>
-              <div className="text-2xl font-extrabold text-[#0F294A] mt-1">{formatInr(revSummary.totalRoyalty)}</div>
+            <div className="bg-teal-50/90 dark:bg-teal-950/40 rounded-xl border border-teal-200 dark:border-teal-800/70 p-4">
+              <div className="text-xs font-bold text-teal-800 dark:text-teal-300">FIC Royalty Share</div>
+              <div className="font-mono text-2xl font-extrabold tabular-nums text-teal-800 dark:text-teal-300 mt-1.5">{formatInr(revSummary.totalRoyalty)}</div>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">NET FRANCHISE PAYABLE</div>
-              <div className="text-2xl font-extrabold text-slate-900 mt-1">{formatInr(revSummary.netFranchisePayable)}</div>
+            <div className="bg-blue-50/90 dark:bg-blue-950/40 rounded-xl border border-blue-200 dark:border-blue-800/70 p-4">
+              <div className="text-xs font-bold text-blue-800 dark:text-blue-300">Net Garage Payable</div>
+              <div className="font-mono text-2xl font-extrabold tabular-nums text-blue-900 dark:text-blue-200 mt-1.5">{formatInr(revSummary.netFranchisePayable)}</div>
             </div>
           </div>
 
@@ -575,7 +913,7 @@ export function ServiceSupPortal() {
               <tbody className="divide-y divide-slate-200">
                 {bookings.map((b, idx) => (
                   <tr key={b._id}>
-                    <td className="p-3 text-slate-500 font-semibold">{idx + 1}</td>
+                    <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
                     <td className="p-3 text-slate-500">{b.scheduledDate}</td>
                     <td className="p-3 font-bold text-[#0F294A]">{b.bookingCode}</td>
                     <td className="p-3">{b.franchiseId?.garageName}</td>
@@ -618,24 +956,56 @@ export function ServiceSupPortal() {
               No jobs in this QC filter.
             </div>
           ) : (
-            filteredQc.map((b) => (
+            filteredQc.map((b, idx) => (
               <div key={b._id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="font-bold text-sm">{b.bookingCode} • {b.vehicleSnapshot?.registrationNumber}</span>
-                    <span className="text-xs text-slate-500 ml-2">Tech: {b.assignedTechId?.name} • {b.franchiseId?.garageName}</span>
+                    <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                    <span className="font-bold text-sm">{b.bookingCode} • {b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || '—'}</span>
+                    <span className="text-xs text-slate-500 ml-2">Tech: {b.assignedTechId?.name || b.technicianId?.name || 'Technician'} • {b.franchiseId?.garageName || 'Workshop'}</span>
+                    {b.qcNotes && <p className="text-xs text-slate-600 mt-1">Tech QC Notes: {b.qcNotes}</p>}
                   </div>
                   <StatusBadge status={b.status} />
                 </div>
 
                 <div className="grid md:grid-cols-3 gap-4">
                   <div className="border border-slate-200 rounded-lg p-2 bg-slate-50">
-                    <div className="text-xs font-bold text-slate-600 mb-1.5">BEFORE PHOTO</div>
-                    <img src={b.beforePhotoUrl || 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=600&q=80'} alt="Before" className="w-full h-40 object-cover rounded" />
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-slate-600">BEFORE PHOTO</span>
+                      <span className="text-[10px] font-semibold text-slate-500 inline-flex items-center gap-1"><Eye size={11} strokeWidth={1.75} /> Click to expand</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPhotoLightbox({
+                          title: `Before Service Photo — ${b.bookingCode}`,
+                          subtitle: `${b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || ''} · ${b.franchiseId?.garageName || 'Workshop'}`,
+                          url: b.beforePhotoUrl || 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=1200&q=85',
+                        })
+                      }
+                      className="w-full block overflow-hidden rounded cursor-zoom-in group focus:outline-none"
+                    >
+                      <img src={b.beforePhotoUrl || 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=600&q=80'} alt="Before" className="w-full h-40 object-cover rounded group-hover:scale-[1.02] transition-transform duration-200" />
+                    </button>
                   </div>
                   <div className="border border-slate-200 rounded-lg p-2 bg-slate-50">
-                    <div className="text-xs font-bold text-slate-600 mb-1.5">AFTER PHOTO</div>
-                    <img src={b.afterPhotoUrl || 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=600&q=80'} alt="After" className="w-full h-40 object-cover rounded" />
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-slate-600">AFTER PHOTO</span>
+                      <span className="text-[10px] font-semibold text-slate-500 inline-flex items-center gap-1"><Eye size={11} strokeWidth={1.75} /> Click to expand</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPhotoLightbox({
+                          title: `After Service Photo — ${b.bookingCode}`,
+                          subtitle: `${b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || ''} · ${b.franchiseId?.garageName || 'Workshop'}`,
+                          url: b.afterPhotoUrl || 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=1200&q=85',
+                        })
+                      }
+                      className="w-full block overflow-hidden rounded cursor-zoom-in group focus:outline-none"
+                    >
+                      <img src={b.afterPhotoUrl || 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=600&q=80'} alt="After" className="w-full h-40 object-cover rounded group-hover:scale-[1.02] transition-transform duration-200" />
+                    </button>
                   </div>
                   <div className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2">
                     <div className="text-xs font-bold text-slate-700">5-POINT QUALITY CHECKLIST</div>
@@ -693,7 +1063,7 @@ export function ServiceSupPortal() {
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <h2 className="font-bold text-base text-slate-900 mb-3">Technician Performance Scorecard</h2>
           <div className="space-y-2">
-            {techs.map((t) => {
+            {techs.map((t, idx) => {
               const techJobs = bookings.filter((b) => String(b.assignedTechId?._id) === String(t._id));
               const completed = techJobs.filter((b) => ['completed', 'delivered'].includes(b.status)).length;
               const delayed = techJobs.filter(isOverdue).length;
@@ -701,6 +1071,7 @@ export function ServiceSupPortal() {
               return (
                 <div key={t._id} className="p-3.5 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
                   <div>
+                    <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                     <span className="font-bold">{t.name}</span> • {t.franchiseId?.garageName || 'Central'}
                     <div className="text-xs text-slate-500">Completed: {completed} • Delayed: {delayed} • Rework Count: {reworks}</div>
                   </div>
@@ -734,21 +1105,21 @@ export function ServiceSupPortal() {
         return (
           <div className="space-y-5">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-[11px] font-bold uppercase text-slate-400">Active Products</div>
-                <div className="text-2xl font-bold text-[#0F294A] mt-1">{activeCount}</div>
+              <div className="bg-teal-50/90 dark:bg-teal-950/40 rounded-xl border border-teal-200 dark:border-teal-800/70 p-4">
+                <div className="text-xs font-bold text-teal-800 dark:text-teal-300">Active Products</div>
+                <div className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white mt-1.5">{activeCount}</div>
               </div>
-              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-[11px] font-bold uppercase text-slate-400">Low Stock Alerts</div>
-                <div className="text-2xl font-bold text-[#D97706] mt-1">{lowStockCount}</div>
+              <div className="bg-rose-50/90 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800/70 p-4">
+                <div className="text-xs font-bold text-rose-800 dark:text-rose-300">Low Stock Alerts</div>
+                <div className="font-mono text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300 mt-1.5">{lowStockCount}</div>
               </div>
-              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-[11px] font-bold uppercase text-slate-400">Pending Order Verifications</div>
-                <div className="text-2xl font-bold text-[#0F294A] mt-1">{pendingOrdersCount}</div>
+              <div className="bg-amber-50/90 dark:bg-amber-950/40 rounded-xl border border-amber-200 dark:border-amber-800/70 p-4">
+                <div className="text-xs font-bold text-amber-900 dark:text-amber-300">Pending Order Checks</div>
+                <div className="font-mono text-2xl font-extrabold tabular-nums text-amber-800 dark:text-amber-300 mt-1.5">{pendingOrdersCount}</div>
               </div>
-              <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-[11px] font-bold uppercase text-slate-400">Procurement Revenue</div>
-                <div className="text-2xl font-bold text-emerald-700 mt-1">{formatInr(totalRev)}</div>
+              <div className="bg-emerald-50/90 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/70 p-4">
+                <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Parts Store Revenue</div>
+                <div className="font-mono text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">{formatInr(totalRev)}</div>
               </div>
             </div>
 
@@ -829,8 +1200,8 @@ export function ServiceSupPortal() {
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">No Image</div>
                             )}
-                            <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-slate-900/80 text-white text-[10px] font-bold">
-                              #{idx + 1} • {p.brand}
+                            <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-white/95 text-[#0F294A] text-[10px] font-semibold shadow">
+                              <span className="font-mono font-extrabold text-black tabular-nums">{idx + 1}.</span> {p.brand || 'FIC Pro'}
                             </span>
                             <span className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[10px] font-bold ${p.stockQty <= 5 ? 'bg-red-600 text-white' : 'bg-emerald-700 text-white'}`}>
                               {p.stockQty} in stock
@@ -881,7 +1252,7 @@ export function ServiceSupPortal() {
                       <tbody className="divide-y divide-slate-200">
                         {filteredProducts.map((p, idx) => (
                           <tr key={p._id}>
-                            <td className="p-3 font-semibold text-slate-500">{idx + 1}</td>
+                            <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
                             <td className="p-3">
                               <div className="font-bold text-slate-900">{p.name}</div>
                               <div className="font-mono text-[11px] text-slate-400">{p.sku}</div>
@@ -916,7 +1287,7 @@ export function ServiceSupPortal() {
                 {orders.map((o, idx) => (
                   <div key={o._id} className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
                     <div>
-                      <span className="text-xs font-bold text-slate-400 mr-2">#{idx + 1}</span>
+                      <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                       <span className="font-bold text-[#0F294A]">{o.orderCode}</span> • {o.franchiseId?.garageName || 'Franchise'} • <strong>{formatInr(o.totalAmount)}</strong> • Ref: {o.utrReference || 'N/A'}
                     </div>
                     <div className="flex items-center gap-2">
@@ -1078,10 +1449,13 @@ export function ServiceSupPortal() {
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
               <h2 className="font-bold text-base text-slate-900">Escalations Reported to Main Admin</h2>
-              {reports.map((r) => (
+              {reports.map((r, idx) => (
                 <div key={r._id} className="p-3.5 rounded-lg border border-slate-200 text-sm space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold">{r.reportCode} • {r.targetLabel}</span>
+                    <span className="font-bold">
+                      <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                      {r.reportCode} • {r.targetLabel}
+                    </span>
                     <StatusBadge status={r.status === 'open' ? 'escalated' : 'completed'} labelOverride={r.status} />
                   </div>
                   <div className="text-xs text-slate-600">{r.issueCategory}: {r.description}</div>
@@ -1145,6 +1519,9 @@ export function ServiceSupPortal() {
         </div>
       )}
 
+      {/* 7. MY PROFILE */}
+      {path === '/service-sup/profile' && <UserProfilePanel />}
+
       {/* DAILY REPORT MODAL */}
       <ServiceDailyReportModal
         open={showDailyModal}
@@ -1177,6 +1554,52 @@ export function ServiceSupPortal() {
         onClose={() => setReportModal(null)}
         onSubmit={handleSubmitReport}
       />
+
+      {/* IN-PAGE IMAGE LIGHTBOX OVERLAY */}
+      {photoLightbox && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPhotoLightbox(null)}
+        >
+          <div
+            className="bg-white w-full max-w-4xl max-h-[92vh] rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">{photoLightbox.title}</h3>
+                {photoLightbox.subtitle && (
+                  <p className="text-[11px] text-slate-300 truncate mt-0.5">{photoLightbox.subtitle}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoLightbox(null)}
+                aria-label="Close image preview"
+                className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition shrink-0"
+              >
+                <X size={18} strokeWidth={1.75} />
+              </button>
+            </div>
+            <div className="p-5 bg-slate-950 flex items-center justify-center overflow-auto max-h-[75vh]">
+              <img
+                src={photoLightbox.url}
+                alt={photoLightbox.title}
+                className="max-w-full max-h-[70vh] object-contain rounded-lg"
+              />
+            </div>
+            <div className="px-6 py-3 bg-white border-t border-slate-200 flex items-center justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setPhotoLightbox(null)}
+                className="px-4 py-2 rounded-lg bg-[#0F294A] hover:bg-slate-800 text-white text-xs font-semibold transition"
+              >
+                Close Preview
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   );
 }

@@ -167,7 +167,7 @@ export default function PartnerWithUsPage() {
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
         {/* A. Page Header */}
         <div className="bg-[#171717] text-white rounded-2xl p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="max-w-2xl space-y-2">

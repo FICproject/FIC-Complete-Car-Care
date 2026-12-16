@@ -1,28 +1,102 @@
 import React, { useState } from 'react';
-import { Plus, Search, CheckCircle2, XCircle, Wrench, Car, Users, Package, Eye, X, Phone, Mail } from 'lucide-react';
+import { Plus, Search, CheckCircle2, XCircle, Wrench, Car, Users, Package, Eye, X, Phone, Mail, Ban, UserX, RotateCcw, AlertTriangle } from 'lucide-react';
 import { useFranchise } from '../store/franchiseStore';
 import TechnicianRegistrationModal from '../components/TechnicianRegistrationModal';
 
 export function TechnicianManagementPage() {
-  const { data, updateTechnician } = useFranchise();
+  const { data, updateTechnicianStatus } = useFranchise();
   const [showRegister, setShowRegister] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [feedback, setFeedback] = useState({ type: '', text: '' });
+  const [govModal, setGovModal] = useState(null); // { tech, action: 'suspend' | 'reactivate' | 'dismiss' }
+  const [govReason, setGovReason] = useState('');
+  const [govError, setGovError] = useState('');
+  const [govSubmitting, setGovSubmitting] = useState(false);
+
+  const showFeedback = (type, text) => {
+    setFeedback({ type, text });
+    setTimeout(() => setFeedback({ type: '', text: '' }), 5000);
+  };
+
+  const openGovernance = (tech, action) => {
+    setGovModal({ tech, action });
+    setGovReason('');
+    setGovError('');
+  };
+
+  const confirmGovernance = async (e) => {
+    e.preventDefault();
+    if (!govModal) return;
+    const trimmed = govReason.trim();
+    if ((govModal.action === 'suspend' || govModal.action === 'dismiss') && trimmed.length < 5) {
+      setGovError('Please enter a brief reason (at least 5 characters) for the workshop audit log.');
+      return;
+    }
+    setGovSubmitting(true);
+    setGovError('');
+    try {
+      await updateTechnicianStatus(govModal.tech.id, govModal.action, trimmed);
+      const verb =
+        govModal.action === 'suspend'
+          ? 'suspended'
+          : govModal.action === 'dismiss'
+            ? 'permanently dismissed'
+            : 'reactivated';
+      showFeedback('success', `Technician ${govModal.tech.name} has been ${verb}.`);
+      setGovModal(null);
+      setGovReason('');
+    } catch (err) {
+      setGovError(err.message || 'Unable to update technician status.');
+    } finally {
+      setGovSubmitting(false);
+    }
+  };
+
+  const filteredTechs = (data.technicians || []).filter((t) => {
+    const st = t.accountStatus || (t.status === 'Active' ? 'active' : 'suspended');
+    if (statusFilter !== 'all' && st !== statusFilter) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(t.name || '').toLowerCase().includes(q) ||
+      String(t.code || '').toLowerCase().includes(q) ||
+      String(t.mobile || '').toLowerCase().includes(q) ||
+      String(t.specialization || '').toLowerCase().includes(q)
+    );
+  });
+
+  const activeCount = (data.technicians || []).filter((t) => (t.accountStatus || 'active') === 'active').length;
+  const suspendedCount = (data.technicians || []).filter((t) => t.accountStatus === 'suspended').length;
+  const dismissedCount = (data.technicians || []).filter((t) => t.accountStatus === 'dismissed').length;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-[#0F172A]">Technician Management</h1>
+        <div>
+          <h1 className="text-2xl font-semibold text-[#0F172A]">Technician Management</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Register workshop technicians, track availability, or suspend and dismiss accounts assigned to your franchise.
+          </p>
+        </div>
         <button
+          type="button"
           onClick={() => setShowRegister(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium w-fit"
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium w-fit cursor-pointer"
         >
-          <Plus className="w-4 h-4" /> Register New Technician
+          <Plus className="w-4 h-4" strokeWidth={1.75} /> Register New Technician
         </button>
       </div>
 
-      {successMsg && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
-          {successMsg}
+      {feedback.text && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-medium ${
+            feedback.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          {feedback.text}
         </div>
       )}
 
@@ -30,29 +104,295 @@ export function TechnicianManagementPage() {
         <TechnicianRegistrationModal
           onClose={() => setShowRegister(false)}
           onSuccess={(techName) => {
-            setSuccessMsg(`Technician ${techName} registered and linked to ${data.profile.franchiseId}.`);
-            setTimeout(() => setSuccessMsg(''), 4000);
+            showFeedback('success', `Technician ${techName} registered and linked to ${data.profile.franchiseId}.`);
           }}
         />
       )}
-      <div className="grid sm:grid-cols-2 gap-4">
-        {data.technicians.map((t) => (
-          <div key={t.id} className="bg-white rounded-2xl border border-slate-200 p-5 flex justify-between items-start gap-4">
-            <div className="space-y-1">
-              <span className="font-mono text-xs font-medium text-slate-500">{t.id}</span>
-              <h3 className="font-medium text-[#0F172A]">{t.name}</h3>
-              <p className="text-xs text-slate-500">{t.specialization} • {t.experience} • Rating: {t.rating}</p>
-              <p className="text-xs font-semibold text-indigo-600">{t.availability} ({t.status})</p>
-            </div>
+
+      {/* Filter & Search Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'all', label: `All (${(data.technicians || []).length})` },
+            { id: 'active', label: `Active (${activeCount})` },
+            { id: 'suspended', label: `Suspended (${suspendedCount})` },
+            { id: 'dismissed', label: `Dismissed (${dismissedCount})` },
+          ].map((tab) => (
             <button
-              onClick={() => updateTechnician(t.id, { status: t.status === 'Active' ? 'Inactive' : 'Active' })}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold"
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                statusFilter === tab.id
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
             >
-              {t.status === 'Active' ? 'Deactivate' : 'Activate'}
+              {tab.label}
             </button>
-          </div>
-        ))}
+          ))}
+        </div>
+        <div className="relative w-full md:w-72">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search technician name, code, phone..."
+            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
       </div>
+
+      {filteredTechs.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+          <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" strokeWidth={1.75} />
+          <p className="text-sm font-medium text-slate-700">No technicians match this filter.</p>
+          <p className="text-xs text-slate-500 mt-1">Register a new technician or adjust the status filter above.</p>
+        </div>
+      ) : (
+        <div className="grid sm:grid-cols-2 gap-4">
+          {filteredTechs.map((t, idx) => {
+            const st = t.accountStatus || (t.status === 'Active' ? 'active' : 'suspended');
+            const badgeCls =
+              st === 'dismissed'
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : st === 'suspended'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+            return (
+              <div
+                key={t.id}
+                className={`bg-white rounded-2xl border p-5 flex flex-col justify-between gap-4 transition ${
+                  st === 'dismissed'
+                    ? 'border-rose-200/80 bg-rose-50/20'
+                    : st === 'suspended'
+                      ? 'border-amber-200/90'
+                      : 'border-slate-200'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-extrabold text-black text-sm">{idx + 1}.</span>
+                        <h3 className="font-semibold text-[#0F172A] truncate">{t.name}</h3>
+                        <span className="font-mono text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                          {t.code || String(t.id).slice(-6).toUpperCase()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {t.specialization} • {t.experience} • Rating {t.rating}
+                      </p>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold shrink-0 ${badgeCls}`}>
+                      {t.status}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 pt-1">
+                    <span className="inline-flex items-center gap-1.5 font-mono">
+                      <Phone className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                      {t.mobile}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 truncate">
+                      <Mail className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                      {t.email}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                    <span>Shift: {t.workShift || 'Day'}</span>
+                    <span>•</span>
+                    <span>Assigned Jobs: {t.assignedJobs ?? 0}</span>
+                    <span>•</span>
+                    <span className={st === 'active' ? 'text-indigo-600 font-semibold' : 'text-slate-500 font-medium'}>
+                      {t.availability}
+                    </span>
+                  </div>
+
+                  {st !== 'active' && t.statusReason && (
+                    <div
+                      className={`mt-2 px-3 py-2 rounded-xl border text-xs ${
+                        st === 'dismissed'
+                          ? 'bg-rose-50 border-rose-200 text-rose-700'
+                          : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }`}
+                    >
+                      <span className="font-semibold capitalize">{st} reason:</span> {t.statusReason}
+                    </div>
+                  )}
+                </div>
+
+                {/* Action Footer */}
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
+                  {st === 'dismissed' ? (
+                    <span className="text-[11px] font-medium text-rose-600">
+                      Permanently dismissed — portal login and job assignment disabled
+                    </span>
+                  ) : (
+                    <>
+                      {st === 'active' ? (
+                        <button
+                          type="button"
+                          onClick={() => openGovernance(t, 'suspend')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition cursor-pointer"
+                        >
+                          <Ban className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          <span>Suspend</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openGovernance(t, 'reactivate')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          <span>Reactivate</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openGovernance(t, 'dismiss')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition cursor-pointer"
+                      >
+                        <UserX className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Dismiss</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Technician Suspend / Reactivate / Dismiss Confirmation Modal */}
+      {govModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !govSubmitting && setGovModal(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    govModal.action === 'dismiss'
+                      ? 'bg-rose-100 text-rose-700'
+                      : govModal.action === 'suspend'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {govModal.action === 'dismiss' ? (
+                    <UserX className="w-4 h-4" strokeWidth={1.75} />
+                  ) : govModal.action === 'suspend' ? (
+                    <Ban className="w-4 h-4" strokeWidth={1.75} />
+                  ) : (
+                    <RotateCcw className="w-4 h-4" strokeWidth={1.75} />
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[#0F172A]">
+                    {govModal.action === 'dismiss'
+                      ? 'Dismiss Technician Permanently'
+                      : govModal.action === 'suspend'
+                        ? 'Suspend Technician Account'
+                        : 'Reactivate Technician Account'}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {govModal.tech.name} ({govModal.tech.code || govModal.tech.mobile})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={govSubmitting}
+                onClick={() => setGovModal(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <form onSubmit={confirmGovernance} className="p-6 space-y-4">
+              <div
+                className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
+                  govModal.action === 'dismiss'
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : govModal.action === 'suspend'
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                }`}
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <div>
+                  {govModal.action === 'dismiss'
+                    ? 'Dismissing permanently revokes this technician’s login and blocks future job assignments. This action is recorded in the platform audit log.'
+                    : govModal.action === 'suspend'
+                      ? 'Suspending immediately blocks this technician from signing into the Technician Portal and prevents new job assignments until reactivated.'
+                      : 'Reactivating restores this technician’s portal sign-in and makes them eligible for workshop job assignments again.'}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {govModal.action === 'reactivate' ? 'Note (optional)' : 'Reason for action *'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={govReason}
+                  onChange={(e) => setGovReason(e.target.value)}
+                  placeholder={
+                    govModal.action === 'dismiss'
+                      ? 'e.g., Employment terminated / repeated QC non-compliance'
+                      : govModal.action === 'suspend'
+                        ? 'e.g., Temporarily suspended pending safety review'
+                        : 'e.g., Issue resolved, resuming workshop duty'
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                {govError && <p className="text-xs text-rose-600 font-medium mt-1.5">{govError}</p>}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={govSubmitting}
+                  onClick={() => setGovModal(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={govSubmitting}
+                  className={`px-4 py-2 rounded-xl text-xs font-semibold text-white transition cursor-pointer disabled:opacity-60 ${
+                    govModal.action === 'dismiss'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : govModal.action === 'suspend'
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  {govSubmitting
+                    ? 'Updating...'
+                    : govModal.action === 'dismiss'
+                      ? 'Confirm Dismiss'
+                      : govModal.action === 'suspend'
+                        ? 'Confirm Suspend'
+                        : 'Confirm Reactivate'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

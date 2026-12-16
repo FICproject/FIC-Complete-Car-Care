@@ -37,10 +37,27 @@ const auditLogSchema = new mongoose.Schema(
 
 const notificationSchema = new mongoose.Schema(
   {
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    targetRole: {
+      type: String,
+      enum: ['admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer', 'all_supervisors', 'all'],
+      default: 'all',
+    },
+    senderId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    senderName: { type: String, default: 'FIC Operations' },
+    senderRole: { type: String, default: 'system' },
+    category: {
+      type: String,
+      enum: ['alert', 'approval', 'service', 'insurance', 'payout', 'notice'],
+      default: 'notice',
+    },
+    priority: { type: String, enum: ['normal', 'high', 'urgent'], default: 'normal' },
     title: { type: String, required: true },
     body: { type: String, required: true },
+    actionPath: { type: String, default: '' },
     isRead: { type: Boolean, default: false },
+    readBy: [{ type: String }],
+    dismissedBy: [{ type: String }],
   },
   { timestamps: true }
 );

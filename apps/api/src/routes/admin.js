@@ -11,9 +11,10 @@ import { PlatformSettings } from '../models/PlatformSettings.js';
 import { ReferralRewardLedger } from '../models/ReferralRewardLedger.js';
 import { SupervisorReport } from '../models/SupervisorReport.js';
 import { StoreOrder } from '../models/StoreOrder.js';
-import { AuditLog } from '../models/SupportAndAudit.js';
+import { AuditLog, Notification } from '../models/SupportAndAudit.js';
 import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
+import { sendFranchiseDecisionEmail } from '../utils/emailService.js';
 
 const router = express.Router();
 router.use(verifyJWT);
@@ -52,8 +53,81 @@ router.get('/dashboard-stats', authorizeRoles('admin'), async (req, res) => {
 // Franchises list & KYC Sanction
 router.get('/franchises', authorizeRoles('admin'), async (req, res) => {
   try {
-    const franchises = await Franchise.find().populate('ownerId', 'name phone email').sort({ createdAt: -1 });
+    const franchises = await Franchise.find()
+      .populate('ownerId', 'name phone email isActive accountStatus statusReason')
+      .sort({ createdAt: -1 });
     return ok(res, 'Franchises fetched', franchises);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Franchise Suspend / Reactivate / Dismiss (Main Admin)
+router.patch('/franchises/:id/status', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 240) : '';
+    if (!['suspend', 'reactivate', 'dismiss'].includes(action)) {
+      return fail(res, 'Action must be suspend, reactivate, or dismiss', 400);
+    }
+    if ((action === 'suspend' || action === 'dismiss') && reason.length < 3) {
+      return fail(res, 'A brief reason (at least 3 characters) is required for audit compliance', 400);
+    }
+
+    const franchise = await Franchise.findById(req.params.id).populate('ownerId', 'name phone email isActive accountStatus');
+    if (!franchise) return fail(res, 'Franchise not found', 404);
+    if (franchise.kycStatus === 'dismissed' && action === 'reactivate') {
+      return fail(res, 'Permanently dismissed franchises cannot be reactivated', 400);
+    }
+
+    const nextFranchiseStatus = action === 'suspend' ? 'suspended' : action === 'dismiss' ? 'dismissed' : 'verified';
+    const nextUserStatus = action === 'suspend' ? 'suspended' : action === 'dismiss' ? 'dismissed' : 'active';
+    const nextActive = nextUserStatus === 'active';
+
+    franchise.kycStatus = nextFranchiseStatus;
+    franchise.rejectionReason = nextActive ? '' : reason;
+    franchise.statusUpdatedAt = new Date();
+    await franchise.save();
+
+    if (franchise.ownerId?._id) {
+      await User.findByIdAndUpdate(franchise.ownerId._id, {
+        isActive: nextActive,
+        accountStatus: nextUserStatus,
+        statusReason: nextActive ? '' : reason,
+        statusUpdatedAt: new Date(),
+        statusUpdatedBy: req.user._id,
+      });
+
+      await Notification.create({
+        userId: franchise.ownerId._id,
+        title:
+          action === 'suspend'
+            ? 'Franchise Access Suspended'
+            : action === 'dismiss'
+            ? 'Franchise Partnership Dismissed'
+            : 'Franchise Access Restored',
+        message:
+          action === 'reactivate'
+            ? `Your franchise hub ${franchise.garageName} has been reactivated by Main Admin.`
+            : `Your franchise hub ${franchise.garageName} has been ${nextUserStatus}.${reason ? ` Reason: ${reason}` : ''}`,
+        type: 'kyc',
+      }).catch(() => {});
+    }
+
+    await AuditLog.create({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      action: `FRANCHISE_${action.toUpperCase()}`,
+      entityType: 'Franchise',
+      entityId: franchise._id.toString(),
+      details: `${franchise.garageName} (${franchise.ownerId?.name || 'Owner'}) marked as ${nextFranchiseStatus}${reason ? ` — ${reason}` : ''}`,
+    });
+
+    const refreshed = await Franchise.findById(franchise._id).populate(
+      'ownerId',
+      'name phone email isActive accountStatus statusReason'
+    );
+    return ok(res, `Franchise ${nextFranchiseStatus} successfully`, refreshed);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -62,11 +136,11 @@ router.get('/franchises', authorizeRoles('admin'), async (req, res) => {
 router.patch('/franchises/:id/kyc', authorizeRoles('admin'), async (req, res) => {
   try {
     const { kycStatus, rejectionReason, approvedPincodes, authorizedServices, supportedModes, royaltyRule } = req.body;
-    const franchise = await Franchise.findById(req.params.id);
+    const franchise = await Franchise.findById(req.params.id).populate('ownerId', 'name phone email');
     if (!franchise) return fail(res, 'Franchise not found', 404);
 
     franchise.kycStatus = kycStatus || franchise.kycStatus;
-    if (rejectionReason !== undefined) franchise.rejectionReason = rejectionReason;
+    if (rejectionReason !== undefined) franchise.rejectionReason = String(rejectionReason || '');
     if (Array.isArray(approvedPincodes)) franchise.approvedPincodes = approvedPincodes;
     if (Array.isArray(authorizedServices)) franchise.authorizedServices = authorizedServices;
     if (Array.isArray(supportedModes)) franchise.supportedModes = supportedModes;
@@ -77,7 +151,43 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin'), async (req, res) =>
       franchise.franchiseCode = `FIC-FR-${String(count + 1).padStart(3, '0')}`;
     }
 
+    let emailNotification = null;
+    if (['verified', 'rejected'].includes(franchise.kycStatus) && franchise.ownerId?.email) {
+      const baseUrl = process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
+      emailNotification = await sendFranchiseDecisionEmail({
+        to: franchise.ownerId.email,
+        ownerName: franchise.ownerId.name,
+        garageName: franchise.garageName,
+        kycStatus: franchise.kycStatus,
+        franchiseCode: franchise.franchiseCode,
+        approvedPincodes: franchise.approvedPincodes?.length ? franchise.approvedPincodes : [franchise.pincode],
+        rejectionReason: franchise.rejectionReason,
+        portalUrl: `${baseUrl}/franchise-portal/`,
+      });
+      franchise.lastEmailNotification = {
+        sent: Boolean(emailNotification.sent),
+        mode: emailNotification.mode || '',
+        to: emailNotification.to || franchise.ownerId.email,
+        subject: emailNotification.subject || '',
+        previewUrl: emailNotification.previewUrl || '',
+        preview: emailNotification.preview || '',
+        sentAt: new Date(),
+      };
+    }
+
     await franchise.save();
+
+    if (franchise.ownerId?._id && ['verified', 'rejected'].includes(franchise.kycStatus)) {
+      await Notification.create({
+        userId: franchise.ownerId._id,
+        title: franchise.kycStatus === 'verified' ? 'Franchise Application Approved' : 'Franchise Application Update',
+        message:
+          franchise.kycStatus === 'verified'
+            ? `Your hub ${franchise.garageName} (${franchise.franchiseCode}) is now approved for portal access.`
+            : `Your application for ${franchise.garageName} was not approved. ${franchise.rejectionReason || ''}`.trim(),
+        type: 'kyc',
+      }).catch(() => {});
+    }
 
     // Sync pincode mappings
     if (kycStatus === 'verified' && Array.isArray(approvedPincodes)) {
@@ -100,13 +210,19 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin'), async (req, res) =>
     await AuditLog.create({
       actorId: req.user._id,
       actorRole: req.user.role,
-      action: `FRANCHISE_KYC_${kycStatus.toUpperCase()}`,
+      action: `FRANCHISE_KYC_${String(franchise.kycStatus).toUpperCase()}`,
       entityType: 'Franchise',
       entityId: franchise._id.toString(),
-      details: `${franchise.garageName} updated to ${kycStatus}`,
+      details: `${franchise.garageName} updated to ${franchise.kycStatus}${emailNotification?.to ? ` — email notification dispatched to ${emailNotification.to}` : ''}`,
     });
 
-    return ok(res, 'Franchise KYC updated', franchise);
+    return ok(
+      res,
+      franchise.kycStatus === 'verified'
+        ? `Franchise approved and notification email sent to ${franchise.ownerId?.email || 'partner'}`
+        : `Franchise KYC updated to ${franchise.kycStatus}`,
+      { ...franchise.toObject(), emailNotification }
+    );
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -168,31 +284,193 @@ router.get('/staff', authorizeRoles('admin', 'franchise_owner', 'service_sup'), 
 
 router.post('/staff', authorizeRoles('admin', 'franchise_owner'), async (req, res) => {
   try {
-    const { name, phone, email, password, role, franchiseId, skills, payoutUpiId, assignedZone } = req.body;
-    const targetRole = req.user.role === 'franchise_owner' ? 'technician' : role;
-    const targetFranchiseId = req.user.role === 'franchise_owner' ? req.user.franchiseId : (franchiseId || null);
+    const body = req.body || {};
+    const allowedRoles = ['service_sup', 'insurance_sup', 'technician'];
+    const requestedRole = typeof body.role === 'string' ? body.role.trim() : '';
+    const targetRole = req.user.role === 'franchise_owner' ? 'technician' : requestedRole;
 
-    const exists = await User.findOne({ $or: [{ phone }, { email: email.toLowerCase() }] });
-    if (exists) return fail(res, 'Phone or email already exists', 409);
+    if (!allowedRoles.includes(targetRole)) {
+      return fail(res, 'Invalid staff role selected', 400);
+    }
+
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const phone = typeof body.phone === 'string' ? body.phone.replace(/\D/g, '').slice(-10) : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (name.length < 3 || name.length > 60) {
+      return fail(res, 'Full name must be between 3 and 60 characters', 400);
+    }
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      return fail(res, 'Enter a valid 10-digit Indian mobile number', 400);
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return fail(res, 'Enter a valid email address', 400);
+    }
+    if (password && (password.length < 8 || password.length > 32)) {
+      return fail(res, 'Password must be 8 to 32 characters', 400);
+    }
+
+    const targetFranchiseId =
+      req.user.role === 'franchise_owner'
+        ? req.user.franchiseId
+        : targetRole === 'technician' && typeof body.franchiseId === 'string' && body.franchiseId.trim()
+        ? body.franchiseId.trim()
+        : null;
+
+    const exists = await User.findOne({ $or: [{ phone }, { email }] });
+    if (exists) return fail(res, 'A user with this phone number or email already exists', 409);
 
     const passwordHash = await bcrypt.hash(password || 'Password@123', 10);
+    const cleanStr = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+    const skills = Array.isArray(body.skills)
+      ? body.skills.filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim().slice(0, 60))
+      : [];
+    const assignedPincodes = Array.isArray(body.assignedPincodes)
+      ? body.assignedPincodes.filter((p) => typeof p === 'string' && /^\d{6}$/.test(p.trim())).map((p) => p.trim())
+      : typeof body.assignedPincodes === 'string'
+      ? body.assignedPincodes
+          .split(',')
+          .map((p) => p.trim())
+          .filter((p) => /^\d{6}$/.test(p))
+      : [];
+    const expNum = Number(body.experienceYears);
+    const experienceYears = Number.isFinite(expNum) && expNum >= 0 && expNum <= 50 ? expNum : 0;
+
+    const rolePrefix = targetRole === 'technician' ? 'TECH' : targetRole === 'insurance_sup' ? 'INS' : 'SUP';
+    const employeeCode = cleanStr(body.employeeCode, 30) || `FIC-${rolePrefix}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const emergencyObj = body.emergencyContact && typeof body.emergencyContact === 'object' ? body.emergencyContact : {};
+
     const created = await User.create({
       name,
       phone,
-      email: email.toLowerCase(),
+      email,
       passwordHash,
       role: targetRole,
       franchiseId: targetFranchiseId,
       recruitedBy: req.user.role === 'franchise_owner' ? 'franchise_owner' : 'admin',
-      skills: skills || [],
-      payoutUpiId: payoutUpiId || '',
-      assignedZone: assignedZone || '',
+      employeeCode,
+      designation: cleanStr(body.designation, 60),
+      dob: cleanStr(body.dob, 20),
+      gender: cleanStr(body.gender, 20),
+      address: cleanStr(body.address, 200),
+      city: cleanStr(body.city, 60),
+      state: cleanStr(body.state, 60),
+      pincode: cleanStr(body.pincode, 10),
+      employmentType: cleanStr(body.employmentType, 30) || 'Full-Time',
+      workShift: cleanStr(body.workShift, 40) || 'General (9 AM - 6 PM)',
+      joiningDate: cleanStr(body.joiningDate, 20) || new Date().toISOString().split('T')[0],
+      experienceYears,
+      idProofType: cleanStr(body.idProofType, 30),
+      idProofNumber: cleanStr(body.idProofNumber, 40).toUpperCase(),
+      drivingLicenseNo: cleanStr(body.drivingLicenseNo, 40).toUpperCase(),
+      irdaiLicenseNo: cleanStr(body.irdaiLicenseNo, 40).toUpperCase(),
+      reportingManager: cleanStr(body.reportingManager, 60),
+      skills,
+      payoutUpiId: cleanStr(body.payoutUpiId, 60),
+      assignedZone: cleanStr(body.assignedZone, 60),
+      assignedPincodes,
+      emergencyContact: {
+        name: cleanStr(emergencyObj.name || body.emergencyContactName, 60),
+        relation: cleanStr(emergencyObj.relation || body.emergencyContactRelation, 40),
+        phone: cleanStr(emergencyObj.phone || body.emergencyContactPhone, 15).replace(/\D/g, '').slice(-10),
+      },
+      isActive: body.isActive !== false,
       referralCode: `FIC-${targetRole.slice(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
     });
 
-    const safe = created.toObject();
-    delete safe.passwordHash;
-    return ok(res, 'Staff/Technician created', safe, 201);
+    const populated = await User.findById(created._id).select('-passwordHash').populate('franchiseId', 'garageName franchiseCode');
+    return ok(res, 'Staff/Technician created', populated, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// User Governance: Suspend / Reactivate / Dismiss
+// Admin: supervisors, franchise owners, customers, technicians
+// Franchise Owner: strictly technicians assigned to their own franchiseId
+router.patch('/users/:id/status', authorizeRoles('admin', 'franchise_owner'), async (req, res) => {
+  try {
+    const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 240) : '';
+    if (!['suspend', 'reactivate', 'dismiss'].includes(action)) {
+      return fail(res, 'Action must be suspend, reactivate, or dismiss', 400);
+    }
+    if ((action === 'suspend' || action === 'dismiss') && reason.length < 3) {
+      return fail(res, 'A brief reason (at least 3 characters) is required for audit compliance', 400);
+    }
+
+    const target = await User.findById(req.params.id);
+    if (!target) return fail(res, 'User not found', 404);
+    if (target.accountStatus === 'dismissed' && action === 'reactivate') {
+      return fail(res, 'Permanently dismissed accounts cannot be reactivated', 400);
+    }
+
+    if (String(target._id) === String(req.user._id)) {
+      return fail(res, 'You cannot suspend or dismiss your own account', 400);
+    }
+    if (target.role === 'admin') {
+      return fail(res, 'Admin accounts cannot be suspended or dismissed via this action', 403);
+    }
+
+    if (req.user.role === 'franchise_owner') {
+      if (target.role !== 'technician') {
+        return fail(res, 'Forbidden: Franchise owners can only manage technician accounts', 403);
+      }
+      if (!req.user.franchiseId || String(target.franchiseId) !== String(req.user.franchiseId)) {
+        return fail(res, 'Forbidden: This technician does not belong to your franchise', 403);
+      }
+    }
+
+    const nextStatus = action === 'suspend' ? 'suspended' : action === 'dismiss' ? 'dismissed' : 'active';
+    const nextActive = nextStatus === 'active';
+
+    target.accountStatus = nextStatus;
+    target.isActive = nextActive;
+    target.statusReason = nextActive ? '' : reason;
+    target.statusUpdatedAt = new Date();
+    target.statusUpdatedBy = req.user._id;
+    if (!nextActive) target.isOnDuty = false;
+    await target.save();
+
+    // If an admin updates a franchise_owner user directly, keep the linked Franchise record in sync
+    if (target.role === 'franchise_owner' && target.franchiseId) {
+      await Franchise.findByIdAndUpdate(target.franchiseId, {
+        kycStatus: nextStatus === 'active' ? 'verified' : nextStatus,
+        rejectionReason: nextActive ? '' : reason,
+        statusUpdatedAt: new Date(),
+      }).catch(() => {});
+    }
+
+    await Notification.create({
+      userId: target._id,
+      title:
+        action === 'suspend'
+          ? 'Account Suspended'
+          : action === 'dismiss'
+          ? 'Account Dismissed'
+          : 'Account Reactivated',
+      message:
+        action === 'reactivate'
+          ? 'Your portal account access has been restored.'
+          : `Your account has been ${nextStatus} by ${req.user.role === 'franchise_owner' ? 'your Franchise Owner' : 'Main Admin'}.${reason ? ` Reason: ${reason}` : ''}`,
+      type: 'system',
+    }).catch(() => {});
+
+    await AuditLog.create({
+      actorId: req.user._id,
+      actorRole: req.user.role,
+      action: `USER_${action.toUpperCase()}`,
+      entityType: 'User',
+      entityId: target._id.toString(),
+      details: `${target.name} (${target.role}) marked as ${nextStatus}${reason ? ` — ${reason}` : ''}`,
+    }).catch(() => {});
+
+    const safe = await User.findById(target._id)
+      .select('-passwordHash')
+      .populate('franchiseId', 'garageName franchiseCode');
+    return ok(res, `${target.name} has been ${nextStatus}`, safe);
   } catch (err) {
     return fail(res, err.message, 500);
   }

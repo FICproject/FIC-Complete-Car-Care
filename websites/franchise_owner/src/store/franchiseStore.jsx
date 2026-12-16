@@ -1,70 +1,237 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
-const STORAGE_KEY = 'cccp_franchise_portal_v1';
 const AUTH_KEY = 'cccp_franchise_auth';
+const SESSION_TOKEN_KEY = 'cccp_franchise_session_v2';
+
+function maskAccountNumber(accNo) {
+  const digits = String(accNo || '').replace(/\s+/g, '');
+  if (!digits) return 'Bank details on file';
+  return `A/C •••• ${digits.slice(-4)}`;
+}
+
+function buildProfileFromAuth(user, franchise, fallback) {
+  const fullAddress = [franchise?.address, franchise?.city, franchise?.state, franchise?.pincode]
+    .filter(Boolean)
+    .join(', ');
+  const bankLabel = franchise?.bankDetails?.accountNumber
+    ? `${maskAccountNumber(franchise.bankDetails.accountNumber)}${franchise.bankDetails.ifsc ? ` (${franchise.bankDetails.ifsc})` : ''}`
+    : franchise?.bankDetails?.upiId
+    ? `UPI: ${franchise.bankDetails.upiId}`
+    : fallback.bankAccount;
+
+  return {
+    ...fallback,
+    id: franchise?._id || user?.franchiseId || fallback.id,
+    franchiseId: franchise?.franchiseCode || franchise?.applicationRef || user?.franchiseId || fallback.franchiseId,
+    businessName: franchise?.garageName || fallback.businessName,
+    ownerName: user?.name || fallback.ownerName,
+    email: user?.email || fallback.email,
+    mobile: user?.phone || fallback.mobile,
+    address: fullAddress || fallback.address,
+    gstNumber: franchise?.gstin || 'Not Provided',
+    bankAccount: bankLabel,
+    partnerProfile: franchise?.partnerProfile || fallback.partnerProfile || '',
+    kycStatus: franchise?.kycStatus || user?.kycStatus || 'verified',
+  };
+}
+
+function mapBookingStatusToFranchiseUi(rawStatus) {
+  const map = {
+    pending: 'Pending',
+    confirmed: 'Confirmed',
+    assigned: 'Assigned',
+    in_progress: 'In Progress',
+    qc_pending: 'QC Pending',
+    qc_approved: 'QC Approved',
+    qc_rejected: 'QC Rejected',
+    delivered: 'Completed',
+    completed: 'Completed',
+    cancelled: 'Cancelled',
+  };
+  return map[rawStatus] || rawStatus || 'Pending';
+}
+
+function mapBookingStatusToJobUi(rawStatus) {
+  const map = {
+    pending: { status: 'Pending Assignment', progress: 10, reportStatus: 'Pending' },
+    confirmed: { status: 'Pending Assignment', progress: 15, reportStatus: 'Pending' },
+    assigned: { status: 'Assigned', progress: 30, reportStatus: 'Pending' },
+    in_progress: { status: 'In Progress', progress: 60, reportStatus: 'In Progress' },
+    qc_pending: { status: 'Pending Verification', progress: 85, reportStatus: 'Submitted' },
+    qc_rejected: { status: 'In Progress', progress: 70, reportStatus: 'Corrections Requested' },
+    qc_approved: { status: 'QC Approved', progress: 95, reportStatus: 'Approved' },
+    delivered: { status: 'Closed', progress: 100, reportStatus: 'Approved' },
+    completed: { status: 'Closed', progress: 100, reportStatus: 'Approved' },
+    cancelled: { status: 'Cancelled', progress: 0, reportStatus: 'Cancelled' },
+  };
+  return map[rawStatus] || { status: 'Pending Assignment', progress: 15, reportStatus: 'Pending' };
+}
+
+function normalizeServerBooking(b) {
+  const scheduled = b.scheduledSlot ? new Date(b.scheduledSlot) : null;
+  const dateStr = scheduled && !Number.isNaN(scheduled.getTime())
+    ? scheduled.toISOString().split('T')[0]
+    : (b.createdAt ? String(b.createdAt).split('T')[0] : new Date().toISOString().split('T')[0]);
+  const timeStr = scheduled && !Number.isNaN(scheduled.getTime())
+    ? scheduled.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    : '10:00 AM';
+  const vehicleMake = b.vehicleId?.make || b.vehicle?.make || 'Car';
+  const vehicleModel = b.vehicleId?.model || b.vehicle?.model || '';
+  const regNo = b.vehicleId?.regNumber || b.vehicle?.regNumber || 'Unregistered';
+  const serviceName = Array.isArray(b.serviceIds) && b.serviceIds.length > 0
+    ? b.serviceIds.map((s) => (typeof s === 'object' ? s.name : s)).join(', ')
+    : (b.serviceName || 'General Car Service');
+
+  return {
+    id: b.bookingCode || b._id,
+    backendId: b._id,
+    customerName: b.customerId?.name || b.customerName || 'Customer',
+    mobile: b.customerId?.phone || b.customerPhone || '—',
+    email: b.customerId?.email || b.customerEmail || '—',
+    vehicleBrand: vehicleMake,
+    vehicleModel,
+    regNumber: regNo,
+    fuelType: b.vehicleId?.fuelType || 'Petrol',
+    serviceCategory: serviceName,
+    serviceName,
+    complaint: b.customerNotes || b.complaint || 'Standard scheduled service',
+    date: dateStr,
+    time: timeStr,
+    location: b.franchiseId?.garageName || 'Assigned Workshop',
+    deliveryMode: b.deliveryMode || 'shop_visit',
+    pincode: b.servicePincode || b.franchiseId?.pincode || '',
+    pickupAddress: b.pickupAddress || '',
+    amount: Number(b.totalAmount || b.baseAmount || 0),
+    status: mapBookingStatusToFranchiseUi(b.status),
+    rawStatus: b.status || 'pending',
+    technicianId: b.technicianId?._id || b.technicianId || '',
+    technicianName: b.technicianId?.name || '',
+    estimates: Array.isArray(b.estimates) ? b.estimates : [],
+    qcStatus: b.qcStatus || 'not_started',
+    qcNotes: b.qcNotes || '',
+    qcChecklist: b.qcChecklist || [],
+    createdAt: b.createdAt,
+  };
+}
+
+function normalizeServerTechnician(u) {
+  const accountStatus =
+    u.accountStatus || (u.isActive === false ? 'suspended' : 'active');
+  const statusLabel =
+    accountStatus === 'dismissed'
+      ? 'Dismissed'
+      : accountStatus === 'suspended'
+        ? 'Suspended'
+        : 'Active';
+  const expText =
+    u.experience ||
+    (u.experienceYears !== undefined && u.experienceYears !== null
+      ? `${u.experienceYears} yrs`
+      : '4 yrs');
+  return {
+    id: u._id,
+    code: u.employeeCode || u.techCode || String(u._id).slice(-6).toUpperCase(),
+    name: u.name || 'Technician',
+    mobile: u.phone || '—',
+    email: u.email || '—',
+    designation: u.designation || 'Workshop Technician',
+    workShift: u.workShift || 'Day (9 AM – 6 PM)',
+    skills: Array.isArray(u.skills) ? u.skills : [],
+    specialization: u.specialization || (Array.isArray(u.skills) && u.skills.length ? u.skills.join(', ') : 'General & Periodic Maintenance'),
+    experience: expText,
+    accountStatus,
+    statusReason: u.statusReason || '',
+    availability: accountStatus !== 'active' ? statusLabel : (u.availability || 'Available'),
+    status: statusLabel,
+    rating: u.rating || 4.8,
+    completedJobs: u.completedJobs || 0,
+    assignedJobs: u.assignedJobs || 0,
+  };
+}
+
+function normalizeServerInventory(item) {
+  return {
+    id: item._id,
+    name: item.name || item.partName || 'Spare Part',
+    partNo: item.sku || item.partNo || 'SKU-N/A',
+    brand: item.brand || 'OEM',
+    category: item.category || 'General',
+    qty: Number(item.stock ?? item.qty ?? 0),
+    minQty: Number(item.minStock ?? item.minQty ?? 5),
+    price: Number(item.unitPrice ?? item.price ?? 0),
+    supplier: item.supplier || 'CCCP Procurement Store',
+  };
+}
+
+function normalizeEmergency(e) {
+  const dt = e.createdAt ? new Date(e.createdAt) : new Date();
+  return {
+    id: e.ticketCode || e._id,
+    backendId: e._id,
+    customerName: e.customerName || 'Customer',
+    mobile: e.mobile || '—',
+    email: e.email || '—',
+    vehicleBrand: e.vehicleBrand || 'Car',
+    vehicleModel: e.vehicleModel || '',
+    regNumber: e.regNumber || '—',
+    vehicleType: e.vehicleType || 'Car',
+    serviceCategory: e.serviceCategory || 'Breakdown Assistance',
+    problemDescription: e.problemDescription || 'Roadside assistance requested.',
+    pickupLocation: e.pickupLocation || e.address || '',
+    destinationLocation: e.destinationLocation || '',
+    fuelType: e.fuelType || '',
+    fuelQuantity: e.fuelQuantity || '',
+    address: e.address || e.pickupLocation || '',
+    district: e.district || '',
+    state: e.state || '',
+    pincode: e.pincode || '',
+    lat: e.lat || null,
+    lng: e.lng || null,
+    date: dt.toISOString().split('T')[0],
+    time: dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+    priority: e.priority || 'High',
+    status: e.status || 'New',
+    technicianId: e.technicianId?._id || e.technicianId || '',
+    technicianName: e.technicianName || e.technicianId?.name || '',
+    rejectReason: e.rejectReason || '',
+  };
+}
 
 const INITIAL_DATA = {
   profile: {
-    franchiseId: 'FRN-BLR-014',
-    businessName: 'FIC Franchise — Indiranagar Hub',
-    ownerName: 'Vikramaditya Rao',
-    email: 'owner.indiranagar@cccpcarcare.com',
-    mobile: '+91 98450 11223',
+    id: 'fr-01',
+    franchiseId: 'FIC-FR-001',
+    businessName: 'AutoCare Hub Indiranagar',
+    ownerName: 'Vikram Shetty',
+    email: 'franchise@ficcccp.in',
+    mobile: '9000000002',
     address: '128, 12th Main Road, HAL 2nd Stage, Indiranagar, Bengaluru, Karnataka 560038',
-    gstNumber: '29AABCF1234D1Z5',
-    bankAccount: 'HDFC Bank •••• 4821',
+    gstNumber: '29ABCDE1234F1Z5',
+    bankAccount: 'A/C •••• 7890 (HDFC0000123)',
   },
-  technicians: [
-    { id: 'TECH-101', name: 'Ramesh Kumar', mobile: '+91 98801 22334', email: 'ramesh@cccp.in', specialization: 'Engine & Periodic', experience: '6 yrs', availability: 'Available', status: 'Active', rating: 4.8, completedJobs: 142 },
-    { id: 'TECH-102', name: 'Suresh Babu', mobile: '+91 98801 33445', email: 'suresh@cccp.in', specialization: 'AC & Electrical', experience: '5 yrs', availability: 'Busy', status: 'Active', rating: 4.7, completedJobs: 118 },
-    { id: 'TECH-103', name: 'Karthik Gowda', mobile: '+91 98801 44556', email: 'karthik@cccp.in', specialization: 'Brakes & Suspension', experience: '4 yrs', availability: 'Available', status: 'Active', rating: 4.9, completedJobs: 96 },
-    { id: 'TECH-104', name: 'Manoj Verma', mobile: '+91 98801 55667', email: 'manoj@cccp.in', specialization: 'Detailing & Wash', experience: '3 yrs', availability: 'On Leave', status: 'Active', rating: 4.6, completedJobs: 84 },
-  ],
-  bookings: [
-    { id: 'BK-2026-9067', customerName: 'Aarav Sharma', mobile: '+91 98765 43210', email: 'aarav.sharma@example.com', vehicleBrand: 'Hyundai', vehicleModel: 'Creta', regNumber: 'KA-03-MN-4821', fuelType: 'Petrol', serviceCategory: 'General Car Service', complaint: 'Periodic 30,000 km service & AC filter check', date: '2026-12-08', time: '10:00 AM', location: 'Indiranagar Hub', amount: 4499, status: 'Confirmed', technicianId: 'TECH-101' },
-    { id: 'BK-2026-8841', customerName: 'Priya Nair', mobile: '+91 98451 99887', email: 'priya.nair@example.com', vehicleBrand: 'Maruti Suzuki', vehicleModel: 'Swift', regNumber: 'KA-01-AB-9012', fuelType: 'Petrol', serviceCategory: 'AC Service', complaint: 'Low cooling in cabin', date: '2026-12-08', time: '11:30 AM', location: 'Indiranagar Hub', amount: 2499, status: 'In Progress', technicianId: 'TECH-102' },
-    { id: 'BK-2026-9102', customerName: 'Rohan Mehta', mobile: '+91 99001 77665', email: 'rohan.m@example.com', vehicleBrand: 'Tata', vehicleModel: 'Nexon', regNumber: 'KA-05-CD-3344', fuelType: 'Diesel', serviceCategory: 'Brake Repair', complaint: 'Squeaking noise from front brake pads', date: '2026-12-09', time: '09:30 AM', location: 'Indiranagar Hub', amount: 3200, status: 'Pending', technicianId: '' },
-    { id: 'BK-2026-8412', customerName: 'Sneha Reddy', mobile: '+91 97400 11229', email: 'sneha.r@example.com', vehicleBrand: 'Honda', vehicleModel: 'City', regNumber: 'KA-02-EF-7788', fuelType: 'Petrol', serviceCategory: 'Wheel Alignment', complaint: 'Steering pulling slightly left', date: '2026-12-06', time: '02:00 PM', location: 'Indiranagar Hub', amount: 1299, status: 'Completed', technicianId: 'TECH-103' },
-  ],
-  jobs: [
-    { id: 'JOB-501', bookingId: 'BK-2026-9067', vehicle: 'Hyundai Creta (KA-03-MN-4821)', customer: 'Aarav Sharma', technicianId: 'TECH-101', service: 'General Car Service', status: 'Assigned', progress: 25, reportStatus: 'Pending' },
-    { id: 'JOB-502', bookingId: 'BK-2026-8841', vehicle: 'Maruti Suzuki Swift (KA-01-AB-9012)', customer: 'Priya Nair', technicianId: 'TECH-102', service: 'AC Service', status: 'In Progress', progress: 65, reportStatus: 'Pending' },
-    { id: 'JOB-503', bookingId: 'BK-2026-8412', vehicle: 'Honda City (KA-02-EF-7788)', customer: 'Sneha Reddy', technicianId: 'TECH-103', service: 'Wheel Alignment', status: 'Pending Verification', progress: 100, reportStatus: 'Submitted' },
-  ],
-  inventory: [
-    { id: 'PRT-01', name: 'Synthetic Engine Oil 5W-30 (4L)', partNo: 'OIL-5W30-4L', brand: 'Castrol', category: 'Lubricants', qty: 18, minQty: 10, price: 1850, supplier: 'AutoParts India' },
-    { id: 'PRT-02', name: 'Front Brake Pad Set', partNo: 'BRK-HY-201', brand: 'Bosch', category: 'Brakes', qty: 4, minQty: 6, price: 2100, supplier: 'Bosch Direct' },
-    { id: 'PRT-03', name: 'Cabin AC Air Filter', partNo: 'FLT-AC-09', brand: 'Mahle', category: 'Filters', qty: 3, minQty: 8, price: 450, supplier: 'Metro Spares' },
-    { id: 'PRT-04', name: '12V 45Ah Car Battery', partNo: 'BAT-AM-45', brand: 'Amaron', category: 'Electrical', qty: 7, minQty: 4, price: 4200, supplier: 'Amaron Hub' },
-  ],
-  partsRequests: [
-    { id: 'REQ-301', jobId: 'JOB-502', technician: 'Suresh Babu', partName: 'Cabin AC Air Filter', qty: 1, status: 'Pending' },
-    { id: 'REQ-302', jobId: 'JOB-501', technician: 'Ramesh Kumar', partName: 'Synthetic Engine Oil 5W-30 (4L)', qty: 1, status: 'Approved' },
-  ],
-  externalPurchases: [
-    { id: 'EXT-201', technician: 'Suresh Babu', bookingId: 'BK-2026-8841', partName: 'AC Compressor Relay', shop: 'SLV Auto Electricals', amount: 680, date: '2026-12-08', status: 'Bill Uploaded' },
-  ],
-  invoices: [
-    { id: 'INV-2026-401', bookingId: 'BK-2026-8412', customer: 'Sneha Reddy', vehicle: 'KA-02-EF-7788', subtotal: 1299, gst: 234, total: 1533, status: 'Paid', date: '2026-12-06', method: 'UPI' },
-    { id: 'INV-2026-402', bookingId: 'BK-2026-8841', customer: 'Priya Nair', vehicle: 'KA-01-AB-9012', subtotal: 2499, gst: 450, total: 2949, status: 'Pending', date: '2026-12-08', method: 'Pending' },
-  ],
+  technicians: [],
+  bookings: [],
+  jobs: [],
+  emergencyBookings: [],
+  inventory: [],
+  partsRequests: [],
+  externalPurchases: [],
+  invoices: [],
+  settlements: [],
+  storeProducts: [],
+  storeOrders: [],
   expenses: [
-    { id: 'EXP-01', title: 'Workshop Rent (December)', category: 'Rent', amount: 45000, date: '2026-12-01' },
-    { id: 'EXP-02', title: 'Bosch Brake Pads Restock', category: 'Inventory', amount: 16800, date: '2026-12-04' },
+    { id: 'EXP-01', title: 'Workshop Rent (Current Month)', category: 'Rent', amount: 45000, date: '2026-12-01' },
+    { id: 'EXP-02', title: 'OEM Lubricants & Filters Restock', category: 'Inventory', amount: 16800, date: '2026-12-04' },
     { id: 'EXP-03', title: 'Electricity & Compressed Air', category: 'Utilities', amount: 8200, date: '2026-12-05' },
   ],
   reviews: [
     { id: 'REV-01', customer: 'Sneha Reddy', service: 'Wheel Alignment', technician: 'Karthik Gowda', rating: 5, comment: 'Quick and accurate alignment, steering feels great!', date: '2026-12-06', reply: '' },
     { id: 'REV-02', customer: 'Aarav Sharma', service: 'General Car Service', technician: 'Ramesh Kumar', rating: 4, comment: 'Transparent estimate and timely updates.', date: '2026-11-22', reply: 'Thank you for choosing Indiranagar Hub!' },
   ],
-  notifications: [
-    { id: 'N-1', title: 'New Customer Booking', message: 'BK-2026-9102 (Tata Nexon) received for Brake Repair.', date: '2026-12-08', read: false, to: '/franchise/bookings' },
-    { id: 'N-2', title: 'Low Stock Alert', message: 'Cabin AC Air Filter is below minimum stock (3 left).', date: '2026-12-08', read: false, to: '/franchise/inventory' },
-    { id: 'N-3', title: 'Service Report Submitted', message: 'Karthik Gowda submitted report for JOB-503.', date: '2026-12-06', read: true, to: '/franchise/reports/service' },
-  ],
+  notifications: [],
   centres: [
-    { id: 'CTR-01', name: 'CCCP Hub — Indiranagar', city: 'Bengaluru', capacity: '8 Bays', hours: '8:00 AM – 8:00 PM', status: 'Active' },
-    { id: 'CTR-02', name: 'CCCP Express — Koramangala', city: 'Bengaluru', capacity: '4 Bays', hours: '8:30 AM – 7:30 PM', status: 'Active' },
+    { id: 'CTR-01', name: 'AutoCare Hub Indiranagar', city: 'Bengaluru', capacity: '6 Bays', hours: '8:00 AM – 8:00 PM', status: 'Active' },
   ],
   tickets: [
     { id: 'TKT-101', subject: 'POS Terminal Sync Delay', priority: 'Medium', status: 'Open', date: '2026-12-07' },
@@ -74,53 +241,333 @@ const INITIAL_DATA = {
 const FranchiseContext = createContext(null);
 
 export function FranchiseProvider({ children }) {
-  const [isAuth, setIsAuth] = useState(() => localStorage.getItem(AUTH_KEY) === 'true');
-  const [data, setData] = useState(() => {
+  const [authToken, setAuthToken] = useState(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? { ...INITIAL_DATA, ...JSON.parse(raw) } : INITIAL_DATA;
+      localStorage.removeItem(AUTH_KEY);
+      return sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
     } catch {
-      return INITIAL_DATA;
+      return '';
     }
   });
+  const [isAuth, setIsAuth] = useState(() => Boolean(authToken));
+  const [authUser, setAuthUser] = useState(null);
+  const [loadingLive, setLoadingLive] = useState(false);
+  const [data, setData] = useState(INITIAL_DATA);
+
+  const authFetch = useCallback(
+    async (url, options = {}) => {
+      if (!authToken) throw new Error('Not authenticated');
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+          ...(options.headers || {}),
+        },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) {
+        throw new Error(json.message || `Request failed (${res.status})`);
+      }
+      return json.data;
+    },
+    [authToken]
+  );
+
+  const refreshLiveData = useCallback(async () => {
+    if (!authToken) return;
+    setLoadingLive(true);
+    try {
+      const [bookingsRaw, staffRaw, invRaw, emgRaw, settlementsRaw, storeProdRaw, storeOrdersRaw] =
+        await Promise.all([
+          authFetch('/api/v1/bookings').catch(() => []),
+          authFetch('/api/v1/admin/staff').catch(() => []),
+          authFetch('/api/v1/franchise/inventory').catch(() => []),
+          authFetch('/api/v1/emergency-bookings').catch(() => []),
+          authFetch('/api/v1/admin/settlements').catch(() => []),
+          authFetch('/api/v1/store/products').catch(() => []),
+          authFetch('/api/v1/store/orders').catch(() => []),
+        ]);
+
+      const bookings = (Array.isArray(bookingsRaw) ? bookingsRaw : []).map(normalizeServerBooking);
+      const jobs = bookings.map((b) => {
+        const meta = mapBookingStatusToJobUi(b.rawStatus);
+        return {
+          id: `JOB-${b.id}`,
+          bookingId: b.id,
+          backendId: b.backendId,
+          vehicle: `${b.vehicleBrand} ${b.vehicleModel} (${b.regNumber})`.trim(),
+          customer: b.customerName,
+          mobile: b.mobile,
+          technicianId: b.technicianId,
+          technicianName: b.technicianName,
+          service: b.serviceCategory,
+          status: meta.status,
+          rawStatus: b.rawStatus,
+          progress: meta.progress,
+          reportStatus: meta.reportStatus,
+          estimates: b.estimates,
+          qcNotes: b.qcNotes,
+          qcStatus: b.qcStatus,
+          amount: b.amount,
+          date: b.date,
+          time: b.time,
+        };
+      });
+
+      const technicians = (Array.isArray(staffRaw) ? staffRaw : [])
+        .filter((u) => u.role === 'technician')
+        .map((u) => {
+          const t = normalizeServerTechnician(u);
+          const techJobs = bookings.filter((b) => b.technicianId === t.id);
+          t.assignedJobs = techJobs.filter((b) => !['completed', 'delivered', 'cancelled'].includes(b.rawStatus)).length;
+          t.completedJobs = Math.max(t.completedJobs, techJobs.filter((b) => ['completed', 'delivered'].includes(b.rawStatus)).length);
+          return t;
+        });
+
+      const inventory = (Array.isArray(invRaw) ? invRaw : []).map(normalizeServerInventory);
+      const emergencyBookings = (Array.isArray(emgRaw) ? emgRaw : []).map(normalizeEmergency);
+      const settlements = Array.isArray(settlementsRaw) ? settlementsRaw : [];
+
+      const invoices = bookings.map((b) => {
+        const subtotal = b.amount || 0;
+        const gst = Math.round(subtotal * 0.18);
+        return {
+          id: `INV-${b.id}`,
+          bookingId: b.id,
+          customer: b.customerName,
+          vehicle: b.regNumber,
+          subtotal,
+          gst,
+          total: subtotal + gst,
+          status: ['delivered', 'completed'].includes(b.rawStatus) ? 'Paid' : 'Pending',
+          date: b.date,
+          method: ['delivered', 'completed'].includes(b.rawStatus) ? 'UPI / Online' : 'Pending',
+        };
+      });
+
+      const liveNotifications = [
+        ...emergencyBookings
+          .filter((e) => e.status === 'New')
+          .map((e) => ({
+            id: `N-EMG-${e.id}`,
+            title: `Roadside Emergency: ${e.serviceCategory}`,
+            message: `${e.customerName} (${e.regNumber}) needs assistance near ${e.address || e.pincode}.`,
+            date: e.date,
+            read: false,
+            to: '/franchise/emergency-bookings',
+          })),
+        ...bookings
+          .filter((b) => ['pending', 'confirmed'].includes(b.rawStatus))
+          .map((b) => ({
+            id: `N-BK-${b.id}`,
+            title: 'Incoming Service Booking',
+            message: `${b.id} — ${b.customerName} (${b.vehicleBrand} ${b.vehicleModel}) for ${b.serviceCategory}.`,
+            date: b.date,
+            read: false,
+            to: '/franchise/bookings',
+          })),
+        ...inventory
+          .filter((p) => p.qty <= p.minQty)
+          .map((p) => ({
+            id: `N-INV-${p.id}`,
+            title: 'Low Stock Alert',
+            message: `${p.name} has only ${p.qty} units left (min ${p.minQty}).`,
+            date: new Date().toISOString().split('T')[0],
+            read: false,
+            to: '/franchise/inventory',
+          })),
+      ];
+
+      setData((prev) => ({
+        ...prev,
+        bookings,
+        jobs,
+        technicians,
+        inventory,
+        emergencyBookings,
+        invoices,
+        settlements,
+        storeProducts: Array.isArray(storeProdRaw) ? storeProdRaw : prev.storeProducts,
+        storeOrders: Array.isArray(storeOrdersRaw) ? storeOrdersRaw : prev.storeOrders,
+        notifications: liveNotifications.length > 0 ? liveNotifications : prev.notifications,
+      }));
+    } finally {
+      setLoadingLive(false);
+    }
+  }, [authToken, authFetch]);
 
   useEffect(() => {
+    if (!authToken) {
+      setIsAuth(false);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/v1/auth/me/profile', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((res) => res.json().then((body) => ({ ok: res.ok, body })))
+      .then(({ ok, body }) => {
+        if (cancelled) return;
+        const user = body?.data?.user;
+        const franchise = body?.data?.franchise;
+        const liveStatus = franchise?.kycStatus || user?.kycStatus;
+        if (!ok || !body?.success || user?.role !== 'franchise_owner' || liveStatus !== 'verified') {
+          try {
+            sessionStorage.removeItem(SESSION_TOKEN_KEY);
+          } catch {
+            // ignore
+          }
+          setAuthToken('');
+          setAuthUser(null);
+          setIsAuth(false);
+          return;
+        }
+        setAuthUser(user);
+        setIsAuth(true);
+        setData((prev) => ({
+          ...prev,
+          profile: buildProfileFromAuth(user, franchise, prev.profile),
+          centres: franchise
+            ? [
+                {
+                  id: franchise.franchiseCode || franchise._id,
+                  name: franchise.garageName,
+                  city: franchise.city || 'Bengaluru',
+                  capacity: `${franchise.serviceBays || 4} Bays`,
+                  hours: '8:00 AM – 8:00 PM',
+                  status: 'Active',
+                },
+              ]
+            : prev.centres,
+        }));
+        refreshLiveData();
+      })
+      .catch(() => {
+        if (!cancelled) {
+          try {
+            sessionStorage.removeItem(SESSION_TOKEN_KEY);
+          } catch {
+            // ignore
+          }
+          setAuthToken('');
+          setAuthUser(null);
+          setIsAuth(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, refreshLiveData]);
+
+  const login = (authPayload) => {
+    const token = authPayload?.token;
+    const user = authPayload?.user;
+    const franchise = authPayload?.franchise;
+    if (!token || !user) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      localStorage.removeItem(AUTH_KEY);
+      sessionStorage.setItem(SESSION_TOKEN_KEY, token);
     } catch {
       // ignore
     }
-  }, [data]);
-
-  const login = () => {
-    localStorage.setItem(AUTH_KEY, 'true');
+    setAuthToken(token);
+    setAuthUser(user);
     setIsAuth(true);
-  };
-
-  const logout = () => {
-    localStorage.removeItem(AUTH_KEY);
-    setIsAuth(false);
-  };
-
-  const updateBooking = (id, patch) => {
     setData((prev) => ({
       ...prev,
-      bookings: prev.bookings.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+      profile: buildProfileFromAuth(user, franchise, prev.profile),
     }));
   };
 
-  const updateJob = (id, patch) => {
+  const logout = () => {
+    try {
+      localStorage.removeItem(AUTH_KEY);
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+    setAuthToken('');
+    setAuthUser(null);
+    setIsAuth(false);
+    setData(INITIAL_DATA);
+  };
+
+  const updateBooking = async (id, patch) => {
+    const target = data.bookings.find((b) => b.id === id || b.backendId === id);
+    const backendId = target?.backendId || id;
+    try {
+      if (patch.technicianId) {
+        await authFetch(`/api/v1/bookings/${backendId}/assign`, {
+          method: 'PATCH',
+          body: JSON.stringify({ technicianId: patch.technicianId }),
+        });
+        await refreshLiveData();
+        return;
+      }
+      if (patch.status === 'Completed' || patch.rawStatus === 'delivered') {
+        await authFetch(`/api/v1/bookings/${backendId}/deliver`, {
+          method: 'PATCH',
+          body: JSON.stringify({}),
+        });
+        await refreshLiveData();
+        return;
+      }
+    } catch (err) {
+      console.error('Booking update error:', err);
+    }
+    setData((prev) => ({
+      ...prev,
+      bookings: prev.bookings.map((b) => (b.id === id || b.backendId === id ? { ...b, ...patch } : b)),
+    }));
+  };
+
+  const deliverBooking = async (bookingId) => {
+    const target = data.bookings.find((b) => b.id === bookingId || b.backendId === bookingId);
+    const backendId = target?.backendId || bookingId;
+    await authFetch(`/api/v1/bookings/${backendId}/deliver`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    });
+    await refreshLiveData();
+  };
+
+  const updateJob = async (id, patch) => {
+    const target = data.jobs.find((j) => j.id === id || j.backendId === id);
+    if (target?.backendId && (patch.status === 'Closed' || patch.rawStatus === 'delivered')) {
+      try {
+        await authFetch(`/api/v1/bookings/${target.backendId}/deliver`, {
+          method: 'PATCH',
+          body: JSON.stringify({}),
+        });
+        await refreshLiveData();
+        return;
+      } catch (err) {
+        console.error('Deliver job error:', err);
+      }
+    }
     setData((prev) => ({
       ...prev,
       jobs: prev.jobs.map((j) => (j.id === id ? { ...j, ...patch } : j)),
     }));
   };
 
-  const addTechnician = (tech) => {
-    setData((prev) => ({
-      ...prev,
-      technicians: [{ ...tech, id: `TECH-${Math.floor(105 + Math.random() * 890)}`, status: 'Active', rating: 4.5, completedJobs: 0 }, ...prev.technicians],
-    }));
+  const addTechnician = async (tech) => {
+    const payload = {
+      name: tech.name,
+      email: tech.email,
+      phone: tech.mobile,
+      password: tech.password || 'Password@123',
+      role: 'technician',
+      specialization: tech.specialization,
+      experience: tech.experience,
+    };
+    const created = await authFetch('/api/v1/admin/staff', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    await refreshLiveData();
+    return created;
   };
 
   const updateTechnician = (id, patch) => {
@@ -130,18 +577,59 @@ export function FranchiseProvider({ children }) {
     }));
   };
 
-  const addPart = (part) => {
-    setData((prev) => ({
-      ...prev,
-      inventory: [{ ...part, id: `PRT-${Math.floor(10 + Math.random() * 89)}` }, ...prev.inventory],
-    }));
+  const updateTechnicianStatus = async (id, action, reason = '') => {
+    const res = await authFetch(`/api/v1/admin/users/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action, reason }),
+    });
+    await refreshLiveData();
+    return res;
   };
 
-  const updatePart = (id, patch) => {
-    setData((prev) => ({
-      ...prev,
-      inventory: prev.inventory.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
+  const addPart = async (part) => {
+    await authFetch('/api/v1/franchise/inventory', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: part.name,
+        sku: part.partNo,
+        brand: part.brand || 'OEM',
+        category: part.category || 'General',
+        stock: Number(part.qty || 0),
+        minStock: Number(part.minQty || 5),
+        unitPrice: Number(part.price || 0),
+        supplier: part.supplier || 'Metro Spares',
+      }),
+    });
+    await refreshLiveData();
+  };
+
+  const updatePart = async (id, patch) => {
+    await authFetch(`/api/v1/franchise/inventory/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        stock: patch.qty !== undefined ? Number(patch.qty) : undefined,
+        unitPrice: patch.price !== undefined ? Number(patch.price) : undefined,
+      }),
+    });
+    await refreshLiveData();
+  };
+
+  const updateEmergencyBooking = async (id, patch) => {
+    const target = data.emergencyBookings.find((e) => e.id === id || e.backendId === id);
+    const backendId = target?.backendId || id;
+    await authFetch(`/api/v1/emergency-bookings/${backendId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    await refreshLiveData();
+  };
+
+  const placeStoreOrder = async (items) => {
+    await authFetch('/api/v1/store/orders', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    });
+    await refreshLiveData();
   };
 
   const updatePartsRequest = (id, status) => {
@@ -193,8 +681,34 @@ export function FranchiseProvider({ children }) {
     }));
   };
 
-  const updateProfile = (patch) => {
-    setData((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }));
+  const updateProfile = async (patch) => {
+    const res = await authFetch('/api/v1/auth/me/profile', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+    const updatedUser = res?.user || { ...authUser, ...patch };
+    setAuthUser(updatedUser);
+    setData((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        ownerName: updatedUser.name || prev.profile.ownerName,
+        email: updatedUser.email || prev.profile.email,
+        phone: updatedUser.phone || prev.profile.phone,
+        address: updatedUser.address ?? prev.profile.address,
+        city: updatedUser.city ?? prev.profile.city,
+        state: updatedUser.state ?? prev.profile.state,
+        pincode: updatedUser.pincode ?? prev.profile.pincode,
+      },
+    }));
+    return updatedUser;
+  };
+
+  const changePassword = async ({ currentPassword, newPassword }) => {
+    return authFetch('/api/v1/auth/me/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
   };
 
   const addTicket = (ticket) => {
@@ -208,15 +722,22 @@ export function FranchiseProvider({ children }) {
     <FranchiseContext.Provider
       value={{
         isAuth,
+        authUser,
+        loadingLive,
         login,
         logout,
+        refreshLiveData,
         data,
         updateBooking,
+        deliverBooking,
         updateJob,
         addTechnician,
         updateTechnician,
+        updateTechnicianStatus,
         addPart,
         updatePart,
+        updateEmergencyBooking,
+        placeStoreOrder,
         updatePartsRequest,
         updateExternalPurchase,
         addInvoice,
@@ -225,6 +746,7 @@ export function FranchiseProvider({ children }) {
         markNotificationRead,
         markAllNotificationsRead,
         updateProfile,
+        changePassword,
         addTicket,
       }}
     >

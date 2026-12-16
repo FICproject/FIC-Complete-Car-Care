@@ -44,7 +44,7 @@ export default function NotificationsPage() {
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         {/* Back Button & Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-2">

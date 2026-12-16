@@ -141,7 +141,7 @@ export default function InsuranceApplicationForm({ onClose, onSubmitted }) {
     setStep((s) => Math.min(4, s + 1));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     if (!form.declaration) {
@@ -149,16 +149,47 @@ export default function InsuranceApplicationForm({ onClose, onSubmitted }) {
       return;
     }
 
+    const base = import.meta.env.VITE_API_URL || '/api/v1';
+    const planLabel = form.plan === 'third_party' ? 'Third-Party Insurance' : 'Comprehensive Insurance';
+    let serverCode = `CCCP-INS-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    try {
+      const res = await fetch(`${base}/public/insurance-applications`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: form.fullName,
+          customerPhone: form.mobile,
+          customerEmail: form.email,
+          vehicleRegNo: form.regNumber,
+          brand: form.brand,
+          model: form.model,
+          fuelType: form.fuelType,
+          planTitle: planLabel,
+          policyType: form.plan === 'third_party' ? 'Third-Party' : 'Comprehensive',
+          insurerName: form.prevInsurer || 'HDFC ERGO',
+          indicativeAmount: totalPremium,
+          notes: `Variant: ${form.variant}, Year: ${form.regYear}, NCB: ${form.ncb}, PIN: ${form.pincode || 'N/A'}`,
+        }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (res.ok && payload?.success && payload.data?.applicationCode) {
+        serverCode = payload.data.applicationCode;
+      }
+    } catch {
+      // fallback to local reference if network unavailable
+    }
+
     const appRecord = {
-      id: `CCCP-INS-${Math.floor(100000 + Math.random() * 900000)}`,
+      id: serverCode,
       ...form,
-      planLabel: form.plan === 'third_party' ? 'Third-Party Insurance' : 'Comprehensive Insurance',
+      planLabel,
       basePremium,
       addonTotal,
       gst,
       totalPremium,
       submittedDate: new Date().toISOString().split('T')[0],
-      status: 'Submitted',
+      status: 'Under Review (Synced to Insurance Supervisor)',
     };
 
     try {

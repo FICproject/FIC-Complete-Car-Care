@@ -85,18 +85,7 @@ export default function BecomePartnerPage() {
   }, [searchParams, isAuthenticated]);
 
   const handleApplyNow = () => {
-    const returnTo = '/partner-with-us?apply=true';
-    if (!isAuthenticated) {
-      sessionStorage.setItem('cccp_return_to', returnTo);
-      navigate('/login', {
-        state: {
-          from: returnTo,
-          message: 'Please log in or create an account to continue your partner application.',
-        },
-      });
-      return;
-    }
-    navigate(returnTo);
+    navigate('/franchise-register');
   };
 
   const handleSubmitApplication = () => {
@@ -126,7 +115,7 @@ export default function BecomePartnerPage() {
           alt="CCCP Automotive Workshop"
           className="absolute inset-0 w-full h-full object-cover opacity-35"
         />
-        <div className="relative max-w-6xl mx-auto px-6 sm:px-10 py-20 lg:py-24">
+        <div className="relative max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14 py-20 lg:py-24">
           <span className="inline-block px-3.5 py-1 rounded-full bg-[#E5091B]/20 border border-[#E5091B]/40 text-red-300 text-xs font-bold uppercase tracking-wider mb-4">
             CCCP Franchise Partnership
           </span>
@@ -148,7 +137,7 @@ export default function BecomePartnerPage() {
 
       {/* Section 2: Why Become a CCCP Partner */}
       <section id="benefits" className="py-16 bg-[#F5F5F5]">
-        <div className="max-w-6xl mx-auto px-6 sm:px-10">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
           <h2 className="text-3xl font-bold text-[#171717] mb-8">Why Become a CCCP Partner?</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {[
@@ -176,7 +165,7 @@ export default function BecomePartnerPage() {
 
       {/* Section 3: Partnership Opportunities */}
       <section className="py-16 bg-white">
-        <div className="max-w-6xl mx-auto px-6 sm:px-10">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
           <h2 className="text-3xl font-bold text-[#171717] mb-8">Partnership Opportunities</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {[
@@ -199,7 +188,7 @@ export default function BecomePartnerPage() {
 
       {/* Section 4: How It Works */}
       <section className="py-14 bg-[#171717] text-white">
-        <div className="max-w-6xl mx-auto px-6 sm:px-10">
+        <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
           <h2 className="text-3xl font-bold mb-8 text-center">How Partnership Onboarding Works</h2>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {[
@@ -220,7 +209,7 @@ export default function BecomePartnerPage() {
 
       {/* Section 5: Partner Application Form */}
       <section id="partner-application" className="scroll-mt-20 py-16 bg-[#F5F5F5]">
-        <div className="max-w-3xl mx-auto px-6">
+        <div className="max-w-4xl mx-auto px-5 sm:px-8 lg:px-10">
           <div className="bg-white rounded-2xl border border-neutral-200 p-6 sm:p-8 shadow-sm space-y-6">
             <div className="flex items-center justify-between border-b pb-4">
               <div>
@@ -233,10 +222,17 @@ export default function BecomePartnerPage() {
             </div>
 
             {!isAuthenticated ? (
-              <div className="text-center py-8 space-y-3">
-                <p className="text-sm text-neutral-600">Please log in or create an account to fill and submit your partner application.</p>
-                <button onClick={handleApplyNow} className="px-6 py-3 rounded-full bg-[#E5091B] text-white text-xs font-semibold">
-                  Login / Register to Apply
+              <div className="text-center py-8 space-y-4">
+                <p className="text-sm text-neutral-600 max-w-md mx-auto">
+                  Complete our dedicated 4-step Franchise Owner registration form with your workshop details, KYC, and settlement bank account — no customer login required.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleApplyNow}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+                >
+                  <span>Start Franchise Owner Registration</span>
+                  <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
                 </button>
               </div>
             ) : submittedApp ? (

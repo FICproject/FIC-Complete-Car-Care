@@ -7,6 +7,9 @@ import {
   ArrowRight,
   Database,
   Plus,
+  FileText,
+  ShieldCheck,
+  Inbox,
 } from 'lucide-react';
 import {
   formatDateShort,
@@ -172,55 +175,110 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 4-Column Flat KPI Strip */}
+      {/* Workflow-Colored 4-Stage Pipeline KPI Cards */}
       <section
         aria-label="Queue Summary Metrics"
-        className="grid grid-cols-2 lg:grid-cols-4 gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Immediate OTP Calls
+        <button
+          type="button"
+          onClick={() => setStageFilter(stageFilter === 'call_for_otp' ? 'all' : 'call_for_otp')}
+          className={`rounded-xl p-5 text-left bg-indigo-50/90 dark:bg-indigo-950/40 border transition-colors cursor-pointer ${
+            stageFilter === 'call_for_otp'
+              ? 'border-indigo-500 ring-2 ring-indigo-500/40 dark:border-indigo-400'
+              : 'border-indigo-200 dark:border-indigo-800/70 hover:border-indigo-400 dark:hover:border-indigo-600'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300">
+              1. Immediate OTP Calls
+            </span>
+            <span className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <PhoneCall className="w-4 h-4" strokeWidth={1.75} />
+            </span>
           </div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-400">
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
               {stats.otpCount}
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">waiting on call</span>
+            <span className="text-xs font-medium text-indigo-900/75 dark:text-indigo-200/80">waiting on call</span>
           </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Verification &amp; App Entry
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStageFilter(stageFilter === 'filling_in_app' ? 'all' : 'filling_in_app')}
+          className={`rounded-xl p-5 text-left bg-amber-50/90 dark:bg-amber-950/40 border transition-colors cursor-pointer ${
+            stageFilter === 'filling_in_app'
+              ? 'border-amber-500 ring-2 ring-amber-500/40 dark:border-amber-400'
+              : 'border-amber-200 dark:border-amber-800/70 hover:border-amber-400 dark:hover:border-amber-600'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-amber-900 dark:text-amber-300">
+              2. Verification &amp; Entry
+            </span>
+            <span className="w-9 h-9 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+              <Search className="w-4 h-4" strokeWidth={1.75} />
+            </span>
           </div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold tabular-nums text-[#0F294A] dark:text-white">
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
               {stats.activeAppCount}
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">active lookups</span>
+            <span className="text-xs font-medium text-amber-900/75 dark:text-amber-200/80">active lookups</span>
           </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Quotes Shared
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStageFilter(stageFilter === 'quote_shared' ? 'all' : 'quote_shared')}
+          className={`rounded-xl p-5 text-left bg-sky-50/90 dark:bg-sky-950/40 border transition-colors cursor-pointer ${
+            stageFilter === 'quote_shared'
+              ? 'border-sky-500 ring-2 ring-sky-500/40 dark:border-sky-400'
+              : 'border-sky-200 dark:border-sky-800/70 hover:border-sky-400 dark:hover:border-sky-600'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-sky-800 dark:text-sky-300">
+              3. Quotes Shared
+            </span>
+            <span className="w-9 h-9 rounded-lg bg-sky-600 text-white flex items-center justify-center shrink-0">
+              <FileText className="w-4 h-4" strokeWidth={1.75} />
+            </span>
           </div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold tabular-nums text-blue-700 dark:text-blue-400">
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
               {stats.quoteSharedCount}
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">pending payment</span>
+            <span className="text-xs font-medium text-sky-900/75 dark:text-sky-200/80">pending payment</span>
           </div>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Policies Issued
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStageFilter(stageFilter === 'policy_issued' ? 'all' : 'policy_issued')}
+          className={`rounded-xl p-5 text-left bg-emerald-50/90 dark:bg-emerald-950/40 border transition-colors cursor-pointer ${
+            stageFilter === 'policy_issued'
+              ? 'border-emerald-500 ring-2 ring-emerald-500/40 dark:border-emerald-400'
+              : 'border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-600'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+              4. Policies Issued
+            </span>
+            <span className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+            </span>
           </div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
               {stats.issuedCount}
             </span>
-            <span className="text-xs text-slate-500 dark:text-slate-400">archived in vault</span>
+            <span className="text-xs font-medium text-emerald-900/75 dark:text-emerald-200/80">archived in vault</span>
           </div>
-        </div>
+        </button>
       </section>
 
       {/* Empty State when supervisor has no leads yet */}
@@ -259,7 +317,7 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
           {/* Workspace Filter & View Toolbar */}
           <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
             {/* Stage Segmented Filters */}
-            <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-lg overflow-x-auto">
+            <div className="flex items-center gap-1 p-1.5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-x-auto shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
               {STAGE_FILTERS.map((f) => {
                 const active = stageFilter === f.id;
                 const count =
@@ -269,14 +327,14 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                     key={f.id}
                     type="button"
                     onClick={() => setStageFilter(f.id)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                       active
-                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        ? 'bg-[#5B52F0] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800'
                     }`}
                   >
                     {f.label}{' '}
-                    <span className="font-mono tabular-nums opacity-70 ml-1">{count}</span>
+                    <span className={`font-mono tabular-nums ml-1 ${active ? 'text-white/90' : 'opacity-65'}`}>{count}</span>
                   </button>
                 );
               })}
@@ -285,24 +343,24 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
             {/* Search + View Toggle + Density */}
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="relative flex-1 sm:w-64">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search reg no., customer, car..."
-                  className="w-full pl-9 pr-3 py-1.5 rounded-lg text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                  className="w-full h-10 pl-9 pr-3.5 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-[#5B52F0]"
                 />
               </div>
 
-              <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-lg shrink-0">
+              <div className="flex items-center gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shrink-0">
                 <button
                   type="button"
                   onClick={() => setViewMode('queue')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
                     viewMode === 'queue'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-[#5B52F0] text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   <LayoutList className="w-3.5 h-3.5" />
@@ -311,10 +369,10 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('board')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
                     viewMode === 'board'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-[#5B52F0] text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   <Columns3 className="w-3.5 h-3.5" />
@@ -325,7 +383,7 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
               <button
                 type="button"
                 onClick={onToggleCompact}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-10 px-3.5 rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
                 {compact ? 'Comfortable View' : 'Compact View'}
               </button>
@@ -334,28 +392,31 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
 
           {/* VIEW 1: ACTION QUEUE TABLE */}
           {viewMode === 'queue' ? (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/50">
-                      <th className="py-3 px-4 w-12">S.No</th>
-                      <th className="py-3 px-4">Customer & Source</th>
-                      <th className="py-3 px-4">Vehicle & Reg No.</th>
-                      <th className="py-3 px-4">Policy & NCB</th>
-                      <th className="py-3 px-4">Workflow Stage</th>
-                      <th className="py-3 px-4 text-right">IDV / Quote</th>
-                      <th className="py-3 px-4 text-right">Next Action</th>
+                    <tr className="border-b border-slate-200/80 dark:border-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900">
+                      <th className="py-3.5 px-5 w-14">S.No</th>
+                      <th className="py-3.5 px-4">Customer & Source</th>
+                      <th className="py-3.5 px-4">Vehicle & Reg No.</th>
+                      <th className="py-3.5 px-4">Policy & NCB</th>
+                      <th className="py-3.5 px-4">Workflow Stage</th>
+                      <th className="py-3.5 px-4 text-right">IDV / Quote</th>
+                      <th className="py-3.5 px-5 text-right">Next Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800 text-sm">
                     {filteredLeads.length === 0 ? (
                       <tr>
                         <td
                           colSpan={7}
-                          className="py-10 px-4 text-center text-sm text-slate-500 dark:text-slate-400"
+                          className="py-16 px-4 text-center text-sm text-slate-500 dark:text-slate-400"
                         >
-                          No leads match the current search or stage filter.
+                          <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 text-indigo-400 mx-auto mb-3 flex items-center justify-center">
+                            <Inbox className="w-6 h-6" strokeWidth={1.75} />
+                          </div>
+                          <p>No leads match the current search or stage filter.</p>
                         </td>
                       </tr>
                     ) : (
@@ -368,8 +429,8 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                             onClick={() => openDrawer(lead, isOtp ? 'otp' : 'lookup')}
                             className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
                           >
-                            <td className={`${rowPad} px-4 align-top text-xs font-semibold text-slate-400`}>
-                              {idx + 1}
+                            <td className={`${rowPad} px-4 align-top font-mono text-xs font-extrabold text-black tabular-nums`}>
+                              {idx + 1}.
                             </td>
                             <td className={`${rowPad} px-4 align-top`}>
                               <div className="font-medium text-slate-900 dark:text-white">
@@ -392,9 +453,6 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                               )}
                             </td>
 
-                            <td className={`${rowPad} px-4 align-top text-xs font-semibold text-slate-400`}>
-                              {idx + 1}
-                            </td>
                             <td className={`${rowPad} px-4 align-top`}>
                               <div className="font-mono text-xs font-semibold text-slate-900 dark:text-white">
                                 {lead.regNumber}
@@ -407,9 +465,6 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                               </div>
                             </td>
 
-                            <td className={`${rowPad} px-4 align-top text-xs font-semibold text-slate-400`}>
-                              {idx + 1}
-                            </td>
                             <td className={`${rowPad} px-4 align-top`}>
                               <div
                                 className={`text-xs font-medium ${
@@ -432,9 +487,6 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                               )}
                             </td>
 
-                            <td className={`${rowPad} px-4 align-top text-xs font-semibold text-slate-400`}>
-                              {idx + 1}
-                            </td>
                             <td className={`${rowPad} px-4 align-top`}>
                               <div
                                 className={`text-xs font-semibold ${
@@ -537,7 +589,7 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                           No leads
                         </div>
                       ) : (
-                        colLeads.map((lead) => (
+                        colLeads.map((lead, idx) => (
                           <button
                             key={lead.id}
                             type="button"
@@ -554,9 +606,12 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                             className="w-full text-left p-3.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 transition-colors cursor-pointer space-y-2"
                           >
                             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                              <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
-                                {lead.regNumber}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                                <span className="font-mono font-medium text-slate-700 dark:text-slate-200">
+                                  {lead.regNumber}
+                                </span>
+                              </div>
                               <span>{lead.policyType}</span>
                             </div>
                             <div className="text-sm font-medium text-slate-900 dark:text-white truncate">

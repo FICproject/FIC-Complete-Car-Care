@@ -279,7 +279,7 @@ export function ProcurementStoreView() {
                       {/* Unboxed Metadata Line with Serial # */}
                       <div className="flex items-center justify-between text-[11px] text-slate-500">
                         <span className="font-mono font-semibold text-slate-700">
-                          #{String(index + 1).padStart(2, '0')} · {p.sku}
+                          <span className="font-mono font-extrabold text-black tabular-nums">{index + 1}.</span> {p.sku}
                         </span>
                         <span className="truncate ml-2">{p.brand}</span>
                       </div>

@@ -17,19 +17,19 @@ import {
   X,
   ShieldCheck,
 } from 'lucide-react';
+import { ThemeToggle } from '@cccp/shared-ui';
 import { useTech } from '../store/techStore';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/requests', label: 'Service Requests', icon: ClipboardList },
+  { to: '/requests', label: 'New Requests', icon: ClipboardList },
   { to: '/jobs', label: 'My Jobs', icon: Wrench },
-  { to: '/schedule', label: 'My Schedule', icon: Calendar },
-  { to: '/reports', label: 'Service Reports', icon: FileText },
-  { to: '/earnings', label: 'Earnings & Payments', icon: IndianRupee },
-  { to: '/reviews', label: 'Ratings & Reviews', icon: Star },
-  { to: '/notifications', label: 'Notifications', icon: Bell },
-  { to: '/support', label: 'Help & Support', icon: HelpCircle },
-  { to: '/profile', label: 'My Profile', icon: User },
+  { to: '/schedule', label: 'Schedule', icon: Calendar },
+  { to: '/reports', label: 'Job Reports', icon: FileText },
+  { to: '/earnings', label: 'Earnings', icon: IndianRupee },
+  { to: '/reviews', label: 'Ratings', icon: Star },
+  { to: '/notifications', label: 'Alerts', icon: Bell },
+  { to: '/support', label: 'Help', icon: HelpCircle },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -67,7 +67,7 @@ export default function TechLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F7F6] flex">
+    <div className="min-h-screen bg-[#F3F7F6] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex transition-colors">
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-64 h-screen bg-white text-[#374151] border-r border-[#E2E8F0] transform transition-transform lg:translate-x-0 lg:sticky lg:top-0 ${
@@ -132,7 +132,7 @@ export default function TechLayout() {
 
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
+        <header className="h-16 bg-white dark:bg-[#0F172A] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors">
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100">
               <Menu className="w-5 h-5" />
@@ -213,17 +213,25 @@ export default function TechLayout() {
               )}
             </div>
 
-            <div className="text-right hidden sm:block">
-              <p className="text-sm font-bold text-[#0F172A]">{technician.name}</p>
-              <p className="text-[11px] text-slate-500">{technician.category}</p>
-            </div>
-            <div className="w-9 h-9 rounded-full bg-[#109B76] text-white font-bold text-xs flex items-center justify-center">
-              {technician.name.split(' ').map((n) => n[0]).join('').slice(0, 2)}
-            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/profile')}
+              className="flex items-center gap-2.5 pl-2 pr-2 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left cursor-pointer"
+              title="Open My Profile"
+            >
+              <div className="text-right hidden sm:block">
+                <p className="text-sm font-bold text-[#0F172A] dark:text-white">{technician.name}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">{technician.category}</p>
+              </div>
+              <div className="w-9 h-9 rounded-full bg-[#109B76] text-white font-bold text-xs flex items-center justify-center">
+                {technician.name.split(' ').map((n) => n[0]).join('').slice(0, 2)}
+              </div>
+            </button>
+            <ThemeToggle />
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <main className="flex-1 px-3 sm:px-5 lg:px-6 py-5 overflow-y-auto">
           <Outlet />
         </main>
       </div>

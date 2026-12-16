@@ -18,6 +18,8 @@ import {
   Trash2,
   CheckCheck,
   AlertTriangle,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { useCustomer } from '../context/CustomerContext';
 import {
@@ -35,11 +37,48 @@ export default function Navbar() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifList, setNotifList] = useState(() => getNotifications());
   const [activeSection, setActiveSection] = useState('home');
+  const [isDark, setIsDark] = useState(() => {
+    try {
+      return localStorage.getItem('cccp_theme') === 'dark';
+    } catch {
+      return false;
+    }
+  });
   const dropdownRef = useRef(null);
   const notifRef = useRef(null);
   const isClickScrollingRef = useRef(false);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    const syncTheme = (nextDark) => {
+      document.documentElement.classList.toggle('dark', nextDark);
+      document.documentElement.style.colorScheme = nextDark ? 'dark' : 'light';
+    };
+    syncTheme(isDark);
+    const onStorage = (e) => {
+      if (e.key === 'cccp_theme') {
+        const next = e.newValue === 'dark';
+        setIsDark(next);
+        syncTheme(next);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [isDark]);
+
+  const toggleTheme = () => {
+    const next = !isDark;
+    setIsDark(next);
+    try {
+      localStorage.setItem('cccp_theme', next ? 'dark' : 'light');
+    } catch {
+      // ignore storage errors
+    }
+    document.documentElement.classList.toggle('dark', next);
+    document.documentElement.style.colorScheme = next ? 'dark' : 'light';
+    window.dispatchEvent(new CustomEvent('cccp:theme-changed', { detail: next ? 'dark' : 'light' }));
+  };
 
   const unreadCount = notifList.filter((n) => !n.read).length;
 
@@ -121,7 +160,7 @@ export default function Navbar() {
     { id: 'centers', label: 'Service Centers' },
     { id: 'emergency', label: 'Roadside Assistance' },
     { id: 'about', label: 'About Us' },
-    { id: 'partner', label: 'Partner With Us' },
+    { to: '/franchise-register', label: 'Partner With Us' },
   ];
 
   const handleScrollTo = (id) => {
@@ -154,7 +193,6 @@ export default function Navbar() {
     { to: '/vehicles', label: 'My Vehicles' },
     { to: '/bookings', label: 'My Bookings' },
     { to: '/insurance', label: 'Insurance' },
-    { to: '/partner-with-us', label: 'Partner With Us' },
   ];
 
   const accountMenu = [
@@ -170,8 +208,8 @@ export default function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-50 bg-white text-[#171717] shadow-sm border-b border-neutral-200">
-      <div className="w-full px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-50 bg-white dark:bg-[#0F172A] text-[#171717] dark:text-slate-100 shadow-sm border-b border-neutral-200 dark:border-slate-800 transition-colors">
+      <div className="max-w-[1600px] mx-auto px-5 sm:px-8 lg:px-14">
         <div className="flex items-center justify-between h-16">
           <Link to={isAuthenticated ? '/dashboard' : '/'} className="flex items-center gap-2.5 shrink-0">
             <div className="w-9 h-9 rounded-full bg-[#E5091B] flex items-center justify-center shadow-sm">
@@ -399,11 +437,33 @@ export default function Navbar() {
                 </div>
               </div>
             )}
+
+            {/* Theme Toggle Icon on Right of Header */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="h-9 w-9 rounded-full border border-neutral-200 dark:border-slate-700 bg-neutral-100 dark:bg-slate-800 hover:bg-neutral-200 dark:hover:bg-slate-700 text-neutral-700 dark:text-amber-300 flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+            >
+              {isDark ? <Sun className="w-4 h-4" strokeWidth={1.75} /> : <Moon className="w-4 h-4" strokeWidth={1.75} />}
+            </button>
           </div>
 
-          <button onClick={() => setMobileOpen((o) => !o)} className="lg:hidden p-2 rounded-lg text-[#171717] hover:bg-neutral-100">
-            {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-          </button>
+          <div className="lg:hidden flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="p-2 rounded-lg border border-neutral-200 dark:border-slate-700 bg-neutral-100 dark:bg-slate-800 text-neutral-700 dark:text-amber-300 flex items-center justify-center"
+            >
+              {isDark ? <Sun className="w-4 h-4" strokeWidth={1.75} /> : <Moon className="w-4 h-4" strokeWidth={1.75} />}
+            </button>
+            <button onClick={() => setMobileOpen((o) => !o)} className="p-2 rounded-lg text-[#171717] dark:text-slate-200 hover:bg-neutral-100 dark:hover:bg-slate-800">
+              {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            </button>
+          </div>
         </div>
       </div>
 

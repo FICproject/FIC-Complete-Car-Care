@@ -2,6 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
+html,
+body {
+  width: 100%;
+  overflow-x: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
@@ -40,6 +55,21 @@
 
   button:active:not(:disabled) {
     transform: scale(0.98);
+  }
+}
+
+@layer utilities {
+  .text-\[9px\] {
+    font-size: 0.72rem;
+    line-height: 1rem;
+  }
+  .text-\[10px\] {
+    font-size: 0.75rem;
+    line-height: 1.05rem;
+  }
+  .text-\[11px\] {
+    font-size: 0.78125rem;
+    line-height: 1.125rem;
   }
 }
 
@@ -128,4 +158,69 @@
   .animate-heading-marquee-ltr {
     animation: none;
   }
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html.dark body {
+  background-color: #0B1120;
+  color: #F1F5F9;
+}
+
+html.dark .bg-white:not([class*="dark:bg-"]) {
+  background-color: #0F172A;
+}
+
+html.dark .bg-neutral-50:not([class*="dark:bg-"]),
+html.dark .bg-slate-50:not([class*="dark:bg-"]),
+html.dark .bg-\[\#F8FAFC\]:not([class*="dark:bg-"]),
+html.dark .bg-\[\#F5F5F5\]:not([class*="dark:bg-"]) {
+  background-color: #111827;
+}
+
+html.dark .bg-neutral-100:not([class*="dark:bg-"]),
+html.dark .bg-slate-100:not([class*="dark:bg-"]) {
+  background-color: #1E293B;
+}
+
+html.dark .border-neutral-200:not([class*="dark:border-"]),
+html.dark .border-slate-200:not([class*="dark:border-"]),
+html.dark .border-slate-100:not([class*="dark:border-"]),
+html.dark .border-gray-200:not([class*="dark:border-"]) {
+  border-color: #1E293B;
+}
+
+html.dark .text-\[\#171717\]:not([class*="dark:text-"]),
+html.dark .text-slate-900:not([class*="dark:text-"]),
+html.dark .text-gray-900:not([class*="dark:text-"]),
+html.dark .text-black:not([class*="dark:text-"]) {
+  color: #F8FAFC;
+}
+
+html.dark .text-gray-800:not([class*="dark:text-"]),
+html.dark .text-slate-800:not([class*="dark:text-"]),
+html.dark .text-slate-700:not([class*="dark:text-"]),
+html.dark .text-neutral-700:not([class*="dark:text-"]) {
+  color: #E2E8F0;
+}
+
+html.dark .text-slate-600:not([class*="dark:text-"]),
+html.dark .text-neutral-600:not([class*="dark:text-"]),
+html.dark .text-gray-600:not([class*="dark:text-"]) {
+  color: #CBD5E1;
+}
+
+html.dark .text-slate-500:not([class*="dark:text-"]),
+html.dark .text-neutral-500:not([class*="dark:text-"]) {
+  color: #94A3B8;
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]):not([class*="dark:bg-"]),
+html.dark select:not([class*="dark:bg-"]),
+html.dark textarea:not([class*="dark:bg-"]) {
+  background-color: #0B1120;
+  color: #F1F5F9;
+  border-color: #334155;
 }

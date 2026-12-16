@@ -750,7 +750,7 @@ export function ServiceDailyReportsLedger({ dailyReports = [], onOpenNewReport }
         </div>
       ) : (
         <div className="divide-y divide-slate-200">
-          {filteredReports.map((dr) => {
+          {filteredReports.map((dr, idx) => {
             const expanded = expandedId === dr._id;
             const healthMeta = getHealthMeta(dr.slaHealth || 'on_track');
             const HealthIcon = healthMeta.icon;
@@ -765,6 +765,7 @@ export function ServiceDailyReportsLedger({ dailyReports = [], onOpenNewReport }
                 >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                      <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                       <span className="font-mono font-bold text-[#0F294A]">{dr.reportCode}</span>
                       <span className="text-slate-300">·</span>
                       <span className="inline-flex items-center gap-1 font-mono text-slate-700">

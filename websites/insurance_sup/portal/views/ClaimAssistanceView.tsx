@@ -135,37 +135,37 @@ export const ClaimAssistanceView: React.FC<ClaimAssistanceViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* KPI Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+      {/* Workflow-Colored KPI Cards */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="p-5 rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70">
+          <div className="text-xs font-bold text-rose-800 dark:text-rose-300">
             Active Claim Cases
           </div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-amber-700 dark:text-amber-400 mt-1.5">
+          <div className="font-mono text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300 mt-1.5">
             {metrics.active}
           </div>
         </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="p-5 rounded-xl bg-sky-50/90 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70">
+          <div className="text-xs font-bold text-sky-800 dark:text-sky-300">
             Cashless Garage Repairs
           </div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-blue-700 dark:text-blue-400 mt-1.5">
+          <div className="font-mono text-2xl font-extrabold tabular-nums text-sky-800 dark:text-sky-300 mt-1.5">
             {metrics.cashless}
           </div>
         </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="p-5 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70">
+          <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
             Settled Claims
           </div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1.5">
+          <div className="font-mono text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">
             {metrics.settled}
           </div>
         </div>
-        <div className="p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="p-5 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70">
+          <div className="text-xs font-bold text-indigo-800 dark:text-indigo-300">
             Total Estimated Value
           </div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-white mt-1.5">
+          <div className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white mt-1.5">
             {formatINR(metrics.totalEst)}
           </div>
         </div>
@@ -223,7 +223,7 @@ export const ClaimAssistanceView: React.FC<ClaimAssistanceViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Case List */}
           <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-200 dark:divide-slate-800 overflow-hidden">
-            {filtered.map((claim) => {
+            {filtered.map((claim, idx) => {
               const docCount = [
                 claim.docPolicyCopy,
                 claim.docRc,
@@ -245,8 +245,11 @@ export const ClaimAssistanceView: React.FC<ClaimAssistanceViewProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                      {claim.claimRef}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                      <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                        {claim.claimRef}
+                      </span>
                     </span>
                     <span className={`font-medium ${CLAIM_STAGE_META[claim.stage].textClass}`}>
                       {CLAIM_STAGE_META[claim.stage].label}

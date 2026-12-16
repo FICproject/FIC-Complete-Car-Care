@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   PhoneCall,
@@ -24,6 +25,15 @@ import {
   cancelEmergencyRequest,
 } from '../utils/localStore';
 
+const ISSUE_TYPE_MAP = {
+  'Towing Service': 'Towing Needed',
+  'Fuel Delivery': 'Fuel Empty',
+  'Puncture Assistance': 'Flat Tire',
+  'Battery Jump Start': 'Dead Battery',
+  'Breakdown Assistance': 'Engine Breakdown',
+  'Lockout Assistance': 'Key Lockout',
+};
+
 const EMERGENCY_SERVICES = [
   { id: 'Towing Service', title: 'Towing Service', desc: 'Vehicle breakdown and transportation', icon: Truck },
   { id: 'Fuel Delivery', title: 'Fuel Delivery', desc: 'Emergency petrol or diesel delivery', icon: Fuel },
@@ -43,11 +53,32 @@ const DEMO_STATUSES = [
 ];
 
 export default function EmergencyAssistanceSection({ standalone = false, hideBanner = false }) {
-  const { vehicles, customer, updateProfile } = useCustomer();
+  const navigate = useNavigate();
+  const { vehicles, customer, updateProfile, createEmergencyBooking, emergencyRequests } = useCustomer();
   const [requests, setRequests] = useState(() => getEmergencyRequests());
   const [showForm, setShowForm] = useState(false);
   const [detailReq, setDetailReq] = useState(null);
   const [trackingReq, setTrackingReq] = useState(null);
+  const [submittingSos, setSubmittingSos] = useState(false);
+
+  const mergedRequests = [
+    ...(emergencyRequests || []).map((t) => ({
+      id: t.ticketCode || t._id,
+      serviceType: t.issueType || 'Breakdown Assistance',
+      vehicleName: t.vehicleModel || 'Vehicle',
+      vehicleType: 'Car',
+      fuelType: '',
+      locationSummary: t.locationText || '',
+      description: t.notes || '',
+      contact: t.customerPhone || '',
+      status: t.status ? String(t.status).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Pending',
+      assignedHub: t.franchiseId?.garageName || 'Nearest CCCP Hub',
+      etaMinutes: t.etaMinutes || 25,
+      date: t.createdAt ? new Date(t.createdAt).toLocaleDateString('en-IN') : 'Today',
+      time: t.createdAt ? new Date(t.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '',
+    })),
+    ...requests.filter((localR) => !(emergencyRequests || []).some((srv) => srv.ticketCode === localR.id)),
+  ];
 
   const [serviceType, setServiceType] = useState('Towing Service');
   const [vehicleName, setVehicleName] = useState('');
@@ -155,7 +186,7 @@ export default function EmergencyAssistanceSection({ standalone = false, hideBan
     return parts.join(', ') || detectedAddress;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
     if (!manualLoc.street.trim() || !manualLoc.city.trim()) {
@@ -172,25 +203,40 @@ export default function EmergencyAssistanceSection({ standalone = false, hideBan
       return;
     }
 
-    const created = createEmergencyRequest({
-      serviceType,
-      vehicleName: vehicleName.trim() || 'Vehicle',
-      vehicleType,
-      fuelType,
-      additionalDetails,
-      locationSummary: locSummary,
-      description: description.trim(),
-      contact: altContact || customer?.mobile || 'Not provided',
-      imagePreview,
+    setSubmittingSos(true);
+    const liveRes = await createEmergencyBooking({
+      customerName: customer?.name || 'Customer',
+      customerPhone: altContact || customer?.mobile || '9880112233',
+      vehicleModel: vehicleName.trim() || `${vehicleType} (${fuelType})`,
+      issueType: ISSUE_TYPE_MAP[serviceType] || 'Engine Breakdown',
+      locationText: locSummary,
+      pincode: manualLoc.pincode || customer?.pincode || '560038',
+      notes: [description.trim(), additionalDetails.trim()].filter(Boolean).join(' — '),
     });
+    setSubmittingSos(false);
+
+    if (!liveRes?.success) {
+      createEmergencyRequest({
+        serviceType,
+        vehicleName: vehicleName.trim() || 'Vehicle',
+        vehicleType,
+        fuelType,
+        additionalDetails,
+        locationSummary: locSummary,
+        description: description.trim(),
+        contact: altContact || customer?.mobile || 'Not provided',
+        imagePreview,
+      });
+      setRequests(getEmergencyRequests());
+    }
+
     if (locSummary) {
       updateProfile({ address: locSummary });
     }
-    setRequests(getEmergencyRequests());
     setShowForm(false);
-    navigate('/bookings', {
-      state: { toast: 'Emergency assistance request submitted successfully!' },
-    });
+    if (!standalone) {
+      navigate('/emergency');
+    }
   };
 
   const handleAdvanceDemoStatus = (req) => {
@@ -275,14 +321,14 @@ export default function EmergencyAssistanceSection({ standalone = false, hideBan
       {standalone && (
         <div className="bg-white rounded-2xl border border-[#EBEBEB] p-6 space-y-4">
           <h2 className="text-lg font-extrabold text-[#171717]">Emergency Booking History</h2>
-          {requests.length === 0 ? (
+          {mergedRequests.length === 0 ? (
             <div className="p-8 rounded-xl bg-[#FAFAFA] border border-[#EBEBEB] text-center space-y-2">
               <AlertTriangle className="w-8 h-8 text-[#CCCCCC] mx-auto" strokeWidth={1.75} />
               <p className="text-sm font-bold text-[#171717]">No emergency requests submitted yet.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {requests.map((r) => (
+              {mergedRequests.map((r) => (
                 <div
                   key={r.id}
                   className="p-4 rounded-xl border border-[#EBEBEB] bg-[#FAFAFA] flex flex-col justify-between gap-3"

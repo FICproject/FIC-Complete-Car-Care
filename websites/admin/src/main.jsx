@@ -1,15 +1,33 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, useAuth, AuthPages } from '@cccp/shared-ui';
+import { AuthProvider, useAuth, AuthPages, AutoHideScrollbar } from '@cccp/shared-ui';
 import { AdminPortal } from '../AdminPortal.jsx';
+import { ServiceSupPortal } from '../../service_sup/ServiceSupPortal.jsx';
+import { InsuranceSupPortal } from '../../insurance_sup/InsuranceSupPortal.jsx';
 import './index.css';
 
-function Protected({ children }) {
+const ROLE_DASHBOARD = {
+  admin: '/admin/dashboard',
+  service_sup: '/service-sup/dashboard',
+  insurance_sup: '/insurance-sup/dashboard',
+};
+
+function Protected({ allowedRole, children }) {
   const { user, loading } = useAuth();
   if (loading) return <div className="p-8 text-center text-sm text-slate-500">Loading...</div>;
   if (!user) return <Navigate to="/login" replace />;
+  if (allowedRole && user.role !== allowedRole) {
+    return <Navigate to={ROLE_DASHBOARD[user.role] || '/login'} replace />;
+  }
   return children;
+}
+
+function RoleHomeRedirect() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="p-8 text-center text-sm text-slate-500">Loading...</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  return <Navigate to={ROLE_DASHBOARD[user.role] || '/login'} replace />;
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(
@@ -18,9 +36,33 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<AuthPages mode="login" />} />
-          <Route path="/admin/*" element={<Protected><AdminPortal /></Protected>} />
-          <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
+          <Route
+            path="/admin/*"
+            element={
+              <Protected allowedRole="admin">
+                <AdminPortal />
+              </Protected>
+            }
+          />
+          <Route
+            path="/service-sup/*"
+            element={
+              <Protected allowedRole="service_sup">
+                <ServiceSupPortal />
+              </Protected>
+            }
+          />
+          <Route
+            path="/insurance-sup/*"
+            element={
+              <Protected allowedRole="insurance_sup">
+                <InsuranceSupPortal />
+              </Protected>
+            }
+          />
+          <Route path="*" element={<RoleHomeRedirect />} />
         </Routes>
+        <AutoHideScrollbar />
       </AuthProvider>
     </BrowserRouter>
   </React.StrictMode>

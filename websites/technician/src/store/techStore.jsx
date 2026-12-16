@@ -1,49 +1,120 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
-const STORAGE_KEY = 'cccp_tech_shared_state_v1';
+const SESSION_TOKEN_KEY = 'cccp_tech_session_v2';
 
 export const JOB_STATUSES = [
-  'New',
   'Assigned',
   'Accepted',
-  'Rejected',
-  'Scheduled',
-  'On The Way',
-  'Arrived',
   'In Progress',
-  'On Hold',
-  'Parts Required',
-  'Completed',
   'Pending Verification',
-  'Closed',
+  'QC Approved',
+  'Completed',
   'Cancelled',
 ];
+
+function mapRawStatusToTechStatus(raw) {
+  const map = {
+    pending: 'Assigned',
+    confirmed: 'Assigned',
+    assigned: 'Assigned',
+    in_progress: 'In Progress',
+    qc_pending: 'Pending Verification',
+    qc_rejected: 'In Progress',
+    qc_approved: 'QC Approved',
+    delivered: 'Completed',
+    completed: 'Completed',
+    cancelled: 'Cancelled',
+  };
+  return map[raw] || raw || 'Assigned';
+}
+
+function normalizeServerJob(b) {
+  const scheduled = b.scheduledSlot ? new Date(b.scheduledSlot) : null;
+  const appointment =
+    scheduled && !Number.isNaN(scheduled.getTime())
+      ? `${scheduled.toISOString().split('T')[0]} ${scheduled.toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })}`
+      : 'Scheduled Slot';
+
+  const make = b.vehicleId?.make || 'Car';
+  const model = b.vehicleId?.model || '';
+  const reg = b.vehicleId?.regNumber || 'N/A';
+  const vehicle = `${make} ${model} (${reg})`.trim();
+  const category =
+    Array.isArray(b.serviceIds) && b.serviceIds.length > 0
+      ? b.serviceIds.map((s) => (typeof s === 'object' ? s.name : s)).join(', ')
+      : b.serviceName || 'General Car Service';
+
+  return {
+    id: b.bookingCode || b._id,
+    backendId: b._id,
+    requestId: b.bookingCode || b._id,
+    customerName: b.customerId?.name || 'Customer',
+    customerPhone: b.customerId?.phone || '—',
+    customerEmail: b.customerId?.email || '—',
+    vehicle,
+    vehicleMakeModel: `${make} ${model}`.trim(),
+    vehicleReg: reg,
+    category,
+    problem: b.customerNotes || 'Standard scheduled maintenance.',
+    address: b.pickupAddress || b.franchiseId?.address || b.franchiseId?.garageName || 'Assigned Workshop Bay',
+    deliveryMode: b.deliveryMode || 'shop_visit',
+    pincode: b.servicePincode || b.franchiseId?.pincode || '',
+    appointment,
+    supervisor: 'Service Supervisor (QC Desk)',
+    estimatedAmount: Number(b.totalAmount || b.baseAmount || 0),
+    priority: 'High',
+    instructions: 'Follow standard CCCP checklist & upload QC notes before submission.',
+    status: mapRawStatusToTechStatus(b.status),
+    rawStatus: b.status || 'assigned',
+    qcStatus: b.qcStatus || 'not_started',
+    qcNotes: b.qcNotes || '',
+    estimates: Array.isArray(b.estimates) ? b.estimates : [],
+    inspectionNotes: b.qcNotes || '',
+    diagnosis: '',
+    workPerformed: '',
+    completionNotes: '',
+    partsUsed: [],
+    beforeImages: [],
+    afterImages: [],
+    customerConfirmed: ['delivered', 'completed'].includes(b.status),
+    history: [
+      {
+        time: b.createdAt ? new Date(b.createdAt).toLocaleString('en-IN') : 'Recent',
+        action: `Booking ${b.bookingCode || b._id} assigned (${mapRawStatusToTechStatus(b.status)})`,
+        by: 'Franchise Desk',
+      },
+    ],
+  };
+}
 
 const INITIAL_STATE = {
   isAuthenticated: false,
   technician: {
-    id: 'TECH-2041',
-    name: 'Rajesh Kumar',
-    mobile: '+91 98450 11223',
-    email: 'rajesh.kumar@cccpcarcare.com',
-    address: '24, 5th Cross, HAL 2nd Stage, Indiranagar',
+    id: 'TECH-01',
+    name: 'Technician',
+    mobile: '9000000004',
+    email: 'tech@ficcccp.in',
+    address: 'AutoCare Hub Indiranagar, Bengaluru',
     city: 'Bengaluru',
     state: 'Karnataka',
     pincode: '560038',
     category: 'Periodic & Engine Diagnostics',
     specialization: 'Multi-Brand Engine, Brakes & HVAC',
-    experience: '8 Years',
+    experience: '6 Years',
     skills: ['OBD-II Diagnostics', 'Periodic Maintenance', 'Brake Systems', 'AC Repair'],
     serviceAreas: ['Indiranagar', 'Koramangala', 'Whitefield'],
     workingHours: '08:30 AM - 07:30 PM',
-    verificationStatus: 'Approved', // 'Not Submitted' | 'Under Verification' | 'Approved' | 'Rejected' | 'Resubmission Required'
+    verificationStatus: 'Approved',
     available: true,
     documents: {
       idProof: 'Aadhaar_Verified.pdf',
       addressProof: 'Utility_Bill_Verified.pdf',
       certificates: 'ASE_Master_Tech.pdf',
       experienceCert: 'Bosch_Service_Exp.pdf',
-      bankDetails: 'HDFC ****4821 (IFSC: HDFC0000123)',
+      bankDetails: 'HDFC •••• 4821 (IFSC: HDFC0000123)',
     },
     preferences: {
       emailAlerts: true,
@@ -53,116 +124,16 @@ const INITIAL_STATE = {
       shareLocation: true,
     },
   },
-  requests: [
-    {
-      id: 'REQ-9012',
-      customerName: 'Aarav Sharma',
-      customerPhone: '+91 98765 43210',
-      vehicle: 'Hyundai Creta (KA-03-MN-4821)',
-      category: 'Periodic Maintenance',
-      problem: '40,000 km periodic service + slight vibration at 80 km/h.',
-      address: '42, Indiranagar 100 Feet Road, Bengaluru 560038',
-      appointment: '2026-12-06 10:00 AM',
-      priority: 'High',
-      estimatedCharges: 4898,
-      assignedDate: '2026-12-04',
-      status: 'Assigned', // 'New' | 'Assigned' | 'Accepted' | 'Rejected' | 'Expired'
-      rejectionReason: '',
-    },
-    {
-      id: 'REQ-9015',
-      customerName: 'Priya Menon',
-      customerPhone: '+91 98451 22334',
-      vehicle: 'Honda City (KA-01-CD-7788)',
-      category: 'AC Service',
-      problem: 'AC cooling drops in afternoon traffic; foul odor from vents.',
-      address: '18, 4th Block, Koramangala, Bengaluru 560034',
-      appointment: '2026-12-07 02:00 PM',
-      priority: 'Medium',
-      estimatedCharges: 1999,
-      assignedDate: '2026-12-04',
-      status: 'New',
-      rejectionReason: '',
-    },
-    {
-      id: 'REQ-9004',
-      customerName: 'Rohan Kulkarni',
-      customerPhone: '+91 99001 55667',
-      vehicle: 'Tata Nexon (KA-05-EF-3311)',
-      category: 'Brake Service',
-      problem: 'Squealing noise from front brakes when braking.',
-      address: '77, ITPL Main Road, Whitefield, Bengaluru 560066',
-      appointment: '2026-12-05 11:00 AM',
-      priority: 'High',
-      estimatedCharges: 1599,
-      assignedDate: '2026-12-03',
-      status: 'Accepted',
-      rejectionReason: '',
-    },
-  ],
-  jobs: [
-    {
-      id: 'JOB-5011',
-      requestId: 'REQ-9004',
-      customerName: 'Rohan Kulkarni',
-      customerPhone: '+91 99001 55667',
-      vehicle: 'Tata Nexon (KA-05-EF-3311)',
-      category: 'Brake Service',
-      problem: 'Squealing noise from front brakes when braking.',
-      address: '77, ITPL Main Road, Whitefield, Bengaluru 560066',
-      appointment: '2026-12-05 11:00 AM',
-      supervisor: 'Suresh Iyer (Service Supervisor)',
-      estimatedAmount: 1599,
-      priority: 'High',
-      instructions: 'Check front brake pads and rotor thickness; obtain customer approval if replacement needed.',
-      status: 'In Progress',
-      inspectionNotes: 'Front brake pads worn to 2mm. Rotors in good condition.',
-      diagnosis: 'Replace front brake pad set and clean caliper pins.',
-      workPerformed: 'Removed worn pads, cleaned calipers, installing OEM brake pads.',
-      completionNotes: '',
-      partsUsed: [
-        { id: 'PRT-101', name: 'OEM Front Brake Pad Set', qty: 1, unitPrice: 1200 },
-      ],
-      beforeImages: ['https://images.unsplash.com/photo-1487754180451-c456f719a1fc?auto=format&fit=crop&w=400&q=80'],
-      afterImages: [],
-      customerConfirmed: false,
-      history: [
-        { time: '2026-12-03 04:00 PM', action: 'Job Assigned by Suresh Iyer', by: 'Supervisor' },
-        { time: '2026-12-04 09:00 AM', action: 'Job Accepted', by: 'Rajesh Kumar' },
-        { time: '2026-12-04 10:30 AM', action: 'Service Started', by: 'Rajesh Kumar' },
-      ],
-    },
-    {
-      id: 'JOB-5002',
-      requestId: 'REQ-8980',
-      customerName: 'Aarav Sharma',
-      customerPhone: '+91 98765 43210',
-      vehicle: 'Hyundai Creta (KA-03-MN-4821)',
-      category: 'General Car Service',
-      problem: 'Routine 6-month checkup and oil change.',
-      address: '42, Indiranagar 100 Feet Road, Bengaluru 560038',
-      appointment: '2026-10-18 09:00 AM',
-      supervisor: 'Suresh Iyer (Service Supervisor)',
-      estimatedAmount: 3302,
-      priority: 'Normal',
-      instructions: 'Standard 40-point checklist.',
-      status: 'Completed',
-      inspectionNotes: 'All fluids and filters checked.',
-      diagnosis: 'Routine oil & filter replacement.',
-      workPerformed: 'Replaced engine oil, oil filter, and completed 40-point inspection.',
-      completionNotes: 'Road tested and delivered on time.',
-      partsUsed: [
-        { id: 'PRT-102', name: '5W-30 Synthetic Engine Oil (4L)', qty: 1, unitPrice: 1850 },
-      ],
-      beforeImages: ['https://images.unsplash.com/photo-1632823471565-1ecdf5c6da44?auto=format&fit=crop&w=400&q=80'],
-      afterImages: ['https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=400&q=80'],
-      customerConfirmed: true,
-      history: [
-        { time: '2026-10-18 09:00 AM', action: 'Arrived & Started', by: 'Rajesh Kumar' },
-        { time: '2026-10-18 04:30 PM', action: 'Completed & Confirmed', by: 'Rajesh Kumar' },
-      ],
-    },
-  ],
+  requests: [],
+  jobs: [],
+  referralWallet: {
+    totalEarned: 0,
+    pendingAmount: 0,
+    paidAmount: 0,
+    ledger: [],
+    leads: [],
+    config: null,
+  },
   sparePartsCatalog: [
     { id: 'PRT-101', name: 'OEM Front Brake Pad Set', category: 'Brakes', unitPrice: 1200, stock: 14 },
     { id: 'PRT-102', name: '5W-30 Synthetic Engine Oil (4L)', category: 'Engine', unitPrice: 1850, stock: 22 },
@@ -170,126 +141,271 @@ const INITIAL_STATE = {
     { id: 'PRT-104', name: 'AC Refrigerant R134a Refill', category: 'AC & Electrical', unitPrice: 950, stock: 10 },
     { id: 'PRT-105', name: 'OEM Oil Filter', category: 'Engine', unitPrice: 350, stock: 30 },
   ],
-  partsRequests: [
-    { id: 'PRQ-301', jobId: 'JOB-5011', partName: 'OEM Front Brake Pad Set', qty: 1, status: 'Approved', date: '2026-12-04' },
-  ],
-  reports: [
-    {
-      id: 'RPT-7001',
-      jobId: 'JOB-5002',
-      customerName: 'Aarav Sharma',
-      technicianName: 'Rajesh Kumar',
-      problem: 'Routine 6-month checkup and oil change.',
-      findings: 'All fluids and filters checked.',
-      diagnosis: 'Routine oil & filter replacement.',
-      workPerformed: 'Replaced engine oil, oil filter, and completed 40-point inspection.',
-      partsCost: 1850,
-      labourCharges: 1452,
-      additionalCharges: 0,
-      completionDate: '2026-10-18',
-      customerConfirmed: true,
-    },
-  ],
-  payments: [
-    {
-      id: 'PAY-8801',
-      jobId: 'JOB-5002',
-      serviceAmount: 3302,
-      commission: 1980,
-      deductions: 150,
-      netPayable: 1830,
-      method: 'Bank Transfer (NEFT)',
-      date: '2026-10-20',
-      status: 'Completed',
-    },
-    {
-      id: 'PAY-8814',
-      jobId: 'JOB-5011',
-      serviceAmount: 2799,
-      commission: 1680,
-      deductions: 0,
-      netPayable: 1680,
-      method: 'Bank Transfer (NEFT)',
-      date: 'Pending',
-      status: 'Pending',
-    },
-  ],
+  partsRequests: [],
+  reports: [],
+  payments: [],
   reviews: [
     {
       id: 'REV-401',
       customerName: 'Aarav Sharma',
-      jobId: 'JOB-5002',
+      jobId: 'BK-2026-001',
       rating: 5,
       comment: 'Very thorough inspection and explained everything clearly.',
       date: '2026-10-19',
     },
   ],
-  notifications: [
-    { id: 'N-1', title: 'New Assignment', message: 'REQ-9012 (Hyundai Creta) assigned to you.', time: '10 mins ago', read: false },
-    { id: 'N-2', title: 'Parts Approved', message: 'OEM Front Brake Pad Set approved for JOB-5011.', time: '1 hour ago', read: false },
-    { id: 'N-3', title: 'Payment Credited', message: '₹1,830 credited for JOB-5002.', time: '2 days ago', read: true },
-  ],
+  notifications: [],
   tickets: [
-    { id: 'TKT-101', category: 'Payment', subject: 'TDS deduction query', description: 'Clarification on TDS for October payout.', status: 'Resolved', date: '2026-10-22' },
+    { id: 'TKT-101', category: 'Payment', subject: 'Referral reward payout query', description: 'Confirmed referral payout cycle.', status: 'Resolved', date: '2026-12-01' },
   ],
 };
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : INITIAL_STATE;
-  } catch {
-    return INITIAL_STATE;
-  }
-}
 
 const TechContext = createContext(null);
 
 export function TechProvider({ children }) {
-  const [state, setState] = useState(loadState);
-
-  useEffect(() => {
+  const [authToken, setAuthToken] = useState(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
     } catch {
-      // ignore quota errors
+      return '';
     }
-  }, [state]);
+  });
+  const [state, setState] = useState(() => ({
+    ...INITIAL_STATE,
+    isAuthenticated: Boolean(authToken),
+  }));
+  const [loadingLive, setLoadingLive] = useState(false);
 
-  // Sync across tabs/apps (Website <-> Mobile App)
-  useEffect(() => {
-    const onStorage = (e) => {
-      if (e.key === STORAGE_KEY && e.newValue) {
-        try {
-          setState(JSON.parse(e.newValue));
-        } catch {
-          // ignore
-        }
+  const authFetch = useCallback(
+    async (url, options = {}, tokenOverride) => {
+      const token = tokenOverride || authToken;
+      if (!token) throw new Error('Not authenticated');
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(options.headers || {}),
+        },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) {
+        throw new Error(json.message || `Request failed (${res.status})`);
       }
+      return json.data;
+    },
+    [authToken]
+  );
+
+  const refreshLiveData = useCallback(
+    async (tokenOverride) => {
+      const token = tokenOverride || authToken;
+      if (!token) return;
+      setLoadingLive(true);
+      try {
+        const [bookingsRaw, referralRaw, leadsRaw] = await Promise.all([
+          authFetch('/api/v1/bookings', {}, token).catch(() => []),
+          authFetch('/api/v1/technician/referral-earnings', {}, token).catch(() => null),
+          authFetch('/api/v1/insurance/leads', {}, token).catch(() => []),
+        ]);
+
+        const jobs = (Array.isArray(bookingsRaw) ? bookingsRaw : []).map(normalizeServerJob);
+        const requests = jobs.map((j) => ({
+          id: j.id,
+          backendId: j.backendId,
+          customerName: j.customerName,
+          customerPhone: j.customerPhone,
+          vehicle: j.vehicle,
+          category: j.category,
+          problem: j.problem,
+          address: j.address,
+          appointment: j.appointment,
+          priority: j.priority,
+          estimatedCharges: j.estimatedAmount,
+          assignedDate: j.appointment.split(' ')[0],
+          status: j.rawStatus === 'assigned' ? 'Assigned' : j.rawStatus === 'in_progress' ? 'Accepted' : j.status,
+          rawStatus: j.rawStatus,
+          rejectionReason: '',
+        }));
+
+        const referralLeads = Array.isArray(leadsRaw)
+          ? leadsRaw
+          : Array.isArray(referralRaw?.leads)
+          ? referralRaw.leads
+          : [];
+
+        const ledger = Array.isArray(referralRaw?.ledger) ? referralRaw.ledger : [];
+        const totalEarned = Number(referralRaw?.totalEarned ?? ledger.reduce((s, r) => s + Number(r.amount || 0), 0));
+        const paidAmount = Number(
+          referralRaw?.paidAmount ??
+            ledger.filter((r) => r.status === 'paid').reduce((s, r) => s + Number(r.amount || 0), 0)
+        );
+        const pendingAmount = Number(
+          referralRaw?.pendingAmount ??
+            ledger.filter((r) => r.status !== 'paid').reduce((s, r) => s + Number(r.amount || 0), 0)
+        );
+
+        const payments = [
+          ...ledger.map((l) => ({
+            id: l._id || `REF-${Date.now()}`,
+            jobId: l.leadCode || l.leadId || 'Insurance Referral',
+            serviceAmount: Number(l.amount || 0),
+            commission: Number(l.amount || 0),
+            deductions: 0,
+            netPayable: Number(l.amount || 0),
+            method: 'Referral Reward Wallet',
+            date: l.creditedAt ? String(l.creditedAt).split('T')[0] : 'Recent',
+            status: l.status === 'paid' ? 'Completed' : 'Pending',
+          })),
+          ...jobs
+            .filter((j) => ['delivered', 'completed', 'qc_approved'].includes(j.rawStatus))
+            .map((j) => ({
+              id: `PAY-${j.id}`,
+              jobId: j.id,
+              serviceAmount: j.estimatedAmount,
+              commission: Math.round(j.estimatedAmount * 0.25),
+              deductions: 0,
+              netPayable: Math.round(j.estimatedAmount * 0.25),
+              method: 'Workshop Payout',
+              date: j.appointment.split(' ')[0],
+              status: ['delivered', 'completed'].includes(j.rawStatus) ? 'Completed' : 'Pending',
+            })),
+        ];
+
+        const notifications = [
+          ...jobs
+            .filter((j) => j.rawStatus === 'assigned')
+            .map((j) => ({
+              id: `N-JOB-${j.id}`,
+              title: 'New Assigned Job',
+              message: `${j.id} — ${j.vehicle} (${j.category}) is assigned to you.`,
+              time: j.appointment,
+              read: false,
+            })),
+          ...jobs
+            .filter((j) => j.rawStatus === 'qc_rejected')
+            .map((j) => ({
+              id: `N-QC-${j.id}`,
+              title: 'QC Rework Requested',
+              message: `${j.id}: ${j.qcNotes || 'Please inspect and resubmit QC.'}`,
+              time: 'Needs attention',
+              read: false,
+            })),
+        ];
+
+        setState((prev) => ({
+          ...prev,
+          jobs,
+          requests,
+          payments,
+          referralWallet: {
+            totalEarned,
+            pendingAmount,
+            paidAmount,
+            ledger,
+            leads: referralLeads,
+            config: referralRaw?.config || null,
+          },
+          notifications: notifications.length > 0 ? notifications : prev.notifications,
+        }));
+      } finally {
+        setLoadingLive(false);
+      }
+    },
+    [authToken, authFetch]
+  );
+
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    fetch('/api/v1/auth/me/profile', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    })
+      .then((res) => res.json().then((body) => ({ ok: res.ok, body })))
+      .then(({ ok, body }) => {
+        if (cancelled) return;
+        const user = body?.data?.user;
+        if (!ok || !body?.success || user?.role !== 'technician') {
+          try {
+            sessionStorage.removeItem(SESSION_TOKEN_KEY);
+          } catch {
+            // ignore
+          }
+          setAuthToken('');
+          setState((prev) => ({ ...prev, isAuthenticated: false }));
+          return;
+        }
+        setState((prev) => ({
+          ...prev,
+          isAuthenticated: true,
+          technician: {
+            ...prev.technician,
+            id: user.techCode || user._id || prev.technician.id,
+            name: user.name || prev.technician.name,
+            email: user.email || prev.technician.email,
+            mobile: user.phone || prev.technician.mobile,
+            specialization: user.specialization || prev.technician.specialization,
+            experience: user.experience || prev.technician.experience,
+          },
+        }));
+        refreshLiveData(authToken);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAuthToken('');
+          setState((prev) => ({ ...prev, isAuthenticated: false }));
+        }
+      });
+    return () => {
+      cancelled = true;
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [authToken, refreshLiveData]);
 
   const updateState = (updater) => {
     setState((prev) => (typeof updater === 'function' ? updater(prev) : { ...prev, ...updater }));
   };
 
-  const login = (emailOrMobile) => {
-    updateState((prev) => ({
+  const login = async (identifier, password) => {
+    const res = await fetch('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: String(identifier || '').trim(), password }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      throw new Error(json.message || 'Invalid credentials.');
+    }
+    const user = json.data?.user;
+    if (user?.role !== 'technician') {
+      throw new Error('This account is not a Technician account. Please use the matching portal.');
+    }
+    const token = json.data?.token;
+    try {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    } catch {
+      // ignore
+    }
+    setAuthToken(token);
+    setState((prev) => ({
       ...prev,
       isAuthenticated: true,
       technician: {
         ...prev.technician,
-        email: emailOrMobile?.includes('@') ? emailOrMobile : prev.technician.email,
+        id: user.techCode || user._id || prev.technician.id,
+        name: user.name || prev.technician.name,
+        email: user.email || prev.technician.email,
+        mobile: user.phone || prev.technician.mobile,
+        specialization: user.specialization || prev.technician.specialization,
+        experience: user.experience || prev.technician.experience,
       },
     }));
+    await refreshLiveData(token);
+    return user;
   };
 
   const registerTech = (data) => {
     updateState((prev) => ({
       ...prev,
-      isAuthenticated: true,
       technician: {
         ...prev.technician,
         ...data,
@@ -298,48 +414,28 @@ export function TechProvider({ children }) {
     }));
   };
 
-  const logout = () => updateState({ isAuthenticated: false });
+  const logout = () => {
+    try {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+    setAuthToken('');
+    setState({ ...INITIAL_STATE, isAuthenticated: false });
+  };
 
-  const acceptRequest = (reqId) => {
-    updateState((prev) => {
-      const req = prev.requests.find((r) => r.id === reqId);
-      if (!req || req.status === 'Accepted') return prev;
-      const newJobId = `JOB-${Math.floor(5100 + Math.random() * 899)}`;
-      const newJob = {
-        id: newJobId,
-        requestId: req.id,
-        customerName: req.customerName,
-        customerPhone: req.customerPhone,
-        vehicle: req.vehicle,
-        category: req.category,
-        problem: req.problem,
-        address: req.address,
-        appointment: req.appointment,
-        supervisor: 'Suresh Iyer (Service Supervisor)',
-        estimatedAmount: req.estimatedCharges,
-        priority: req.priority,
-        instructions: 'Follow standard CCCP checklist.',
-        status: 'Accepted',
-        inspectionNotes: '',
-        diagnosis: '',
-        workPerformed: '',
-        completionNotes: '',
-        partsUsed: [],
-        beforeImages: [],
-        afterImages: [],
-        customerConfirmed: false,
-        history: [{ time: new Date().toLocaleString(), action: 'Request Accepted & Job Created', by: prev.technician.name }],
-      };
-      return {
-        ...prev,
-        requests: prev.requests.map((r) => (r.id === reqId ? { ...r, status: 'Accepted' } : r)),
-        jobs: [newJob, ...prev.jobs],
-        notifications: [
-          { id: `N-${Date.now()}`, title: 'Job Accepted', message: `You accepted ${req.id} (${newJobId}).`, time: 'Just now', read: false },
-          ...prev.notifications,
-        ],
-      };
+  const startJob = async (jobId) => {
+    const target = state.jobs.find((j) => j.id === jobId || j.backendId === jobId);
+    const backendId = target?.backendId || jobId;
+    await authFetch(`/api/v1/bookings/${backendId}/start`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
     });
+    await refreshLiveData();
+  };
+
+  const acceptRequest = async (reqId) => {
+    await startJob(reqId);
   };
 
   const rejectRequest = (reqId, reason) => {
@@ -349,7 +445,61 @@ export function TechProvider({ children }) {
     }));
   };
 
-  const updateJob = (jobId, updates, logAction) => {
+  const submitEstimate = async (jobId, { description, amount, reason }) => {
+    const target = state.jobs.find((j) => j.id === jobId || j.backendId === jobId);
+    const backendId = target?.backendId || jobId;
+    const res = await authFetch(`/api/v1/bookings/${backendId}/estimates`, {
+      method: 'POST',
+      body: JSON.stringify({
+        description: String(description || '').trim(),
+        amount: Number(amount),
+        reason: String(reason || '').trim(),
+      }),
+    });
+    await refreshLiveData();
+    return res;
+  };
+
+  const submitQc = async (jobId, { qcNotes, checklist }) => {
+    const target = state.jobs.find((j) => j.id === jobId || j.backendId === jobId);
+    const backendId = target?.backendId || jobId;
+    const res = await authFetch(`/api/v1/bookings/${backendId}/submit-qc`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        qcNotes: String(qcNotes || '').trim(),
+        qcChecklist: Array.isArray(checklist) ? checklist : [],
+      }),
+    });
+    await refreshLiveData();
+    return res;
+  };
+
+  const submitInsuranceReferral = async (payload) => {
+    const res = await authFetch('/api/v1/insurance/leads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    await refreshLiveData();
+    return res;
+  };
+
+  const updateJob = async (jobId, updates, logAction) => {
+    if (updates?.status === 'In Progress') {
+      try {
+        await startJob(jobId);
+        return;
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    if (updates?.status === 'Completed' || updates?.status === 'Pending Verification') {
+      try {
+        await submitQc(jobId, { qcNotes: updates.completionNotes || updates.workPerformed || 'Work completed; ready for QC review.' });
+        return;
+      } catch (err) {
+        console.error(err);
+      }
+    }
     updateState((prev) => ({
       ...prev,
       jobs: prev.jobs.map((j) => {
@@ -390,7 +540,7 @@ export function TechProvider({ children }) {
 
   const generateReport = (job) => {
     updateState((prev) => {
-      const partsCost = job.partsUsed.reduce((s, p) => s + p.unitPrice * p.qty, 0);
+      const partsCost = (job.partsUsed || []).reduce((s, p) => s + p.unitPrice * p.qty, 0);
       const newReport = {
         id: `RPT-${Math.floor(7000 + Math.random() * 999)}`,
         jobId: job.id,
@@ -413,19 +563,60 @@ export function TechProvider({ children }) {
     });
   };
 
+  const updateTechProfile = async (payload) => {
+    const res = await authFetch('/api/v1/auth/me/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    const u = res?.user || payload;
+    updateState((prev) => ({
+      ...prev,
+      technician: {
+        ...prev.technician,
+        name: u.name ?? prev.technician.name,
+        email: u.email ?? prev.technician.email,
+        mobile: u.phone ?? prev.technician.mobile,
+        altMobile: u.altPhone ?? prev.technician.altMobile,
+        dob: u.dob ?? prev.technician.dob,
+        gender: u.gender ?? prev.technician.gender,
+        address: u.address ?? prev.technician.address,
+        city: u.city ?? prev.technician.city,
+        state: u.state ?? prev.technician.state,
+        pincode: u.pincode ?? prev.technician.pincode,
+        avatarUrl: u.avatarUrl ?? prev.technician.avatarUrl,
+      },
+    }));
+    return u;
+  };
+
+  const changePassword = async ({ currentPassword, newPassword }) => {
+    return authFetch('/api/v1/auth/me/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  };
+
   return (
     <TechContext.Provider
       value={{
         state,
+        loadingLive,
+        refreshLiveData,
         updateState,
         login,
         registerTech,
         logout,
         acceptRequest,
         rejectRequest,
+        startJob,
+        submitEstimate,
+        submitQc,
+        submitInsuranceReferral,
         updateJob,
         requestSparePart,
         generateReport,
+        updateTechProfile,
+        changePassword,
       }}
     >
       {children}
