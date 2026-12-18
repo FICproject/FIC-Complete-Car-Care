@@ -35,7 +35,7 @@ const CATEGORIES = [
 const ACCENT_ORANGE = '#F97316';
 
 export function ServicesCatalogScreen({ onBack, onViewDetails, onBookNow }) {
-  const [services, setServices] = useState(WEBSITE_SERVICES_CATALOG);
+  const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');

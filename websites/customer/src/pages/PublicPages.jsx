@@ -289,7 +289,7 @@ export function HomePage() {
               <p className="text-slate-600 mt-1">Transparent starting prices with OEM-grade quality.</p>
             </div>
             <Link to="/services" className="text-sm font-semibold text-[#E5091B] inline-flex items-center gap-1">
-              View All {mergeServices(liveCatalog).length} Services <ArrowRight className="w-4 h-4" />
+              Find All Services <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mt-6">
@@ -1040,7 +1040,7 @@ export function ServicesPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
-  const [services, setServices] = useState(() => mergeServices(SERVICES_CATALOG));
+  const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -1049,7 +1049,7 @@ export function ServicesPage() {
       .then((r) => r.json())
       .then((json) => {
         if (active && json?.success && Array.isArray(json.data)) {
-          setServices(mergeServices(json.data));
+          setServices(json.data);
         }
       })
       .catch(() => {})

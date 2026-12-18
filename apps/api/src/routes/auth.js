@@ -751,6 +751,20 @@ router.post('/login', async (req, res) => {
   }
 });
 
+router.get('/me', verifyJWT, async (req, res) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      const liveAccount = findOfflineAccount(req.user._id, req.user.email);
+      const mergedUser = liveAccount ? { ...req.user, ...liveAccount } : { ...req.user };
+      delete mergedUser.passwordHash;
+      return ok(res, 'Session valid', { user: mergedUser });
+    }
+    return ok(res, 'Session valid', { user: req.user });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 router.get('/me/profile', verifyJWT, async (req, res) => {
   try {
     if (mongoose.connection.readyState !== 1) {

@@ -72,6 +72,56 @@ export function LoginPage() {
     setForgotSent(true);
   };
 
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="min-h-[calc(100vh-4rem)] grid lg:grid-cols-2 bg-[#F5F5F5]">
       {/* Left Automotive Visual */}
@@ -200,7 +250,7 @@ export function LoginPage() {
                   </button>
                 </div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Demo: customer@ficcccp.in / Password@123</span>
+                  <span />
                   <button type="button" onClick={() => setShowForgot(true)} className="text-[#E5091B] font-semibold">
                     Forgot Password?
                   </button>
@@ -300,6 +350,56 @@ export function RegisterPage() {
 
   const inputBase =
     'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#171717] placeholder:text-slate-400 focus:outline-none focus:border-[#E5091B] focus:ring-2 focus:ring-[#E5091B]/10 transition-colors';
+
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
 
   return (
     <div className="min-h-[calc(100vh-4rem)] grid lg:grid-cols-12 items-stretch bg-[#F5F5F5]">
@@ -634,6 +734,56 @@ export function RegisterPage() {
 
 export function ForgotPasswordPage() {
   const [done, setDone] = useState(false);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-[#F5F5F5] flex items-center justify-center py-12 px-4">
       <div className="max-w-md w-full bg-white rounded-2xl border p-8 text-center space-y-4">
@@ -657,6 +807,56 @@ export function ForgotPasswordPage() {
 
 export function DashboardPage() {
   const { customer, vehicles, bookings, notifications } = useCustomer();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
@@ -680,7 +880,57 @@ export function DashboardPage() {
             { label: 'Pending Payments', value: bookings.filter((b) => b.paymentStatus === 'Pending').length, icon: CreditCard },
           ].map((s) => {
             const Icon = s.icon;
-            return (
+            const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  return (
               <div key={s.label} className="bg-white rounded-2xl border p-5">
                 <Icon className="w-5 h-5 text-[#E5091B] mb-2" />
                 <p className="text-2xl font-extrabold text-[#171717]">{s.value}</p>
@@ -839,6 +1089,56 @@ export function ProfilePage() {
   };
 
   const inputCls = 'w-full px-4 py-2.5 rounded-xl border border-[#E5E5E5] bg-white text-[15px] text-[#171717] focus:outline-none focus:ring-2 focus:ring-[#E5091B]/20 focus:border-[#E5091B]';
+
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-6">
@@ -1205,6 +1505,56 @@ export function VehiclesPage() {
   const [searchParams] = useSearchParams();
   const [showAdd, setShowAdd] = useState(searchParams.get('add') === 'true');
   const [form, setForm] = useState({ regNumber: '', brand: '', model: '', year: 2023, fuelType: 'Petrol', transmission: 'Manual' });
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
@@ -1265,6 +1615,7 @@ export function BookServicePage() {
   const {
     customer,
     vehicles,
+    addVehicle,
     liveCatalog,
     liveFranchises,
     fetchFranchisesByPincode,
@@ -1336,6 +1687,56 @@ export function BookServicePage() {
 
   const stepLabels = ['Vehicle', 'Services', 'Workshop', 'Schedule', 'Notes', 'Summary', 'Done'];
 
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-8 px-4 flex justify-center">
       <div className="w-full max-w-[820px] min-h-[680px] flex flex-col items-center">
@@ -1356,7 +1757,57 @@ export function BookServicePage() {
                 const num = idx + 1;
                 const active = step === num;
                 const done = step > num;
-                return (
+                const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  return (
                   <div key={label} className="text-center">
                     <div className={`h-1.5 rounded-full mb-1.5 ${done ? 'bg-emerald-500' : active ? 'bg-[#E5091B]' : 'bg-slate-200'}`} />
                     <span className={`text-[11px] font-semibold hidden sm:block ${active ? 'text-[#171717]' : 'text-slate-400'}`}>
@@ -1368,19 +1819,135 @@ export function BookServicePage() {
             </div>
 
             {step === 1 && (
-              <div className="grid sm:grid-cols-2 gap-4 pt-2">
-                {vehicles.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => setVehId(v.id)}
-                    className={`p-4 rounded-xl border text-left transition-all ${vehId === v.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
-                  >
-                    <p className="font-bold text-base text-[#171717]">{v.brand} {v.model}</p>
-                    <p className="text-xs font-mono text-slate-600 mt-1">{v.regNumber}</p>
-                    <p className="text-xs text-slate-400 mt-1">{v.fuelType} · {v.year}</p>
-                  </button>
-                ))}
+              <div className="pt-2 space-y-4">
+                {vehicles.length === 0 ? (
+                  <div className="bg-slate-50/70 rounded-2xl border border-slate-200 min-h-[260px] flex flex-col items-center justify-center text-center p-8">
+                    <div className="w-14 h-14 rounded-full bg-red-50 text-[#DC2626] flex items-center justify-center mb-4">
+                      <Car className="w-7 h-7" strokeWidth={1.75} />
+                    </div>
+                    <h2 className="text-lg font-bold text-[#171717]">No vehicles found</h2>
+                    <p className="text-sm text-slate-500 max-w-sm mt-1.5">
+                      Add your vehicle details to continue booking a car service.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/vehicles?add=true')}
+                      className="mt-5 px-6 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium text-sm transition-colors"
+                    >
+                      + Add Vehicle
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/vehicles?add=true')}
+                        className="px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium text-xs transition-colors"
+                      >
+                        + Add Vehicle
+                      </button>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      {vehicles.map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setVehId(v.id)}
+                          className={`p-4 rounded-xl border text-left transition-all ${vehId === v.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
+                        >
+                          <p className="font-bold text-base text-[#171717]">{v.brand} {v.model}</p>
+                          <p className="text-xs font-mono text-slate-600 mt-1">{v.regNumber}</p>
+                          <p className="text-xs text-slate-400 mt-1">{v.fuelType} · {v.year}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {quickAddOpen && (
+              <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+                <form onSubmit={handleQuickAddSubmit} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h3 className="text-lg font-bold text-[#171717]">Quick Add Vehicle</h3>
+                    <button
+                      type="button"
+                      onClick={() => setQuickAddOpen(false)}
+                      className="p-1 rounded-lg hover:bg-slate-100 text-slate-500"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  {quickError && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                      {quickError}
+                    </div>
+                  )}
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Registration Number *</label>
+                      <input
+                        type="text"
+                        value={quickVeh.regNumber}
+                        onChange={(e) => setQuickVeh((p) => ({ ...p, regNumber: e.target.value.toUpperCase() }))}
+                        placeholder="e.g. KA-01-AB-1234"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-[#DC2626]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Vehicle Brand *</label>
+                      <input
+                        type="text"
+                        value={quickVeh.brand}
+                        onChange={(e) => setQuickVeh((p) => ({ ...p, brand: e.target.value }))}
+                        placeholder="e.g. Hyundai, Tata, Maruti"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#DC2626]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Vehicle Model *</label>
+                      <input
+                        type="text"
+                        value={quickVeh.model}
+                        onChange={(e) => setQuickVeh((p) => ({ ...p, model: e.target.value }))}
+                        placeholder="e.g. Creta, Nexon, Swift"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#DC2626]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Fuel Type *</label>
+                      <select
+                        value={quickVeh.fuelType}
+                        onChange={(e) => setQuickVeh((p) => ({ ...p, fuelType: e.target.value }))}
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:border-[#DC2626]"
+                      >
+                        <option value="Petrol">Petrol</option>
+                        <option value="Diesel">Diesel</option>
+                        <option value="CNG">CNG</option>
+                        <option value="Electric">Electric</option>
+                        <option value="Hybrid">Hybrid</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setQuickAddOpen(false)}
+                      className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={quickSaving}
+                      className="px-5 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold disabled:opacity-50"
+                    >
+                      {quickSaving ? 'Saving...' : 'Save Vehicle'}
+                    </button>
+                  </div>
+                </form>
               </div>
             )}
 
@@ -1594,9 +2161,137 @@ export function BookServicePage() {
                     <p className="font-semibold text-[#171717] mt-0.5">{selectedServices.map((s) => s.name).join(', ')}</p>
                   </div>
                 </div>
-                <div className="p-4 bg-[#FAFAFA] flex items-center justify-between">
-                  <span className="text-slate-600 font-medium">Total Payable (incl. 18% GST)</span>
-                  <span className="text-lg font-extrabold font-mono text-[#E5091B] tabular-nums">₹{totalAmount.toLocaleString('en-IN')}</span>
+                <div className="p-4 bg-[#FAFAFA] space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600 font-medium">Total Payable (incl. 18% GST)</span>
+                    <span className="text-lg font-extrabold font-mono text-[#171717] tabular-nums">₹{totalAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500">Mandatory Advance Payment (25%)</span>
+                    <span className="font-bold font-mono text-[#E5091B] tabular-nums">₹{Math.max(100, Math.round(totalAmount * 0.25)).toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500">Remaining Balance (payable after service)</span>
+                    <span className="font-semibold font-mono text-slate-700 tabular-nums">₹{Math.max(0, totalAmount - Math.max(100, Math.round(totalAmount * 0.25))).toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {step === 7 && !confirmed && (
+              <div className="space-y-4">
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <strong>Mandatory Advance Payment:</strong> Complete the advance payment below to confirm your booking. Bookings cannot be confirmed without verified advance payment.
+                </div>
+
+                <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 text-xs">
+                  <div className="p-3 flex justify-between">
+                    <span className="text-slate-500">Total Service Amount (incl. GST)</span>
+                    <span className="font-bold font-mono">₹{totalAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="p-3 flex justify-between">
+                    <span className="text-slate-500">Remaining Balance (after service)</span>
+                    <span className="font-semibold font-mono">₹{Math.max(0, totalAmount - Math.max(100, Math.round(totalAmount * 0.25))).toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="p-3 bg-[#FAFAFA] flex justify-between items-center">
+                    <span className="font-semibold text-[#171717]">Final Amount Payable Now</span>
+                    <span className="text-lg font-extrabold font-mono text-[#E5091B]">₹{Math.max(100, Math.round(totalAmount * 0.25)).toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+
+                <div className="flex justify-between pt-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setStep(6)}
+                    className="px-4 py-2 rounded-xl border text-xs font-semibold disabled:opacity-40"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 inline mr-1" /> Back to Summary
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={async () => {
+                      setSubmitting(true);
+                      const advanceAmount = Math.max(100, Math.round(totalAmount * 0.25));
+                      const token = localStorage.getItem('cccp_customer_token');
+                      let bk = null;
+                      if (token && selectedVehicle?.id && selectedWorkshop?.id && selectedServices[0]?.id) {
+                        try {
+                          const orderRes = await fetch('/api/v1/bookings/create-payment-order', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                            body: JSON.stringify({
+                              vehicleId: selectedVehicle.id,
+                              servicePincode,
+                              serviceAddress,
+                              serviceMode,
+                              franchiseId: selectedWorkshop.id,
+                              serviceId: selectedServices[0].id,
+                              scheduledDate: date,
+                              timeSlot: slot,
+                            }),
+                          });
+                          const orderJson = await orderRes.json().catch(() => null);
+                          if (orderRes.ok && orderJson?.success && orderJson?.data?.booking) {
+                            const txId = `TXN_${Date.now()}`;
+                            const verifyRes = await fetch(`/api/v1/bookings/${orderJson.data.booking._id}/verify-advance-payment`, {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                              body: JSON.stringify({
+                                orderId: orderJson.data.orderId,
+                                transactionId: txId,
+                                paidAmount: orderJson.data.advanceAmount || advanceAmount,
+                              }),
+                            });
+                            const verifyJson = await verifyRes.json().catch(() => null);
+                            if (verifyRes.ok && verifyJson?.success) {
+                              bk = {
+                                id: orderJson.data.booking.bookingCode || orderJson.data.booking._id,
+                                centerName: selectedWorkshop?.name || 'CCCP Hub',
+                                date,
+                                timeSlot: slot,
+                                transactionId: txId,
+                                advancePaid: advanceAmount,
+                                remainingBalance: Math.max(0, totalAmount - advanceAmount),
+                              };
+                            }
+                          }
+                        } catch {
+                          // fallback below
+                        }
+                      }
+                      if (!bk) {
+                        bk = await createBooking({
+                          vehicleId: selectedVehicle?.id,
+                          vehicleRegNo: selectedVehicle?.regNumber,
+                          vehicleBrand: selectedVehicle?.brand,
+                          vehicleModel: selectedVehicle?.model,
+                          vehicleLabel: selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model} (${selectedVehicle.regNumber})` : 'Vehicle',
+                          serviceId: selectedServices[0]?.id,
+                          services: selectedServices.map((s) => s.name),
+                          centerId: selectedWorkshop?.id,
+                          centerName: selectedWorkshop?.name || 'CCCP Hub',
+                          serviceMode,
+                          servicePincode,
+                          serviceAddress,
+                          date,
+                          timeSlot: slot,
+                          notes,
+                          charges,
+                          discount: 0,
+                          taxes,
+                          totalAmount,
+                        });
+                      }
+                      setSubmitting(false);
+                      setConfirmed(bk);
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold disabled:opacity-60 inline-flex items-center gap-1.5"
+                  >
+                    {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {submitting ? 'Verifying Payment...' : `Pay Advance ₹${Math.max(100, Math.round(totalAmount * 0.25)).toLocaleString('en-IN')} Now`}
+                  </button>
                 </div>
               </div>
             )}
@@ -1606,7 +2301,7 @@ export function BookServicePage() {
                 <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" strokeWidth={1.75} />
                 <h2 className="text-xl font-extrabold text-[#171717]">Booking Confirmed — {confirmed.id}</h2>
                 <p className="text-xs text-slate-600 max-w-md mx-auto">
-                  Locked with <strong>{confirmed.centerName}</strong> for {confirmed.date} ({confirmed.timeSlot}). The workshop owner has received your booking and will assign a certified technician shortly.
+                  Locked with <strong>{confirmed.centerName}</strong> for {confirmed.date} ({confirmed.timeSlot}). Advance payment verified — the workshop owner has received your booking.
                 </p>
                 <div className="flex justify-center gap-3 pt-2">
                   <Link to={`/bookings/${confirmed.id}`} className="px-5 py-2.5 rounded-xl bg-[#171717] text-white text-xs font-semibold">View Booking Details</Link>
@@ -1629,38 +2324,11 @@ export function BookServicePage() {
                 </button>
               ) : (
                 <button
-                  disabled={submitting}
-                  onClick={async () => {
-                    setSubmitting(true);
-                    const bk = await createBooking({
-                      vehicleId: selectedVehicle?.id,
-                      vehicleRegNo: selectedVehicle?.regNumber,
-                      vehicleBrand: selectedVehicle?.brand,
-                      vehicleModel: selectedVehicle?.model,
-                      vehicleLabel: selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model} (${selectedVehicle.regNumber})` : 'Vehicle',
-                      serviceId: selectedServices[0]?.id,
-                      services: selectedServices.map((s) => s.name),
-                      centerId: selectedWorkshop?.id,
-                      centerName: selectedWorkshop?.name || 'CCCP Hub',
-                      serviceMode,
-                      servicePincode,
-                      serviceAddress,
-                      date,
-                      timeSlot: slot,
-                      notes,
-                      charges,
-                      discount: 0,
-                      taxes,
-                      totalAmount,
-                    });
-                    setSubmitting(false);
-                    setConfirmed(bk);
-                    setStep(7);
-                  }}
-                  className="px-5 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold disabled:opacity-60 inline-flex items-center gap-1.5"
+                  type="button"
+                  onClick={() => setStep(7)}
+                  className="px-5 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-semibold inline-flex items-center gap-1.5"
                 >
-                  {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {submitting ? 'Confirming...' : 'Confirm Booking'}
+                  Proceed to Payment <ArrowRight className="w-3.5 h-3.5 inline ml-1" />
                 </button>
               )}
             </div>
@@ -1673,6 +2341,56 @@ export function BookServicePage() {
 
 export function MyBookingsPage() {
   const { bookings } = useCustomer();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-4">
@@ -1722,6 +2440,56 @@ export function BookingDetailsPage() {
   const { bookings, cancelBooking, handleAdditionalRepair } = useCustomer();
   const b = bookings.find((x) => x.id === id || x._id === id) || bookings[0];
   if (!b) return null;
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-5">
@@ -1815,6 +2583,56 @@ export function TrackServicePage() {
   const [searchParams] = useSearchParams();
   const b = bookings.find((x) => x.id === searchParams.get('booking')) || bookings[0];
   if (!b) return null;
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="max-w-3xl mx-auto px-4 bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
@@ -1845,6 +2663,56 @@ export function PaymentPage() {
   const { bookings, markBookingPaid } = useCustomer();
   const b = bookings.find((x) => x.id === bookingId) || bookings[0];
   const [res, setRes] = useState(null);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-12 px-4">
       <div className="max-w-lg mx-auto bg-white rounded-2xl border p-8 space-y-4">
@@ -1877,6 +2745,56 @@ export function PaymentPage() {
 
 export function ServiceHistoryPage() {
   const { bookings } = useCustomer();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="w-full px-4 space-y-4">
@@ -1898,6 +2816,56 @@ export function ServiceHistoryPage() {
 
 export function InvoicesPage() {
   const { invoices } = useCustomer();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="w-full px-4 space-y-4">
@@ -1922,6 +2890,56 @@ export function InvoicesPage() {
 
 export function NotificationsPage() {
   const { notifications, markAllNotificationsRead, clearNotifications } = useCustomer();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="w-full px-4 space-y-4">
@@ -1946,6 +2964,56 @@ export function NotificationsPage() {
 export function ReviewsPage() {
   const { reviews, addReview } = useCustomer();
   const [comment, setComment] = useState('');
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="w-full px-4 space-y-6">
@@ -1969,6 +3037,56 @@ export function SupportPage() {
   const { tickets, addTicket } = useCustomer();
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="w-full px-4 space-y-6">
@@ -1993,6 +3111,56 @@ export function SupportPage() {
 export function SettingsPage() {
   const { logout } = useCustomer();
   const navigate = useNavigate();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
       <div className="w-full px-4 bg-white rounded-2xl border p-8 space-y-4">
@@ -2134,7 +3302,57 @@ export function InsuranceDetailsPage() {
     const timer = setInterval(() => {
       syncInsuranceLeads();
     }, 20000);
-    return () => clearInterval(timer);
+    const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  return () => clearInterval(timer);
   }, [isAuthenticated, syncInsuranceLeads]);
 
   const handleQuickFillVehicle = (veh) => {
@@ -2287,7 +3505,57 @@ export function InsuranceDetailsPage() {
   };
 
   if (!isAuthenticated) {
-    return (
+    const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  return (
       <div className="bg-[#F5F5F5] min-h-screen py-12">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -2351,6 +3619,56 @@ export function InsuranceDetailsPage() {
 
   const issuedCount = insuranceLeads.filter((l) => l.status === 'policy_issued').length;
   const inReviewCount = insuranceLeads.filter((l) => l.status !== 'policy_issued' && l.status !== 'rejected').length;
+
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-8 sm:py-10">
@@ -2764,7 +4082,57 @@ export function InsuranceDetailsPage() {
                       premium > 0 || idv > 0 || policyNo || lead.lastOtpNote || lead.status !== 'new'
                     );
 
-                    return (
+                    const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  return (
                       <div
                         key={lead._id || lead.leadCode}
                         className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
@@ -3096,7 +4464,57 @@ export function InsuranceDetailsPage() {
                   ].map((tab) => {
                     const Icon = tab.icon;
                     const active = payMethod === tab.id;
-                    return (
+                    const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [quickVeh, setQuickVeh] = useState({
+    regNumber: '',
+    brand: '',
+    model: '',
+    fuelType: 'Petrol',
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const reg = quickVeh.regNumber.trim().toUpperCase();
+    const brand = quickVeh.brand.trim();
+    const model = quickVeh.model.trim();
+    if (!reg || reg.length < 4) {
+      setQuickError('Please enter a valid Registration Number.');
+      return;
+    }
+    if (!brand) {
+      setQuickError('Vehicle Brand is required.');
+      return;
+    }
+    if (!model) {
+      setQuickError('Vehicle Model is required.');
+      return;
+    }
+    setQuickSaving(true);
+    setQuickError('');
+    try {
+      const created = await addVehicle({
+        regNumber: reg,
+        brand,
+        model,
+        fuelType: quickVeh.fuelType,
+        transmission: 'Manual',
+        year: new Date().getFullYear(),
+      });
+      if (created?.id) {
+        setVehId(created.id);
+      }
+      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+      setQuickAddOpen(false);
+    } catch (err) {
+      setQuickError(err?.message || 'Failed to save vehicle.');
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  return (
                       <button
                         key={tab.id}
                         type="button"

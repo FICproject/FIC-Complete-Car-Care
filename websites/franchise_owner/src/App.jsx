@@ -67,7 +67,7 @@ function FranchiseLoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const resetToken = searchParams.get('resetToken');
-  const [email, setEmail] = useState('franchise@ficcccp.in');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('Password@123');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -672,6 +672,12 @@ function FranchiseLoginPage() {
                         Register Your Workshop
                       </Link>
                     </p>
+                    <a
+                      href="/login"
+                      className="inline-flex items-center justify-center w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#0A2A5E] transition-colors"
+                    >
+                      Sign in Customer Login
+                    </a>
                   </div>
                 </form>
               )}

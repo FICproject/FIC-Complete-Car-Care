@@ -174,14 +174,14 @@ export const WEBSITE_SERVICES_CATALOG = [
 
 export async function fetchServices() {
   try {
-    const res = await request('/services');
-    if (res?.success && Array.isArray(res.data) && res.data.length > 0) {
+    const res = await request('/services/public');
+    if (res?.success && Array.isArray(res.data)) {
       return res.data;
     }
   } catch {
-    // Fallback to website catalog when offline
+    // Return empty list when offline/error so only approved services are shown
   }
-  return WEBSITE_SERVICES_CATALOG;
+  return [];
 }
 
 export async function fetchServiceCenters() {

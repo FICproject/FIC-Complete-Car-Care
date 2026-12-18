@@ -27,7 +27,7 @@ router.get('/public/catalog', async (req, res) => {
 router.get('/public/franchises-by-pincode', async (req, res) => {
   try {
     const { pincode, mode, category } = req.query;
-    if (!pincode) return fail(res, '6-digit pincode is required');
+    if (!pincode || !String(pincode).trim()) return ok(res, 'No pincode provided', []);
 
     const pinDoc = await Pincode.findOne({ pincode: pincode.trim(), isActive: true }).populate('mappedFranchises.franchiseId');
     if (!pinDoc) return ok(res, 'No active franchises found in this pincode', []);
@@ -66,6 +66,30 @@ router.post('/vehicles', async (req, res) => {
   }
 });
 
+router.patch('/vehicles/:id', async (req, res) => {
+  try {
+    const updated = await Vehicle.findOneAndUpdate(
+      { _id: req.params.id, ownerId: req.user._id },
+      { $set: req.body },
+      { new: true }
+    );
+    if (!updated) return fail(res, 'Vehicle not found', 404);
+    return ok(res, 'Vehicle updated', updated);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.delete('/vehicles/:id', async (req, res) => {
+  try {
+    const deleted = await Vehicle.findOneAndDelete({ _id: req.params.id, ownerId: req.user._id });
+    if (!deleted) return fail(res, 'Vehicle not found', 404);
+    return ok(res, 'Vehicle deleted', { id: req.params.id });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 // Bookings
 router.get('/bookings', async (req, res) => {
   try {
@@ -84,6 +108,161 @@ router.get('/bookings', async (req, res) => {
     const estimates = await Estimate.find({ bookingId: { $in: bookingIds } });
 
     return ok(res, 'Bookings fetched', { bookings, estimates });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Create pending booking + advance payment order (mandatory before confirmation)
+router.post('/bookings/create-payment-order', authorizeRoles('customer'), async (req, res) => {
+  try {
+    const { vehicleId, servicePincode, serviceAddress, serviceMode, franchiseId, serviceId, scheduledDate, timeSlot } = req.body;
+    const [vehicle, franchise, service] = await Promise.all([
+      Vehicle.findById(vehicleId),
+      Franchise.findById(franchiseId),
+      ServiceCatalog.findById(serviceId),
+    ]);
+
+    if (!vehicle || !franchise || !service) return fail(res, 'Invalid vehicle, franchise, or service selection', 404);
+
+    // Prevent double booking of unavailable slots
+    const slotConflict = await ServiceBooking.findOne({
+      franchiseId: franchise._id,
+      scheduledDate,
+      timeSlot,
+      status: { $nin: ['cancelled', 'awaiting_payment'] },
+    }).lean();
+    if (slotConflict) {
+      return fail(res, 'Selected time slot is already booked. Please choose another slot.', 409);
+    }
+
+    const totalAmount = service.basePrice + (serviceMode === 'doorstep' ? (service.doorstepCharge || 0) : 0);
+    const advanceAmount = Math.max(100, Math.round(totalAmount * 0.25));
+    const remainingBalance = Math.max(0, totalAmount - advanceAmount);
+    const count = await ServiceBooking.countDocuments();
+    const bookingCode = `FIC-${1045 + count}`;
+    const orderId = `ORD_${bookingCode}_${Date.now()}`;
+    const slaDeadline = new Date(Date.now() + (service.estimatedDurationMins || 90) * 60 * 1000);
+
+    const booking = await ServiceBooking.create({
+      bookingCode,
+      customerId: req.user._id,
+      vehicleId: vehicle._id,
+      vehicleSnapshot: {
+        registrationNumber: vehicle.registrationNumber,
+        make: vehicle.make,
+        model: vehicle.model,
+        fuelType: vehicle.fuelType,
+        year: vehicle.year,
+      },
+      servicePincode,
+      serviceAddress: serviceAddress || '',
+      serviceMode,
+      franchiseId: franchise._id,
+      servicePackage: {
+        serviceId: service._id,
+        serviceName: service.serviceName,
+        categoryName: service.categoryName,
+      },
+      price: totalAmount,
+      scheduledDate,
+      timeSlot,
+      status: 'awaiting_payment',
+      slaDeadline,
+    });
+
+    const royaltyPct = franchise.royaltyRule?.type === 'percentage' ? (franchise.royaltyRule.value || 15) : 15;
+    const companyRoyalty = Math.round((totalAmount * royaltyPct) / 100);
+    await PaymentAndRoyalty.create({
+      bookingId: booking._id,
+      franchiseId: franchise._id,
+      idempotencyKey: orderId,
+      amount: advanceAmount,
+      providerRef: orderId,
+      paymentStatus: 'pending',
+      royaltyBreakdown: {
+        grossAmount: totalAmount,
+        netCollections: advanceAmount,
+        companyRoyalty,
+        franchisePayable: totalAmount - companyRoyalty,
+      },
+      settlementStatus: 'pending_completion',
+    });
+
+    return ok(res, 'Payment order created. Complete advance payment to confirm booking.', {
+      booking,
+      orderId,
+      totalAmount,
+      advanceAmount,
+      remainingBalance,
+    }, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Verify advance payment & confirm booking
+router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), async (req, res) => {
+  try {
+    const { orderId, transactionId, paidAmount } = req.body || {};
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id });
+    if (!booking) return fail(res, 'Booking not found', 404);
+
+    if (booking.status === 'booked') {
+      return ok(res, 'Booking already confirmed', booking);
+    }
+
+    const payment = await PaymentAndRoyalty.findOne({ bookingId: booking._id });
+    if (!payment || (orderId && payment.providerRef !== orderId)) {
+      return fail(res, 'Invalid payment order reference', 400);
+    }
+    if (paidAmount !== undefined && Number(paidAmount) < Number(payment.amount)) {
+      return fail(res, 'Paid amount does not match required advance payment', 400);
+    }
+
+    payment.paymentStatus = 'paid';
+    if (transactionId) payment.providerRef = transactionId;
+    await payment.save();
+
+    booking.status = 'booked';
+    await booking.save();
+
+    return ok(res, 'Advance payment verified and booking confirmed', {
+      booking,
+      transactionId: payment.providerRef,
+      advancePaid: payment.amount,
+      remainingBalance: Math.max(0, booking.price - payment.amount),
+    });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Pay remaining balance after service completion
+router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (req, res) => {
+  try {
+    const { transactionId, paidAmount } = req.body || {};
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id });
+    if (!booking) return fail(res, 'Booking not found', 404);
+
+    const payment = await PaymentAndRoyalty.findOne({ bookingId: booking._id });
+    const remaining = Math.max(0, booking.price - (payment?.amount || 0));
+    if (paidAmount !== undefined && Number(paidAmount) < remaining) {
+      return fail(res, 'Paid amount does not match remaining balance', 400);
+    }
+
+    if (payment) {
+      payment.amount = booking.price;
+      payment.paymentStatus = 'paid';
+      if (transactionId) payment.providerRef = transactionId;
+      await payment.save();
+    }
+
+    return ok(res, 'Final balance payment verified', {
+      booking,
+      remainingBalance: 0,
+      paymentStatus: 'paid',
+    });
   } catch (err) {
     return fail(res, err.message, 500);
   }

@@ -114,7 +114,7 @@ export function CustomerProvider({ children }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isAuthChecking, setIsAuthChecking] = useState(() => Boolean(localStorage.getItem('cccp_customer_token')));
   const [customer, setCustomer] = useState(INITIAL_CUSTOMER);
-  const [vehicles, setVehicles] = useState(INITIAL_VEHICLES);
+  const [vehicles, setVehicles] = useState([]);
   const [bookings, setBookings] = useState(INITIAL_BOOKINGS);
   const [invoices, setInvoices] = useState(INITIAL_INVOICES);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
@@ -498,7 +498,7 @@ export function CustomerProvider({ children }) {
     setAuthToken(null);
     setIsAuthenticated(false);
     setCustomer(INITIAL_CUSTOMER);
-    setVehicles(INITIAL_VEHICLES);
+    setVehicles([]);
     setBookings(INITIAL_BOOKINGS);
     setEmergencyRequests([]);
     setInsuranceLeads([]);
@@ -591,10 +591,56 @@ export function CustomerProvider({ children }) {
     return newVehicle;
   };
 
-  const updateVehicle = (id, updates) =>
+  const updateVehicle = async (id, updates) => {
     setVehicles((prev) => prev.map((v) => (v.id === id ? { ...v, ...updates } : v)));
+    if (authToken) {
+      try {
+        await fetch(`${API_BASE}/vehicles/${id}`, {
+          method: 'PATCH',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            registrationNumber: updates.regNumber,
+            make: updates.brand,
+            model: updates.model,
+            variant: updates.variant,
+            year: updates.year ? Number(updates.year) : undefined,
+            fuelType: updates.fuelType,
+            transmission: updates.transmission,
+            color: updates.color,
+            odometer: updates.odometer ? Number(updates.odometer) : undefined,
+            isDefault: updates.isDefault,
+          }),
+        });
+      } catch {
+        // Keep optimistic update if offline
+      }
+    }
+  };
 
-  const deleteVehicle = (id) => setVehicles((prev) => prev.filter((v) => v.id !== id));
+  const deleteVehicle = async (id) => {
+    const previous = vehicles;
+    setVehicles((prev) => prev.filter((v) => v.id !== id));
+    if (authToken) {
+      try {
+        const res = await fetch(`${API_BASE}/vehicles/${id}`, {
+          method: 'DELETE',
+          headers: authHeaders(),
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok || (json && json.success === false)) {
+          setVehicles(previous);
+          return { ok: false, message: json?.message || 'Failed to delete vehicle.' };
+        }
+        addNotification('Vehicle Deleted', 'Vehicle deleted successfully.', 'info');
+        return { ok: true };
+      } catch {
+        setVehicles(previous);
+        return { ok: false, message: 'Network error while deleting vehicle.' };
+      }
+    }
+    addNotification('Vehicle Deleted', 'Vehicle deleted successfully.', 'info');
+    return { ok: true };
+  };
 
   const createBooking = async (bookingData) => {
     if (authToken) {

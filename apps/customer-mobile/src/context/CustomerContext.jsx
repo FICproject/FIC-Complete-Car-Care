@@ -14,7 +14,7 @@ const CustomerContext = createContext(null);
 export function CustomerProvider({ children }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [customer, setCustomer] = useState(INITIAL_CUSTOMER);
-  const [vehicles, setVehicles] = useState(INITIAL_VEHICLES);
+  const [vehicles, setVehicles] = useState([]);
   const [bookings, setBookings] = useState(INITIAL_BOOKINGS);
   const [invoices, setInvoices] = useState(INITIAL_INVOICES);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);

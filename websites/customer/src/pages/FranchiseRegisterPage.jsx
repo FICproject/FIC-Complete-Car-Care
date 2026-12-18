@@ -136,18 +136,7 @@ export default function FranchiseRegisterPage() {
   const [categories, setCategories] = useState(FALLBACK_CATEGORIES);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
-  const [form, setForm] = useState(() => {
-    try {
-      const saved = localStorage.getItem(DRAFT_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return { ...INITIAL_FORM, ...parsed, password: '', confirmPassword: '' };
-      }
-    } catch {
-      // ignore invalid draft
-    }
-    return INITIAL_FORM;
-  });
+  const [form, setForm] = useState(INITIAL_FORM);
 
   const [docs, setDocs] = useState({
     idPanDoc: null,
@@ -429,7 +418,6 @@ export default function FranchiseRegisterPage() {
         return;
       }
 
-      localStorage.removeItem(DRAFT_KEY);
       setSubmittedResult({
         applicationRef:
           data.data?.franchise?.applicationRef ||
@@ -441,6 +429,11 @@ export default function FranchiseRegisterPage() {
         pincode: form.pincode.trim(),
         servicesCount: form.authorizedServices.length,
       });
+      setForm(INITIAL_FORM);
+      setStep(1);
+      setErrors({});
+      setSubmitError('');
+      localStorage.removeItem(DRAFT_KEY);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       setSubmitError('Network error while connecting to FIC CCCP server. Please try again.');

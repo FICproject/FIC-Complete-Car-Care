@@ -39,11 +39,22 @@ router.post('/emergency-bookings', async (req, res) => {
     if (pincode.length === 6) {
       const pinDoc = await Pincode.findOne({ pincode, isActive: true });
       const mapped = pinDoc?.mappedFranchises?.find((m) => m.franchiseId);
-      if (mapped?.franchiseId) franchiseId = mapped.franchiseId;
+      if (mapped?.franchiseId) {
+        franchiseId = mapped.franchiseId;
+      } else {
+        const exactFranchise = await Franchise.findOne({ pincode, kycStatus: 'verified', isActive: true });
+        if (exactFranchise) franchiseId = exactFranchise._id;
+      }
     }
     if (!franchiseId) {
-      const fallback = await Franchise.findOne({ kycStatus: 'verified' }).sort({ createdAt: 1 });
-      if (fallback) franchiseId = fallback._id;
+      const verified = await Franchise.find({ kycStatus: 'verified', isActive: true }).sort({ createdAt: 1 }).lean();
+      if (verified.length > 0) {
+        if (pincode.length === 6) {
+          const targetPin = Number(pincode);
+          verified.sort((a, b) => Math.abs(Number(a.pincode || 0) - targetPin) - Math.abs(Number(b.pincode || 0) - targetPin));
+        }
+        franchiseId = verified[0]._id;
+      }
     }
 
     const count = await EmergencyBooking.countDocuments();

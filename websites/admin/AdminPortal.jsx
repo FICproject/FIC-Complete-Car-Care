@@ -597,15 +597,16 @@ export function AdminPortal() {
               {lastSentEmail.preview}
             </pre>
           )}
-          {typeof lastSentEmail.previewUrl === 'string' && lastSentEmail.previewUrl.startsWith('https://') && (
+          {lastSentEmail.to && (
             <div>
               <a
-                href={lastSentEmail.previewUrl}
+                href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(lastSentEmail.to || '')}&su=${encodeURIComponent(lastSentEmail.subject || '')}&body=${encodeURIComponent(lastSentEmail.preview || '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-[#0F294A] hover:text-[#D97706] font-semibold underline underline-offset-2"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
               >
-                Open Live Email Preview
+                <Mail className="w-4 h-4" />
+                Send Mail
               </a>
             </div>
           )}
@@ -3459,6 +3460,15 @@ export function AdminPortal() {
                         : `Application declined${f.rejectionReason ? ` — ${f.rejectionReason}` : ''}`}
                     </div>
                     <div className="flex items-center gap-2">
+                      {f.kycStatus === 'dismissed' && (
+                        <button
+                          type="button"
+                          onClick={() => handleFranchiseKyc(f, 'verified')}
+                          className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap transition cursor-pointer"
+                        >
+                          Approve &amp; Activate
+                        </button>
+                      )}
                       {f.kycStatus === 'verified' && (
                         <>
                           <button

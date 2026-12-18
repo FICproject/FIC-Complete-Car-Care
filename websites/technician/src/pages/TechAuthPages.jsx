@@ -8,7 +8,7 @@ export function TechLoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const resetToken = searchParams.get('resetToken');
-  const [identifier, setIdentifier] = useState('tech@ficcccp.in');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('Password@123');
   const [rememberMe, setRememberMe] = useState(false);
   const [show, setShow] = useState(false);

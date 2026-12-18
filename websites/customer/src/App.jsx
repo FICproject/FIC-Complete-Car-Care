@@ -112,6 +112,9 @@ function AnimatedRoutes() {
 function AppShell() {
   const { isAuthenticated } = useCustomer();
   const location = useLocation();
+  React.useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
   const hideFooter = isAuthenticated || ['/login', '/register', '/forgot-password', '/franchise-register', '/partner-register'].includes(location.pathname);
   return (
     <div className="min-h-screen flex flex-col bg-white">
