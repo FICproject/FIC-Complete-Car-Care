@@ -47,7 +47,7 @@ router.post('/emergency-bookings', async (req, res) => {
       }
     }
     if (!franchiseId) {
-      const verified = await Franchise.find({ kycStatus: 'verified', isActive: true }).sort({ createdAt: 1 }).lean();
+      const verified = await Franchise.find({ isActive: true }).sort({ createdAt: 1 }).lean();
       if (verified.length > 0) {
         if (pincode.length === 6) {
           const targetPin = Number(pincode);
@@ -86,8 +86,15 @@ router.post('/emergency-bookings', async (req, res) => {
 router.get('/emergency-bookings', verifyJWT, async (req, res) => {
   try {
     let filter = {};
-    if (req.user.role === 'franchise_owner' && req.user.franchiseId) {
-      filter = { franchiseId: req.user.franchiseId };
+    if (req.user.role === 'franchise_owner') {
+      let frId = req.user.franchiseId;
+      if (!frId) {
+        const fr = await Franchise.findOne({ ownerId: req.user._id }).lean();
+        frId = fr?._id || null;
+      }
+      if (frId) {
+        filter = { $or: [{ franchiseId: frId }, { franchiseId: null }] };
+      }
     } else if (req.user.role === 'customer') {
       filter = { $or: [{ customerId: req.user._id }, { customerPhone: req.user.phone }] };
     } else if (req.user.role === 'technician') {

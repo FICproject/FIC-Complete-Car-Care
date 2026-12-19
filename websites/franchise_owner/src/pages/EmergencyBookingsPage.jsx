@@ -220,7 +220,7 @@ export default function EmergencyBookingsPage() {
                     </td>
                     <td className="p-3.5 text-slate-600 min-w-[180px] max-w-[240px]">
                       <p className="text-xs text-slate-700 leading-snug line-clamp-2" title={b.address}>
-                        {b.address} {b.pincode ? `(${b.pincode})` : ''}
+                        {b.locationText || b.address || ''} {b.pincode ? `(${b.pincode})` : ''}
                       </p>
                     </td>
                     <td className="p-3.5">
@@ -293,7 +293,7 @@ export default function EmergencyBookingsPage() {
 
       {/* View Details Modal */}
       {viewBooking && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] !mt-0 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
@@ -334,21 +334,64 @@ export default function EmergencyBookingsPage() {
                 )}
               </div>
 
-              <div className="pt-4 space-y-1.5">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Location & Dispatch</p>
-                <p className="text-slate-700">
-                  {[viewBooking.address, viewBooking.district, viewBooking.state, viewBooking.pincode].filter(Boolean).join(', ')}
-                </p>
-                {viewBooking.address && (
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(viewBooking.address)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[#2563EB] font-semibold hover:underline"
-                  >
-                    Open in Google Maps <ExternalLink className="w-3 h-3" strokeWidth={1.75} />
-                  </a>
-                )}
+              <div className="pt-4 space-y-2.5">
+                <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Customer Location</p>
+                {(() => {
+                  const fullAddress =
+                    viewBooking.locationText ||
+                    viewBooking.address ||
+                    [viewBooking.street, viewBooking.area, viewBooking.city, viewBooking.district, viewBooking.state, viewBooking.pincode]
+                      .filter(Boolean)
+                      .join(', ');
+                  const lat = viewBooking.latitude ?? viewBooking.lat ?? viewBooking.coordinates?.lat;
+                  const lng = viewBooking.longitude ?? viewBooking.lng ?? viewBooking.coordinates?.lng;
+                  const hasCoords = lat !== undefined && lat !== null && lng !== undefined && lng !== null && lat !== '' && lng !== '';
+                  const mapDest = hasCoords ? `${lat},${lng}` : encodeURIComponent(fullAddress || viewBooking.pincode || '');
+                  const phone = viewBooking.customerPhone || viewBooking.mobile || '';
+                  return (
+                    <div className="space-y-2 text-xs text-slate-700">
+                      <p className="font-medium text-slate-900">{fullAddress || 'Address not provided'}</p>
+                      <div className="grid grid-cols-2 gap-1.5 text-slate-600">
+                        {viewBooking.landmark && <p><strong>Landmark:</strong> {viewBooking.landmark}</p>}
+                        {viewBooking.city && <p><strong>City:</strong> {viewBooking.city}</p>}
+                        {viewBooking.district && <p><strong>District:</strong> {viewBooking.district}</p>}
+                        {viewBooking.state && <p><strong>State:</strong> {viewBooking.state}</p>}
+                        {viewBooking.pincode && <p><strong>Pincode:</strong> {viewBooking.pincode}</p>}
+                        {hasCoords && <p><strong>GPS:</strong> {lat}, {lng}</p>}
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-2">
+                        {mapDest && (
+                          <>
+                            <a
+                              href={`https://www.google.com/maps/dir/?api=1&destination=${mapDest}&travelmode=driving`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0A2A5E] hover:bg-[#0d3575] text-white text-xs font-semibold transition-colors"
+                            >
+                              View Direction <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            </a>
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${mapDest}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+                            >
+                              View Location on Map <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.75} />
+                            </a>
+                          </>
+                        )}
+                        {phone && (
+                          <a
+                            href={`tel:${phone}`}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                          >
+                            Call Customer
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -357,7 +400,7 @@ export default function EmergencyBookingsPage() {
 
       {/* Reject Modal */}
       {rejectId && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] !mt-0 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -387,7 +430,7 @@ export default function EmergencyBookingsPage() {
 
       {/* Assign Technician Modal */}
       {assignBooking && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] !mt-0 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>

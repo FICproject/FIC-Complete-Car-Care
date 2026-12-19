@@ -51,7 +51,7 @@ router.get('/dashboard-stats', authorizeRoles('admin'), async (req, res) => {
 });
 
 // Franchises list & KYC Sanction
-router.get('/franchises', authorizeRoles('admin'), async (req, res) => {
+router.get('/franchises', authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
     const franchises = await Franchise.find()
       .populate('ownerId', 'name phone email isActive accountStatus statusReason')
@@ -76,9 +76,6 @@ router.patch('/franchises/:id/status', authorizeRoles('admin'), async (req, res)
 
     const franchise = await Franchise.findById(req.params.id).populate('ownerId', 'name phone email isActive accountStatus');
     if (!franchise) return fail(res, 'Franchise not found', 404);
-    if (franchise.kycStatus === 'dismissed' && action === 'reactivate') {
-      return fail(res, 'Permanently dismissed franchises cannot be reactivated', 400);
-    }
 
     const nextFranchiseStatus = action === 'suspend' ? 'suspended' : action === 'dismiss' ? 'dismissed' : 'verified';
     const nextUserStatus = action === 'suspend' ? 'suspended' : action === 'dismiss' ? 'dismissed' : 'active';
@@ -133,7 +130,7 @@ router.patch('/franchises/:id/status', authorizeRoles('admin'), async (req, res)
   }
 });
 
-router.patch('/franchises/:id/kyc', authorizeRoles('admin'), async (req, res) => {
+router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
     const { kycStatus, rejectionReason, approvedPincodes, authorizedServices, supportedModes, royaltyRule } = req.body;
     const franchise = await Franchise.findById(req.params.id).populate('ownerId', 'name phone email');
@@ -471,6 +468,37 @@ router.patch('/users/:id/status', authorizeRoles('admin', 'franchise_owner'), as
       .select('-passwordHash')
       .populate('franchiseId', 'garageName franchiseCode');
     return ok(res, `${target.name} has been ${nextStatus}`, safe);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.delete('/technicians/:id', authorizeRoles('admin', 'franchise_owner'), async (req, res) => {
+  try {
+    const filter = { _id: req.params.id, role: 'technician' };
+    if (req.user.role === 'franchise_owner') {
+      filter.franchiseId = req.user.franchiseId;
+    }
+    const deleted = await User.findOneAndDelete(filter);
+    if (!deleted) return fail(res, 'Technician not found', 404);
+    return ok(res, `${deleted.name} removed`, { id: deleted._id });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.get('/check-user-availability', authorizeRoles('admin', 'franchise_owner'), async (req, res) => {
+  try {
+    const mobile = String(req.query.mobile || '').replace(/\D/g, '').slice(-10);
+    const email = String(req.query.email || '').trim().toLowerCase();
+    const [mobileUser, emailUser] = await Promise.all([
+      mobile.length === 10 ? User.findOne({ mobile }).select('_id').lean() : null,
+      email ? User.findOne({ email }).select('_id').lean() : null,
+    ]);
+    return ok(res, 'Availability checked', {
+      mobileExists: Boolean(mobileUser),
+      emailExists: Boolean(emailUser),
+    });
   } catch (err) {
     return fail(res, err.message, 500);
   }

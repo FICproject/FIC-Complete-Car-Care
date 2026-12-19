@@ -235,3 +235,34 @@ export async function createBookingApi(payload) {
     paymentStatus: payload.advancePaid > 0 ? 'Advance Paid' : 'Pending',
   };
 }
+
+export async function fetchMembershipPlans() {
+  try {
+    const res = await request('/membership-plans');
+    if (res?.success && Array.isArray(res.data)) return res.data;
+  } catch {}
+  return [];
+}
+
+export async function fetchMyMemberships() {
+  try {
+    const res = await request('/memberships/my-memberships');
+    if (res?.success && Array.isArray(res.data)) return res.data;
+  } catch {}
+  return [];
+}
+
+export async function purchaseMembershipApi(payload) {
+  return request('/memberships/purchase', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchMembershipHistoryApi(membershipId) {
+  try {
+    const res = await request(`/memberships/${membershipId}/history`);
+    if (res?.success && Array.isArray(res.data)) return res.data;
+  } catch {}
+  return [];
+}

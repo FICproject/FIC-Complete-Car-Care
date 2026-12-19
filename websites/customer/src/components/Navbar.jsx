@@ -451,6 +451,14 @@ export default function Navbar() {
           </div>
 
           <div className="lg:hidden flex items-center gap-2">
+            {!isAuthenticated && (
+              <Link
+                to="/login"
+                className="px-3 py-1.5 rounded-full bg-[#E5091B] hover:bg-[#B80012] text-white text-xs font-semibold whitespace-nowrap transition-colors"
+              >
+                Sign In
+              </Link>
+            )}
             <button
               type="button"
               onClick={toggleTheme}

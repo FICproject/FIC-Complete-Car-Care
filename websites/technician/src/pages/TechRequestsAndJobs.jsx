@@ -277,6 +277,13 @@ export function TechJobDetailsPage() {
   const [estAmount, setEstAmount] = useState('');
   const [estReason, setEstReason] = useState('');
   const [refPolicyType, setRefPolicyType] = useState('comprehensive');
+  const [showReferral, setShowReferral] = useState(false);
+  const referralRef = React.useRef(null);
+  React.useEffect(() => {
+    if (showReferral && referralRef.current) {
+      referralRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [showReferral]);
   const [refNotes, setRefNotes] = useState('');
 
   const [busyAction, setBusyAction] = useState('');
@@ -374,7 +381,7 @@ export function TechJobDetailsPage() {
 
   return (
     <div className="space-y-6">
-      <Link to="/jobs" className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#0B1F3A]">
+      <Link to="/jobs" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-[#0B1F3A]">
         <ArrowLeft className="w-4 h-4" strokeWidth={1.75} /> Back to My Jobs
       </Link>
 
@@ -394,12 +401,12 @@ export function TechJobDetailsPage() {
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <span className="font-mono text-xs font-bold text-[#109B76]">{job.id}</span>
-            <h1 className="text-xl font-extrabold text-[#0B1F3A] mt-0.5">{job.vehicle}</h1>
-            <p className="text-xs text-slate-500">{job.category} • {job.appointment}</p>
+            <span className="font-mono text-sm font-semibold text-[#109B76]">{job.id}</span>
+            <h1 className="text-2xl font-bold text-[#0B1F3A] mt-0.5">{job.vehicle}</h1>
+            <p className="text-sm text-slate-500">{job.category} • {job.appointment}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-3 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+            <span className="px-3.5 py-1.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-medium">
               {job.status}
             </span>
             {job.rawStatus === 'assigned' && (
@@ -412,17 +419,25 @@ export function TechJobDetailsPage() {
                 {busyAction === 'start' ? 'Starting...' : 'Start Bay Service'}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setShowReferral((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[#0B1F3A] text-xs font-semibold transition-colors"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} />
+              Referral for Insurance
+            </button>
           </div>
         </div>
 
-        <div className="px-6 py-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs divide-y sm:divide-y-0">
+        <div className="px-6 py-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm divide-y sm:divide-y-0">
           <div>
-            <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Customer</p>
+            <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Customer</p>
             <p className="font-semibold text-[#0B1F3A] mt-0.5">{job.customerName}</p>
             <p className="text-slate-500">{job.customerPhone}</p>
           </div>
           <div>
-            <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Location / Mode</p>
+            <p className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Location / Mode</p>
             <p className="font-semibold text-[#0B1F3A] mt-0.5">
               {job.deliveryMode === 'doorstep' ? 'Doorstep / Pickup' : 'In-Bay Shop Visit'}
             </p>
@@ -531,9 +546,33 @@ export function TechJobDetailsPage() {
               <ClipboardCheck className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} />
               Quality Check & Completion Submission
             </h2>
-            <span className="text-[11px] font-semibold uppercase text-slate-500">
-              {(job.qcStatus || 'not_started').replace(/_/g, ' ')}
-            </span>
+            {(() => {
+              const st = String(job.rawStatus || job.status || '').toLowerCase();
+              const isSubmitted = st === 'qc_pending' || st.includes('pending verification');
+              const isVerified = st === 'qc_approved' || st.includes('delivered') || st.includes('completed');
+              const isInProgress = st === 'in_progress' || st.includes('in progress');
+              return (
+                <span
+                  className={`text-[11px] font-semibold uppercase px-2.5 py-0.5 rounded-full ${
+                    isSubmitted
+                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                      : isVerified
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : isInProgress
+                      ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {isSubmitted
+                    ? 'SUBMITTED FOR QC'
+                    : isVerified
+                    ? 'VERIFIED'
+                    : isInProgress
+                    ? 'IN PROGRESS'
+                    : (job.qcStatus || 'not_started').replace(/_/g, ' ')}
+                </span>
+              );
+            })()}
           </div>
 
           <form onSubmit={handleSubmitQc} className="space-y-3 text-xs">
@@ -584,7 +623,8 @@ export function TechJobDetailsPage() {
       </div>
 
       {/* 3. One-Tap Customer Insurance Referral */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6">
+      {showReferral && (
+      <div ref={referralRef} className="bg-white rounded-2xl border border-slate-200 p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
           <div>
             <h2 className="font-bold text-sm text-[#0B1F3A] flex items-center gap-2">
@@ -595,6 +635,13 @@ export function TechJobDetailsPage() {
               Submit a renewal or new policy referral to the Insurance Supervisor. Reward amount is locked at creation and credited automatically upon policy issuance.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowReferral(false)}
+            className="self-start sm:self-center px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            Close
+          </button>
         </div>
         <form onSubmit={handleReferInsurance} className="mt-4 grid sm:grid-cols-3 gap-3 text-xs items-end">
           <div>
@@ -629,6 +676,7 @@ export function TechJobDetailsPage() {
           </button>
         </form>
       </div>
+      )}
     </div>
   );
 }
@@ -636,6 +684,29 @@ export function TechJobDetailsPage() {
 export function TechSchedulePage() {
   const { state } = useTech();
   const [view, setView] = useState('Daily');
+
+  const filteredJobs = (state.jobs || []).filter((j) => {
+    const dateStr = j.scheduledDate || j.appointmentDate || j.date;
+    if (!dateStr) return true;
+    const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return true;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const diffDays = Math.round((target - today) / (1000 * 60 * 60 * 24));
+    if (view === 'Daily') return diffDays === 0;
+    if (view === 'Weekly') return diffDays >= 0 && diffDays <= 7;
+    if (view === 'Monthly') return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    return true;
+  });
+
+  const getStatusClass = (status) => {
+    const s = String(status || '').toLowerCase();
+    if (s.includes('progress')) return 'bg-amber-50 text-amber-700 border-amber-200';
+    if (s.includes('complet') || s.includes('deliver')) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    return 'bg-[#F0FDFA] text-[#0F766E] border-teal-200';
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
@@ -652,25 +723,68 @@ export function TechSchedulePage() {
           ))}
         </div>
       </div>
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-3">
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
         <p className="text-xs font-semibold text-slate-500 uppercase">{view} Appointments</p>
-        {state.jobs.length === 0 ? (
-          <p className="text-xs text-slate-500">No scheduled appointments yet.</p>
-        ) : (
-          state.jobs.map((j) => (
-            <Link
-              key={j.id}
-              to={`/jobs/${j.id}`}
-              className="p-4 rounded-xl border border-slate-200 hover:border-[#109B76] flex justify-between items-center text-sm"
-            >
-              <div>
-                <p className="font-bold text-[#0B1F3A]">{j.appointment}</p>
-                <p className="text-xs text-slate-600">{j.vehicle} • {j.customerName}</p>
-              </div>
-              <span className="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 text-xs font-semibold">{j.status}</span>
-            </Link>
-          ))
-        )}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <th className="py-3 px-3">S.NO</th>
+                <th className="py-3 px-3">BOOKING ID</th>
+                <th className="py-3 px-3">DATE</th>
+                <th className="py-3 px-3">WORK TIME SLOT</th>
+                <th className="py-3 px-3">CUSTOMER &amp; VEHICLE</th>
+                <th className="py-3 px-3">SERVICE DETAILS</th>
+                <th className="py-3 px-3">STATUS</th>
+                <th className="py-3 px-3 text-right">ACTION</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-sm">
+              {filteredJobs.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-xs text-slate-500">
+                    No scheduled appointments found
+                  </td>
+                </tr>
+              ) : (
+                filteredJobs.map((j, idx) => {
+                  const dateVal = j.scheduledDate || j.appointmentDate || j.date || '—';
+                  const slotVal = j.timeSlot || j.slot || (j.appointment && j.appointment !== 'Scheduled Slot' ? j.appointment : '—');
+                  const modeVal = j.serviceMode === 'doorstep' ? 'Doorstep Pickup' : 'In-Bay Shop Visit';
+                  return (
+                    <tr key={j.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3.5 px-3 text-xs font-medium text-slate-500">{idx + 1}</td>
+                      <td className="py-3.5 px-3 font-mono text-xs font-bold text-[#0B1F3A] whitespace-nowrap">{j.id}</td>
+                      <td className="py-3.5 px-3 text-xs text-slate-700 whitespace-nowrap">{dateVal}</td>
+                      <td className="py-3.5 px-3 text-xs font-medium text-slate-800 whitespace-nowrap">{slotVal}</td>
+                      <td className="py-3.5 px-3">
+                        <p className="text-xs font-bold text-[#0B1F3A]">{j.customerName || 'Customer'}</p>
+                        <p className="text-[11px] text-slate-500">{j.vehicle || 'Car'}</p>
+                      </td>
+                      <td className="py-3.5 px-3 max-w-xs">
+                        <p className="text-xs font-medium text-slate-800">{j.category || j.serviceName || 'Car Service'}</p>
+                        <p className="text-[11px] text-slate-500">{modeVal}</p>
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <span className={`px-2.5 py-1 rounded-full border text-xs font-semibold ${getStatusClass(j.status)}`}>
+                          {j.status}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                        <Link
+                          to={`/jobs/${j.id}`}
+                          className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-xl bg-[#058A5E] hover:bg-[#047857] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                        >
+                          Open Job
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

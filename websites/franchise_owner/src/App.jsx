@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PartsStorePage } from './pages/PartsStorePage.jsx';
 import { BrowserRouter, Routes, Route, Navigate, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Building2,
@@ -25,6 +26,7 @@ import {
 import { FranchiseProvider, useFranchise } from './store/franchiseStore';
 import { FranchiseRegisterPage } from './pages/FranchiseRegisterPage';
 import { ServiceManagementPage } from './pages/ServiceManagementPage';
+import { MembershipPlansPage } from './pages/MembershipPlansPage';
 import FranchiseRegisterPageNew from './pages/FranchiseRegisterPage';
 import FranchiseLayout from './components/FranchiseLayout';
 import DashboardPage from './pages/DashboardPage';
@@ -674,6 +676,11 @@ function FranchiseLoginPage() {
                     </p>
                     <a
                       href="/login"
+                      onClick={() => {
+                        localStorage.removeItem('cccp_customer_token');
+                        localStorage.removeItem('cccp_customer_user');
+                        sessionStorage.removeItem('cccp_customer_token');
+                      }}
                       className="inline-flex items-center justify-center w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-[#0A2A5E] transition-colors"
                     >
                       Sign in Customer Login
@@ -719,8 +726,10 @@ export default function App() {
             <Route path="jobs" element={<JobManagementPage />} />
             <Route path="technicians" element={<TechniciansHub />} />
             <Route path="services" element={<ServiceManagementPage />} />
+        <Route path="memberships" element={<MembershipPlansPage />} />
             <Route path="schedule" element={<ScheduleManagementPage />} />
             <Route path="vehicles" element={<VehicleManagementPage />} />
+            <Route path="parts-store" element={<PartsStorePage />} />
             <Route path="inventory" element={<InventoryPage />} />
             <Route path="reports/service" element={<ServiceReportsPage />} />
             <Route path="customers" element={<CustomerManagementPage />} />

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
+  CreditCard,
   LayoutDashboard,
   CalendarCheck,
   Briefcase,
@@ -11,7 +12,6 @@ import {
   FileCheck,
   Users,
   Receipt,
-  CreditCard,
   TrendingUp,
   Wallet,
   Building2,
@@ -42,7 +42,8 @@ const MENU_GROUPS = [
       { to: '/franchise/customers', label: 'Customers', icon: Users },
       { to: '/franchise/technicians', label: 'Technicians', icon: Wrench },
       { to: '/franchise/services', label: 'Service Management', icon: Wrench },
-      { to: '/franchise/inventory', label: 'Spare Parts', icon: Package },
+      { to: '/franchise/memberships', label: 'Membership Plans', icon: CreditCard },
+      { to: '/franchise/parts-store', label: 'Parts Store', icon: Package },
       { to: '/franchise/finance', label: 'Earnings', icon: TrendingUp },
       { to: '/franchise/analytics', label: 'Reports', icon: BarChart3 },
       { to: '/franchise/notifications', label: 'Alerts', icon: Bell },
@@ -73,20 +74,37 @@ export default function FranchiseLayout() {
 
   const unreadCount = data.notifications.filter((n) => !n.read).length;
 
-  let emergencyPendingCount = 0;
-  try {
-    const savedEmergency = localStorage.getItem('cccp_franchise_emergency_bookings_v1');
-    if (savedEmergency) {
-      const parsed = JSON.parse(savedEmergency);
-      emergencyPendingCount = Array.isArray(parsed)
-        ? parsed.filter((b) => b.status === 'New' || b.status === 'Pending').length
-        : 0;
-    } else {
-      emergencyPendingCount = 2;
-    }
-  } catch {
-    emergencyPendingCount = 0;
-  }
+  const [emergencyPendingCount, setEmergencyPendingCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const loadEmergencyCount = async () => {
+      try {
+        const token = sessionStorage.getItem('cccp_franchise_session_v2') || '';
+        if (!token) return;
+        const res = await fetch('/api/v1/emergency-bookings', {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = await res.json().catch(() => null);
+        if (active && res.ok && Array.isArray(json?.data)) {
+          const count = json.data.filter((b) =>
+            ['pending', 'new', 'accepted', 'dispatched', 'in_progress'].includes(String(b.status || '').toLowerCase())
+          ).length;
+          setEmergencyPendingCount(count);
+        }
+      } catch {
+        // ignore network errors
+      }
+    };
+    loadEmergencyCount();
+    const timer = setInterval(loadEmergencyCount, 15000);
+    window.addEventListener('cccp:emergency-updated', loadEmergencyCount);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('cccp:emergency-updated', loadEmergencyCount);
+    };
+  }, []);
 
   const handleLogout = () => {
     logout();
@@ -105,7 +123,7 @@ export default function FranchiseLayout() {
 
       {/* Fixed/Sticky Full-Height Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 h-screen bg-[#EFF6FF] text-slate-700 border-r border-blue-100 flex flex-col shrink-0 transition-all duration-200 lg:sticky lg:top-0 ${
+        className={`fixed inset-y-0 left-0 z-20 h-screen bg-[#EFF6FF] text-slate-700 border-r border-blue-100 flex flex-col shrink-0 transition-all duration-200 lg:sticky lg:top-0 ${
           collapsed ? 'lg:w-20' : 'lg:w-64'
         } ${mobileOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0'}`}
       >

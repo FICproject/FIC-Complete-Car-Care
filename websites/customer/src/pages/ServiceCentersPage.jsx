@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -18,9 +18,10 @@ import { SERVICE_CENTERS } from '../data/mockData';
 import { useCustomer } from '../context/CustomerContext';
 
 export default function ServiceCentersPage() {
-  const { setSelectedCenterId } = useCustomer();
+  const { customer, setSelectedCenterId } = useCustomer();
   const navigate = useNavigate();
 
+  const [centers, setCenters] = useState(SERVICE_CENTERS);
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'map'
   const [pickupOnly, setPickupOnly] = useState(false);
@@ -28,6 +29,25 @@ export default function ServiceCentersPage() {
   const [locationMsg, setLocationMsg] = useState('');
   const [selectedCenter, setSelectedCenter] = useState(null);
   const [highlightedId, setHighlightedId] = useState(SERVICE_CENTERS[0]?.id);
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams();
+    if (customer?.pincode) params.set('pincode', customer.pincode);
+    if (customer?.city) params.set('city', customer.city);
+    fetch(`/api/v1/public/service-centers?${params.toString()}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (active && json?.success && Array.isArray(json.data)) {
+          setCenters(json.data);
+          if (json.data[0]?.id) setHighlightedId(json.data[0].id);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [customer?.pincode, customer?.city]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -62,7 +82,7 @@ export default function ServiceCentersPage() {
     );
   };
 
-  const filtered = SERVICE_CENTERS.filter((c) => {
+  const filtered = centers.filter((c) => {
     const q = query.trim().toLowerCase();
     const tokens = q.split(/[\s,]+/).filter((t) => t.length >= 3);
     const matchesQuery =
@@ -190,49 +210,122 @@ export default function ServiceCentersPage() {
           </div>
         ) : viewMode === 'map' ? (
           <div className="grid lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-[#171717] text-white rounded-2xl p-6 min-h-[380px] flex flex-col justify-between relative overflow-hidden">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#E5091B]">Interactive Map View</p>
-                <p className="text-sm text-neutral-300 mt-1">Select a center marker below to inspect details.</p>
-              </div>
-              <div className="grid sm:grid-cols-2 gap-3 my-6">
-                {filtered.map((ctr) => (
-                  <button
-                    key={ctr.id}
-                    type="button"
-                    onClick={() => setHighlightedId(ctr.id)}
-                    className={`p-4 rounded-xl border text-left transition-all ${
-                      highlightedId === ctr.id ? 'bg-[#E5091B] border-[#E5091B] text-white' : 'bg-white/10 border-white/15 text-neutral-200'
-                    }`}
-                  >
-                    <p className="font-bold text-sm flex items-center gap-1.5">
-                      <MapPin className="w-4 h-4 shrink-0" /> {ctr.name}
-                    </p>
-                    <p className="text-xs opacity-80 mt-1">{ctr.city} • {ctr.distance}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="bg-white rounded-2xl border border-neutral-200 p-6 space-y-4">
-              {(() => {
-                const active = filtered.find((c) => c.id === highlightedId) || filtered[0];
-                return (
-                  <>
-                    <h2 className="text-xl font-bold text-[#171717]">{active.name}</h2>
-                    <p className="text-xs text-neutral-600">{active.address}</p>
-                    <p className="text-xs text-neutral-500">{active.phone} • {active.hours}</p>
-                    <div className="flex flex-col gap-2 pt-2">
-                      <button onClick={() => setSelectedCenter(active)} className="w-full py-2.5 rounded-full border text-xs font-semibold">
-                        View Details
-                      </button>
-                      <button onClick={() => handleBookCenter(active.id)} className="w-full py-2.5 rounded-full bg-[#E5091B] text-white text-xs font-semibold">
+            {(() => {
+              const active = filtered.find((c) => c.id === highlightedId) || filtered[0];
+              const getCoords = (ctr, idx = 0) => {
+                const lat = Number(ctr?.lat || ctr?.latitude);
+                const lng = Number(ctr?.lng || ctr?.longitude);
+                if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+                  return { lat, lng };
+                }
+                const offsets = [
+                  [0, 0],
+                  [0.018, 0.022],
+                  [-0.015, 0.019],
+                  [0.021, -0.018],
+                  [-0.02, -0.02],
+                ];
+                const [dLat, dLng] = offsets[idx % offsets.length];
+                return { lat: 12.9716 + dLat, lng: 77.5946 + dLng };
+              };
+              const activeIdx = Math.max(0, filtered.findIndex((c) => c.id === active?.id));
+              const { lat, lng } = getCoords(active, activeIdx);
+              const bbox = `${(lng - 0.03).toFixed(4)},${(lat - 0.02).toFixed(4)},${(lng + 0.03).toFixed(4)},${(lat + 0.02).toFixed(4)}`;
+              const osmUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat.toFixed(4)},${lng.toFixed(4)}`;
+
+              return (
+                <>
+                  <div className="lg:col-span-2 bg-white rounded-2xl border border-neutral-200 overflow-hidden flex flex-col min-h-[440px] shadow-sm">
+                    <div className="relative flex-1 min-h-[340px] bg-slate-100">
+                      <iframe
+                        title={`Map of ${active?.name || 'Service Center'}`}
+                        src={osmUrl}
+                        className="w-full h-full min-h-[340px] border-0"
+                        loading="lazy"
+                      />
+                    </div>
+                    <div className="p-3 bg-white border-t border-neutral-200 flex items-center gap-2 overflow-x-auto">
+                      {filtered.map((ctr) => (
+                        <button
+                          key={ctr.id}
+                          type="button"
+                          onClick={() => setHighlightedId(ctr.id)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer shrink-0 ${
+                            active?.id === ctr.id
+                              ? 'bg-[#E5091B] border-[#E5091B] text-white shadow-sm'
+                              : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:bg-neutral-100'
+                          }`}
+                        >
+                          <MapPin className="w-3.5 h-3.5 shrink-0" />
+                          {ctr.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-neutral-200 p-6 flex flex-col justify-between space-y-4 shadow-sm">
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="px-2.5 py-0.5 rounded-full bg-red-50 text-[#E5091B] text-xs font-semibold">
+                            {active.city}{active.pincode ? ` • ${active.pincode}` : ''}
+                          </span>
+                          <h2 className="text-xl font-bold text-[#171717] mt-2">{active.name}</h2>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-sm font-bold text-amber-600 shrink-0">
+                          <Star className="w-4 h-4 fill-amber-400" /> {active.rating}
+                        </span>
+                      </div>
+                      <p className="text-xs text-neutral-600 flex items-start gap-2">
+                        <MapPin className="w-4 h-4 text-[#E5091B] shrink-0 mt-0.5" />
+                        <span>{active.address}</span>
+                      </p>
+                      <p className="text-xs text-neutral-500 flex items-center gap-2">
+                        <Phone className="w-4 h-4 text-neutral-400 shrink-0" />
+                        <span>
+                          {active.phone}
+                          {active.hours ? ` • ${active.hours}` : ''}
+                        </span>
+                      </p>
+                      {active.services?.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {active.services.map((s) => (
+                            <span key={s} className="px-2.5 py-1 rounded-lg bg-neutral-100 text-neutral-700 text-[11px]">
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-2 pt-3 border-t border-neutral-100">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCenter(active)}
+                          className="w-full py-2.5 rounded-full border text-xs font-semibold hover:bg-neutral-50 cursor-pointer"
+                        >
+                          View Details
+                        </button>
+                        <a
+                          href={`https://maps.google.com/?q=${encodeURIComponent(active.address || active.name)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="w-full py-2.5 rounded-full border text-xs font-semibold hover:bg-neutral-50 inline-flex items-center justify-center gap-1"
+                        >
+                          <Navigation className="w-3.5 h-3.5 text-[#E5091B]" /> Get Directions
+                        </a>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleBookCenter(active.id)}
+                        className="w-full py-2.5 rounded-full bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-semibold cursor-pointer"
+                      >
                         Book Service
                       </button>
                     </div>
-                  </>
-                );
-              })()}
-            </div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         ) : (
           <div className="grid md:grid-cols-2 gap-6">
@@ -240,9 +333,10 @@ export default function ServiceCentersPage() {
               <div
                 key={ctr.id}
                 onClick={() => setSelectedCenter(ctr)}
-                className="cursor-pointer bg-white rounded-2xl border border-neutral-200 p-6 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all space-y-4"
+                className="h-full flex flex-col justify-between cursor-pointer bg-white rounded-2xl border border-neutral-200 p-6 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all"
               >
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex-1 space-y-4">
+                  <div className="flex items-start justify-between gap-4">
                   <div>
                     <span className="px-2.5 py-0.5 rounded-full bg-red-50 text-[#E5091B] text-xs font-semibold">
                       {ctr.city} • {ctr.pincode}
@@ -263,15 +357,16 @@ export default function ServiceCentersPage() {
                   <p className="flex items-center gap-2"><Clock className="w-4 h-4 text-neutral-400" /> {ctr.hours}</p>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {ctr.services.map((s) => (
-                    <span key={s} className="px-2.5 py-1 rounded-lg bg-neutral-100 text-neutral-700 text-[11px]">
-                      {s}
-                    </span>
-                  ))}
+                  <div className="flex flex-wrap gap-1.5">
+                    {ctr.services.map((s) => (
+                      <span key={s} className="px-2.5 py-1 rounded-lg bg-neutral-100 text-neutral-700 text-[11px]">
+                        {s}
+                      </span>
+                    ))}
+                  </div>
                 </div>
 
-                <div className="pt-3 border-t border-neutral-100 flex flex-wrap gap-2">
+                <div className="mt-auto pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
                   <button
                     type="button"
                     onClick={(e) => {

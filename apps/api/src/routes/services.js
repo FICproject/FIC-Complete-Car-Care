@@ -159,6 +159,88 @@ router.get('/center/:centerId', async (req, res) => {
   }
 });
 
+// 3b. Public: Available Franchise Centers for a selected service & pincode
+router.get('/available-centers', async (req, res) => {
+  try {
+    const serviceName = String(req.query.serviceName || '').trim().toLowerCase();
+    const serviceId = String(req.query.serviceId || '').trim();
+    const pincode = String(req.query.pincode || '').replace(/\D/g, '').slice(0, 6);
+    const city = String(req.query.city || '').trim().toLowerCase();
+
+    const rows = await FranchiseService.find({
+      approvalStatus: 'Approved',
+      isActive: true,
+      availability: true,
+    })
+      .populate('franchiseId', 'garageName workshopName city district state address pincode approvedPincodes phone kycStatus isActive supportedModes')
+      .lean();
+
+    const matching = rows.filter((r) => {
+      const fr = r.franchiseId;
+      if (!fr || fr.kycStatus !== 'verified' || fr.isActive === false) return false;
+      const nameMatch = serviceName && (r.serviceName || '').trim().toLowerCase() === serviceName;
+      const idMatch = serviceId && (String(r.masterServiceId || '') === serviceId || String(r._id) === serviceId);
+      if (serviceName || serviceId) {
+        if (!nameMatch && !idMatch) return false;
+      }
+      if (pincode) {
+        const pins = [fr.pincode, ...(fr.approvedPincodes || [])].map((p) => String(p || '').trim());
+        const pinMatch = pins.includes(pincode);
+        const cityMatch = city && (fr.city || '').toLowerCase() === city;
+        return pinMatch || cityMatch;
+      }
+      return true;
+    });
+
+    const centers = matching.map((r) => {
+      const fr = r.franchiseId;
+      const pins = [fr.pincode, ...(fr.approvedPincodes || [])].map((p) => String(p || '').trim());
+      return {
+        id: String(fr._id),
+        franchiseServiceId: String(r._id),
+        name: fr.garageName || fr.workshopName || 'CCCP Service Hub',
+        address: fr.address || '',
+        city: fr.city || '',
+        district: fr.district || '',
+        state: fr.state || '',
+        pincode: fr.pincode || '',
+        phone: fr.phone || '+91 80 4123 9000',
+        serviceName: r.serviceName,
+        price: r.price,
+        estimatedDuration: r.estimatedDuration || `${r.estimatedDurationMins || 90} mins`,
+        exactPincodeMatch: Boolean(pincode && pins.includes(pincode)),
+      };
+    });
+
+    centers.sort((a, b) => Number(b.exactPincodeMatch) - Number(a.exactPincodeMatch));
+    return ok(res, 'Available centers for service', centers);
+  } catch (err) {
+    return fail(res, err.message || 'Failed to check service availability', 500);
+  }
+});
+
+// 3c. Customer: Register Notify Me When Available
+router.post('/notify-availability', verifyJWT, async (req, res) => {
+  try {
+    const { serviceId, serviceName, pincode, address } = req.body || {};
+    await Notification.create({
+      userId: req.user._id,
+      title: 'Availability Alert Registered',
+      message: `We will notify you when ${serviceName || 'this service'} becomes available in ${pincode || 'your area'}.`,
+      type: 'system',
+      link: '/services',
+    }).catch(() => {});
+    return ok(res, 'You will be notified when this service is available in your area.', {
+      serviceId: serviceId || null,
+      serviceName: serviceName || '',
+      pincode: pincode || '',
+      address: address || '',
+    });
+  } catch (err) {
+    return fail(res, err.message || 'Failed to register notification', 500);
+  }
+});
+
 // 4. Franchise Owner: List own services + summary stats
 router.get('/franchise', verifyJWT, authorizeRoles('franchise_owner'), async (req, res) => {
   try {

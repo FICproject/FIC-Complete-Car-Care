@@ -517,10 +517,10 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span
                                   className={`text-xs font-semibold ${
-                                    LEAD_STAGE_META[lead.stage].textClass
+                                    (LEAD_STAGE_META[lead.stage] || { textClass: 'text-slate-700' }).textClass
                                   }`}
                                 >
-                                  {LEAD_STAGE_META[lead.stage].label}
+                                  {(LEAD_STAGE_META[lead.stage] || { label: lead.stage || 'New' }).label}
                                 </span>
                                 {lead.paymentStatus === 'paid' && (
                                   <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[10px] font-bold">
@@ -625,9 +625,9 @@ export const LeadsOtpQueueView: React.FC<LeadsOtpQueueViewProps> = ({
                   >
                     <div className="flex items-center justify-between px-1">
                       <span
-                        className={`text-xs font-semibold ${LEAD_STAGE_META[stageKey].textClass}`}
+                        className={`text-xs font-semibold ${(LEAD_STAGE_META[stageKey] || { textClass: 'text-slate-700' }).textClass}`}
                       >
-                        {LEAD_STAGE_META[stageKey].label}
+                        {(LEAD_STAGE_META[stageKey] || { label: stageKey || 'New' }).label}
                       </span>
                       <span className="font-mono text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         {colLeads.length}

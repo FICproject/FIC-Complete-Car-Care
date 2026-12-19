@@ -273,6 +273,7 @@ export function ServicesListingView() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  <th className="py-3 px-3 w-12">S.NO</th>
                   <th className="py-3 px-3">Service Name</th>
                   <th className="py-3 px-3">Category</th>
                   <th className="py-3 px-3">Franchise</th>
@@ -283,10 +284,13 @@ export function ServicesListingView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {paginatedServices.map((srv) => {
+                {paginatedServices.map((srv, idx) => {
                   const busy = actionLoadingId === srv._id;
                   return (
                     <tr key={srv._id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3 text-slate-500 font-medium tabular-nums">
+                        {(currentPage - 1) * PAGE_SIZE + idx + 1}
+                      </td>
                       <td className="py-3 px-3 font-medium text-slate-900">{srv.serviceName}</td>
                       <td className="py-3 px-3 text-slate-600">{srv.category}</td>
                       <td className="py-3 px-3 text-slate-700">

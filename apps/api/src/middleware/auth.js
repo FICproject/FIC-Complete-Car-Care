@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
+import { Franchise } from '../models/Franchise.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'fic_cccp_super_secret_key_2026';
 
@@ -52,6 +53,17 @@ export async function verifyJWT(req, res, next) {
           ? `Your account is currently suspended.${user.statusReason ? ` Reason: ${user.statusReason}` : ''}`
           : 'Account inactive or not found';
       return fail(res, msg, 403);
+    }
+
+    if (user.role === 'franchise_owner' && user.franchiseId) {
+      const fr = await Franchise.findById(user.franchiseId).select('kycStatus isActive').lean();
+      if (fr && (fr.isActive === false || fr.kycStatus === 'suspended' || fr.kycStatus === 'dismissed' || fr.kycStatus === 'rejected')) {
+        const msg =
+          fr.kycStatus === 'dismissed' || fr.kycStatus === 'rejected'
+            ? 'Your Franchise Owner ID has been dismissed by the Main Admin. You cannot access your account.'
+            : 'Your account has been temporarily suspended by the Main Admin. Please contact support.';
+        return fail(res, msg, 403);
+      }
     }
 
     req.user = user;

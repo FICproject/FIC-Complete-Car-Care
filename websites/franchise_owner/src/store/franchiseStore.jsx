@@ -169,7 +169,7 @@ function normalizeEmergency(e) {
     id: e.ticketCode || e._id,
     backendId: e._id,
     customerName: e.customerName || 'Customer',
-    mobile: e.mobile || '—',
+    mobile: e.customerPhone || e.mobile || '—',
     email: e.email || '—',
     vehicleBrand: e.vehicleBrand || 'Car',
     vehicleModel: e.vehicleModel || '',
@@ -181,7 +181,8 @@ function normalizeEmergency(e) {
     destinationLocation: e.destinationLocation || '',
     fuelType: e.fuelType || '',
     fuelQuantity: e.fuelQuantity || '',
-    address: e.address || e.pickupLocation || '',
+    locationText: e.locationText || '',
+    address: e.locationText || e.address || e.pickupLocation || '',
     district: e.district || '',
     state: e.state || '',
     pincode: e.pincode || '',
@@ -289,7 +290,8 @@ export function FranchiseProvider({ children }) {
           authFetch('/api/v1/store/orders').catch(() => []),
         ]);
 
-      const bookings = (Array.isArray(bookingsRaw) ? bookingsRaw : []).map(normalizeServerBooking);
+      const bookingsList = Array.isArray(bookingsRaw) ? bookingsRaw : (bookingsRaw?.bookings || []);
+      const bookings = bookingsList.map(normalizeServerBooking);
       const jobs = bookings.map((b) => {
         const meta = mapBookingStatusToJobUi(b.rawStatus);
         return {

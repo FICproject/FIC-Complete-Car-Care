@@ -843,6 +843,12 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                 />
               </div>
 
+              {feedback && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                  {feedback}
+                </div>
+              )}
+
               {!isIssued && (
                 <div className="flex flex-wrap items-center gap-2.5 pt-2">
                   <button
@@ -984,6 +990,12 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                   className="w-full px-3 py-2 rounded-lg text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
+
+              {feedback && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                  {feedback}
+                </div>
+              )}
 
               {!isIssued && (
                 <div className="flex flex-wrap items-center gap-2.5 pt-2">

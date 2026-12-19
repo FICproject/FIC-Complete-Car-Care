@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import { ServiceCatalog } from '../models/ServiceCatalog.js';
 import { Pincode } from '../models/Pincode.js';
 import { Franchise } from '../models/Franchise.js';
@@ -24,21 +25,72 @@ router.get('/public/catalog', async (req, res) => {
   }
 });
 
+router.get('/public/service-centers', async (req, res) => {
+  try {
+    const pincode = String(req.query.pincode || '').trim();
+    const city = String(req.query.city || '').trim().toLowerCase();
+    const franchises = await Franchise.find({ kycStatus: 'verified', isActive: { $ne: false } })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const mapped = franchises.map((f) => ({
+      id: String(f._id),
+      _id: f._id,
+      name: f.garageName || f.workshopName || 'CCCP Service Hub',
+      address: f.address || '',
+      city: f.city || '',
+      district: f.district || '',
+      state: f.state || '',
+      pincode: f.pincode || '',
+      phone: f.phone || '+91 80 4123 9000',
+      rating: f.rating || 4.8,
+      pickupDrop: Array.isArray(f.supportedModes) ? f.supportedModes.includes('doorstep') : true,
+      services: f.authorizedServices || [],
+      isOpen: true,
+      distanceKm: pincode && f.pincode === pincode ? 1.5 : null,
+    }));
+
+    if (pincode || city) {
+      mapped.sort((a, b) => {
+        const aScore = (pincode && a.pincode === pincode ? 3 : 0) + (city && a.city.toLowerCase() === city ? 1 : 0);
+        const bScore = (pincode && b.pincode === pincode ? 3 : 0) + (city && b.city.toLowerCase() === city ? 1 : 0);
+        return bScore - aScore;
+      });
+    }
+
+    return ok(res, 'Service centers fetched', mapped);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 router.get('/public/franchises-by-pincode', async (req, res) => {
   try {
     const { pincode, mode, category } = req.query;
-    if (!pincode || !String(pincode).trim()) return ok(res, 'No pincode provided', []);
+    const cleanPin = String(pincode || '').trim();
 
-    const pinDoc = await Pincode.findOne({ pincode: pincode.trim(), isActive: true }).populate('mappedFranchises.franchiseId');
-    if (!pinDoc) return ok(res, 'No active franchises found in this pincode', []);
+    const franchises = await Franchise.find({ kycStatus: 'verified', isActive: { $ne: false } }).lean();
+    const filtered = franchises.filter((f) => {
+      if (mode && Array.isArray(f.supportedModes) && f.supportedModes.length > 0 && !f.supportedModes.includes(mode)) {
+        return false;
+      }
+      if (category && Array.isArray(f.authorizedServices) && f.authorizedServices.length > 0 && !f.authorizedServices.includes(category)) {
+        return false;
+      }
+      return true;
+    });
 
-    const eligible = pinDoc.mappedFranchises
-      .filter((m) => m.franchiseId && m.franchiseId.kycStatus === 'verified')
-      .filter((m) => !mode || m.allowedModes.includes(mode))
-      .filter((m) => !category || m.authorizedCategories.includes(category))
-      .map((m) => m.franchiseId);
+    if (cleanPin) {
+      const exact = filtered.filter(
+        (f) => String(f.pincode || '').trim() === cleanPin || (f.approvedPincodes || []).map((p) => String(p).trim()).includes(cleanPin)
+      );
+      if (exact.length > 0) return ok(res, 'Eligible franchises fetched', exact);
 
-    return ok(res, 'Eligible franchises fetched', eligible);
+      const targetNum = Number(cleanPin);
+      filtered.sort((a, b) => Math.abs(Number(a.pincode || 0) - targetNum) - Math.abs(Number(b.pincode || 0) - targetNum));
+    }
+
+    return ok(res, 'Eligible franchises fetched', filtered);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -90,18 +142,45 @@ router.delete('/vehicles/:id', async (req, res) => {
   }
 });
 
+router.delete('/bookings/:id', async (req, res) => {
+  try {
+    const deleted = await ServiceBooking.findOneAndDelete({
+      _id: req.params.id,
+      customerId: req.user._id,
+    });
+    if (!deleted) return fail(res, 'Booking not found', 404);
+    return ok(res, 'Booking deleted', { id: req.params.id });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 // Bookings
 router.get('/bookings', async (req, res) => {
   try {
     let filter = {};
     if (req.user.role === 'customer') filter = { customerId: req.user._id };
-    else if (req.user.role === 'franchise_owner') filter = { franchiseId: req.user.franchiseId };
-    else if (req.user.role === 'technician') filter = { assignedTechId: req.user._id };
+    else if (req.user.role === 'franchise_owner') {
+      let fId = req.user.franchiseId;
+      if (!fId) {
+        const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id');
+        fId = owned?._id;
+      }
+      filter = fId ? { franchiseId: fId } : { _id: null };
+    }
+    else if (req.user.role === 'technician') {
+      filter = {
+        $or: [
+          { assignedTechId: req.user._id },
+          ...(req.user.name ? [{ assignedTechName: req.user.name }] : []),
+        ],
+      };
+    }
 
     const bookings = await ServiceBooking.find(filter)
       .populate('customerId', 'name phone')
       .populate('franchiseId', 'garageName franchiseCode pincode address')
-      .populate('assignedTechId', 'name phone')
+      .populate('assignedTechId', 'name phone employeeCode techCode')
       .sort({ createdAt: -1 });
 
     const bookingIds = bookings.map((b) => b._id);
@@ -116,14 +195,21 @@ router.get('/bookings', async (req, res) => {
 // Create pending booking + advance payment order (mandatory before confirmation)
 router.post('/bookings/create-payment-order', authorizeRoles('customer'), async (req, res) => {
   try {
-    const { vehicleId, servicePincode, serviceAddress, serviceMode, franchiseId, serviceId, scheduledDate, timeSlot } = req.body;
-    const [vehicle, franchise, service] = await Promise.all([
+    const { vehicleId, servicePincode, serviceAddress, serviceMode, franchiseId, serviceId, scheduledDate, timeSlot, serviceName, services, serviceImage, serviceEstimate, gstAmount, totalAmount, advancePaid, balanceDue, paymentMethod, paymentStatus } = req.body;
+    const [vehicle, franchise] = await Promise.all([
       Vehicle.findById(vehicleId),
       Franchise.findById(franchiseId),
-      ServiceCatalog.findById(serviceId),
     ]);
+    let service = null;
+    if (serviceId && /^[0-9a-fA-F]{24}$/.test(String(serviceId))) {
+      service = await ServiceCatalog.findById(serviceId);
+      if (!service) {
+        const { FranchiseService } = await import('../models/FranchiseService.js');
+        service = await FranchiseService.findById(serviceId);
+      }
+    }
 
-    if (!vehicle || !franchise || !service) return fail(res, 'Invalid vehicle, franchise, or service selection', 404);
+    if (!vehicle || !franchise) return fail(res, 'Invalid vehicle or franchise selection', 404);
 
     // Prevent double booking of unavailable slots
     const slotConflict = await ServiceBooking.findOne({
@@ -136,12 +222,37 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
       return fail(res, 'Selected time slot is already booked. Please choose another slot.', 409);
     }
 
-    const totalAmount = service.basePrice + (serviceMode === 'doorstep' ? (service.doorstepCharge || 0) : 0);
-    const advanceAmount = Math.max(100, Math.round(totalAmount * 0.25));
-    const remainingBalance = Math.max(0, totalAmount - advanceAmount);
+    const computedTotal = Number(totalAmount || (service.basePrice + (serviceMode === 'doorstep' ? (service.doorstepCharge || 0) : 0)));
+    const advanceAmount = Math.max(100, Math.round(computedTotal * 0.25));
+    const remainingBalance = Math.max(0, computedTotal - advanceAmount);
     const count = await ServiceBooking.countDocuments();
     const bookingCode = `FIC-${1045 + count}`;
-    const orderId = `ORD_${bookingCode}_${Date.now()}`;
+    let orderId = `ORD_${bookingCode}_${Date.now()}`;
+    let razorpayOrderId = '';
+    const amountPaise = Math.round(advanceAmount * 100);
+
+    if (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET) {
+      const auth = Buffer.from(`${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`).toString('base64');
+      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${auth}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: 'INR',
+          receipt: bookingCode,
+          notes: { bookingCode, customerId: String(req.user._id), franchiseId: String(franchise._id) },
+        }),
+      });
+      const rzpJson = await rzpRes.json().catch(() => null);
+      if (!rzpRes.ok || !rzpJson?.id) {
+        return fail(res, rzpJson?.error?.description || 'Failed to create Razorpay payment order', 502);
+      }
+      razorpayOrderId = rzpJson.id;
+      orderId = rzpJson.id;
+    }
     const slaDeadline = new Date(Date.now() + (service.estimatedDurationMins || 90) * 60 * 1000);
 
     const booking = await ServiceBooking.create({
@@ -161,9 +272,12 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
       franchiseId: franchise._id,
       servicePackage: {
         serviceId: service._id,
-        serviceName: service.serviceName,
+        serviceName: serviceName || service.serviceName,
         categoryName: service.categoryName,
       },
+      serviceName: serviceName || service.serviceName || '',
+      services: Array.isArray(services) ? services : [],
+      serviceImage: serviceImage || '',
       price: totalAmount,
       scheduledDate,
       timeSlot,
@@ -192,6 +306,9 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
     return ok(res, 'Payment order created. Complete advance payment to confirm booking.', {
       booking,
       orderId,
+      razorpayOrderId,
+      razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+      amountPaise,
       totalAmount,
       advanceAmount,
       remainingBalance,
@@ -204,7 +321,7 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
 // Verify advance payment & confirm booking
 router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), async (req, res) => {
   try {
-    const { orderId, transactionId, paidAmount } = req.body || {};
+    const { orderId, transactionId, paidAmount, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
     const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id });
     if (!booking) return fail(res, 'Booking not found', 404);
 
@@ -213,15 +330,29 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
     }
 
     const payment = await PaymentAndRoyalty.findOne({ bookingId: booking._id });
-    if (!payment || (orderId && payment.providerRef !== orderId)) {
+    const effectiveOrderId = razorpay_order_id || orderId;
+    if (!payment || (effectiveOrderId && payment.providerRef !== effectiveOrderId)) {
       return fail(res, 'Invalid payment order reference', 400);
     }
+
+    if (process.env.RAZORPAY_KEY_SECRET && razorpay_signature) {
+      const expectedSig = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+        .digest('hex');
+      if (expectedSig !== razorpay_signature) {
+        return fail(res, 'Invalid Razorpay payment signature', 400);
+      }
+    }
+
     if (paidAmount !== undefined && Number(paidAmount) < Number(payment.amount)) {
       return fail(res, 'Paid amount does not match required advance payment', 400);
     }
 
     payment.paymentStatus = 'paid';
-    if (transactionId) payment.providerRef = transactionId;
+    if (razorpay_payment_id || transactionId) {
+      payment.providerRef = razorpay_payment_id || transactionId;
+    }
     await payment.save();
 
     booking.status = 'booked';
@@ -270,16 +401,27 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
 
 router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
   try {
-    const { vehicleId, servicePincode, serviceAddress, serviceMode, franchiseId, serviceId, scheduledDate, timeSlot } = req.body;
-    const [vehicle, franchise, service] = await Promise.all([
+    const { vehicleId, servicePincode, serviceAddress, serviceMode, franchiseId, serviceId, scheduledDate, timeSlot, serviceName, services, serviceImage, serviceEstimate, gstAmount, totalAmount, advancePaid, balanceDue, paymentMethod, paymentStatus } = req.body;
+    const [vehicle, franchise] = await Promise.all([
       Vehicle.findById(vehicleId),
       Franchise.findById(franchiseId),
-      ServiceCatalog.findById(serviceId),
     ]);
+    let service = null;
+    if (serviceId && /^[0-9a-fA-F]{24}$/.test(String(serviceId))) {
+      service = await ServiceCatalog.findById(serviceId);
+      if (!service) {
+        const { FranchiseService } = await import('../models/FranchiseService.js');
+        service = await FranchiseService.findById(serviceId);
+      }
+    }
 
-    if (!vehicle || !franchise || !service) return fail(res, 'Invalid vehicle, franchise, or service selection', 404);
+    if (!vehicle || !franchise) return fail(res, 'Invalid vehicle or franchise selection', 404);
 
-    const price = service.basePrice + (serviceMode === 'doorstep' ? (service.doorstepCharge || 0) : 0);
+    const price = Number(totalAmount || (service.basePrice + (serviceMode === 'doorstep' ? (service.doorstepCharge || 0) : 0)));
+    const est = Number(serviceEstimate || service.basePrice || 0);
+    const gst = Number(gstAmount ?? Math.round(est * 0.18));
+    const adv = Number(advancePaid || 0);
+    const bal = Number(balanceDue ?? Math.max(0, price - adv));
     const count = await ServiceBooking.countDocuments();
     const bookingCode = `FIC-${1045 + count}`;
     const slaDeadline = new Date(Date.now() + (service.estimatedDurationMins || 90) * 60 * 1000);
@@ -301,10 +443,20 @@ router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
       franchiseId: franchise._id,
       servicePackage: {
         serviceId: service._id,
-        serviceName: service.serviceName,
+        serviceName: serviceName || service.serviceName,
         categoryName: service.categoryName,
       },
+      serviceName: serviceName || service.serviceName || '',
+      services: Array.isArray(services) ? services : [],
+      serviceImage: serviceImage || '',
       price,
+      serviceEstimate: est,
+      gstAmount: gst,
+      totalAmount: price,
+      advancePaid: adv,
+      balanceDue: bal,
+      paymentMethod: paymentMethod || 'UPI',
+      paymentStatus: paymentStatus || (adv > 0 && bal > 0 ? 'Partially Paid (25% Advance)' : bal === 0 && price > 0 ? 'Paid' : 'Pending'),
       scheduledDate,
       timeSlot,
       status: 'booked',
@@ -330,6 +482,23 @@ router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
     });
 
     return ok(res, 'Booking confirmed and locked to selected franchise', booking, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/bookings/:id', authorizeRoles('customer'), async (req, res) => {
+  try {
+    const booking = await ServiceBooking.findById(req.params.id);
+    if (!booking) return fail(res, 'Booking not found', 404);
+    if (String(booking.customerId) !== String(req.user._id)) return fail(res, 'Unauthorized', 403);
+    const { advancePaid, balanceDue, paymentMethod, paymentStatus } = req.body;
+    if (advancePaid !== undefined) booking.advancePaid = Number(advancePaid);
+    if (balanceDue !== undefined) booking.balanceDue = Number(balanceDue);
+    if (paymentMethod) booking.paymentMethod = paymentMethod;
+    if (paymentStatus) booking.paymentStatus = paymentStatus;
+    await booking.save();
+    return ok(res, 'Booking payment updated', booking);
   } catch (err) {
     return fail(res, err.message, 500);
   }

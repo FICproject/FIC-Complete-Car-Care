@@ -37,14 +37,17 @@ import {
   RotateCcw,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
 } from 'lucide-react';
 import { api, DashboardLayout, StatusBadge, UserProfilePanel } from '@cccp/shared-ui';
+import { MembershipAdminPanel } from './src/pages/MembershipAdminPanel.jsx';
 
 const NAV_BASE = [
   { section: 'Overview', label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
   { section: 'Overview', label: 'New Garages', path: '/admin/onboarding', icon: UserCheck },
   { section: 'Garages & Services', label: 'Garages & Areas', path: '/admin/franchises', icon: MapPin },
   { section: 'Garages & Services', label: 'Service Prices', path: '/admin/catalog', icon: SlidersHorizontal },
+  { section: 'Garages & Services', label: 'Membership Plans', path: '/admin/memberships', icon: CreditCard },
   { section: 'Money & Payouts', label: 'Payments', path: '/admin/ledger', icon: Landmark },
   { section: 'Money & Payouts', label: 'Garage Payouts', path: '/admin/settlements', icon: IndianRupee },
   { section: 'Money & Payouts', label: 'Staff Rewards', path: '/admin/referrals', icon: Wallet },
@@ -150,6 +153,7 @@ export function AdminPortal() {
   const [refConfig, setRefConfig] = useState({ isEnabled: true, rewardMode: 'fixed', fixedAmount: 300 });
 
   const [drawerItem, setDrawerItem] = useState(null);
+  const [onboardingFilter, setOnboardingFilter] = useState('all');
   const [docPreview, setDocPreview] = useState(null);
   const [franchiseModalTab, setFranchiseModalTab] = useState('overview');
   const [rejectionNote, setRejectionNote] = useState('');
@@ -220,6 +224,9 @@ export function AdminPortal() {
   const [governanceBusy, setGovernanceBusy] = useState(false);
   const [governanceError, setGovernanceError] = useState('');
   const [newPincode, setNewPincode] = useState({ state: 'Karnataka', district: 'Bengaluru Urban', city: 'Bengaluru', pincode: '' });
+  const [franchisesTab, setFranchisesTab] = useState('garages');
+  const [franchiseStatusFilter, setFranchiseStatusFilter] = useState('all');
+  const [franchiseSearch, setFranchiseSearch] = useState('');
 
   const loadAll = async () => {
     try {
@@ -573,7 +580,7 @@ export function AdminPortal() {
         </div>
       )}
 
-      {lastSentEmail && (
+      {lastSentEmail && path === '/admin/onboarding' && (
         <div className="mb-4 p-4 rounded-xl bg-white border border-emerald-200 shadow-xs space-y-2 text-xs">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2 text-emerald-800 font-bold">
@@ -612,6 +619,8 @@ export function AdminPortal() {
           )}
         </div>
       )}
+
+      {path === '/admin/memberships' && <MembershipAdminPanel role="admin" />}
 
       {/* 1. DASHBOARD */}
       {(path === '/admin/dashboard' || path === '/admin') && (() => {
@@ -667,96 +676,104 @@ export function AdminPortal() {
             <button
               type="button"
               onClick={() => navigate('/admin/franchises')}
-              className="rounded-xl p-5 text-left bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 hover:border-blue-400 dark:hover:border-blue-600 transition-colors cursor-pointer group"
+              className="rounded-xl p-4 sm:p-5 min-h-[124px] flex flex-col justify-between text-left bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 hover:border-blue-400 dark:hover:border-blue-600 transition-colors cursor-pointer group"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-blue-800 dark:text-blue-300">
-                  Active Garages
-                </span>
-                <span className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                  <Building2 size={17} strokeWidth={1.75} />
+              <div className="flex items-start justify-between gap-2 w-full">
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-blue-300">
+                    Active Garages
+                  </span>
+                  <span className="font-sans text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white mt-1">
+                    {stats?.activeFranchises ?? franchises.filter((f) => f.kycStatus === 'verified').length}
+                  </span>
+                </div>
+                <span className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <Building2 size={18} strokeWidth={1.75} />
                 </span>
               </div>
-              <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
-                  {stats?.activeFranchises ?? franchises.filter((f) => f.kycStatus === 'verified').length}
+              <div className="flex items-center justify-between gap-2 w-full mt-3 pt-2 border-t border-black/5">
+                <span className="text-xs font-medium text-slate-500 dark:text-blue-200/80 truncate">
+                  {pincodes.length} service areas · {pendingKycs.length} pending approval
                 </span>
-                <ArrowUpRight size={15} strokeWidth={1.75} className="text-blue-400 group-hover:text-blue-700 dark:group-hover:text-blue-300 transition-colors" />
-              </div>
-              <div className="mt-1.5 text-xs font-medium text-blue-900/75 dark:text-blue-200/80 truncate">
-                {pincodes.length} service areas · {pendingKycs.length} pending approval
+                <ArrowUpRight size={15} strokeWidth={1.75} className="text-blue-400 group-hover:text-blue-700 dark:group-hover:text-blue-300 transition-colors shrink-0" />
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => navigate('/admin/supervisor-work')}
-              className="rounded-xl p-5 text-left bg-teal-50/90 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/70 hover:border-teal-400 dark:hover:border-teal-600 transition-colors cursor-pointer group"
+              className="rounded-xl p-4 sm:p-5 min-h-[124px] flex flex-col justify-between text-left bg-teal-50/90 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/70 hover:border-teal-400 dark:hover:border-teal-600 transition-colors cursor-pointer group"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-teal-800 dark:text-teal-300">
-                  Completed Services
-                </span>
-                <span className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
-                  <CheckCircle2 size={17} strokeWidth={1.75} />
+              <div className="flex items-start justify-between gap-2 w-full">
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-teal-300">
+                    Completed Services
+                  </span>
+                  <span className="font-sans text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white mt-1">
+                    {stats?.completedServices ?? 0}
+                  </span>
+                </div>
+                <span className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0">
+                  <CheckCircle2 size={18} strokeWidth={1.75} />
                 </span>
               </div>
-              <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
-                  {stats?.completedServices ?? 0}
+              <div className="flex items-center justify-between gap-2 w-full mt-3 pt-2 border-t border-black/5">
+                <span className="text-xs font-medium text-slate-500 dark:text-teal-200/80 truncate">
+                  Photo-checked jobs across garages
                 </span>
-                <ArrowUpRight size={15} strokeWidth={1.75} className="text-teal-400 group-hover:text-teal-700 dark:group-hover:text-teal-300 transition-colors" />
-              </div>
-              <div className="mt-1.5 text-xs font-medium text-teal-900/75 dark:text-teal-200/80 truncate">
-                Photo-checked jobs across garages
+                <ArrowUpRight size={15} strokeWidth={1.75} className="text-teal-400 group-hover:text-teal-700 dark:group-hover:text-teal-300 transition-colors shrink-0" />
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => navigate('/admin/supervisor-work')}
-              className="rounded-xl p-5 text-left bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 hover:border-indigo-400 dark:hover:border-indigo-600 transition-colors cursor-pointer group"
+              className="rounded-xl p-4 sm:p-5 min-h-[124px] flex flex-col justify-between text-left bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/70 hover:border-indigo-400 dark:hover:border-indigo-600 transition-colors cursor-pointer group"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300">
-                  Issued Policies
-                </span>
-                <span className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                  <ShieldCheck size={17} strokeWidth={1.75} />
+              <div className="flex items-start justify-between gap-2 w-full">
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-indigo-300">
+                    Issued Policies
+                  </span>
+                  <span className="font-sans text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white mt-1">
+                    {stats?.policiesIssued ?? 0}
+                  </span>
+                </div>
+                <span className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                  <ShieldCheck size={18} strokeWidth={1.75} />
                 </span>
               </div>
-              <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
-                  {stats?.policiesIssued ?? 0}
+              <div className="flex items-center justify-between gap-2 w-full mt-3 pt-2 border-t border-black/5">
+                <span className="text-xs font-medium text-slate-500 dark:text-indigo-200/80 truncate">
+                  {pendingPayouts.length} staff rewards queued
                 </span>
-                <ArrowUpRight size={15} strokeWidth={1.75} className="text-indigo-400 group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors" />
-              </div>
-              <div className="mt-1.5 text-xs font-medium text-indigo-900/75 dark:text-indigo-200/80 truncate">
-                {pendingPayouts.length} staff rewards queued
+                <ArrowUpRight size={15} strokeWidth={1.75} className="text-indigo-400 group-hover:text-indigo-700 dark:group-hover:text-indigo-300 transition-colors shrink-0" />
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => navigate('/admin/ledger')}
-              className="rounded-xl p-5 text-left bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-600 transition-colors cursor-pointer group"
+              className="rounded-xl p-4 sm:p-5 min-h-[124px] flex flex-col justify-between text-left bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 hover:border-emerald-400 dark:hover:border-emerald-600 transition-colors cursor-pointer group"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                  Gross Revenue
-                </span>
-                <span className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                  <IndianRupee size={17} strokeWidth={1.75} />
+              <div className="flex items-start justify-between gap-2 w-full">
+                <div className="flex flex-col">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-emerald-300">
+                    Gross Revenue
+                  </span>
+                  <span className="font-sans text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white mt-1">
+                    {formatInr(stats?.grossRevenue)}
+                  </span>
+                </div>
+                <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <IndianRupee size={18} strokeWidth={1.75} />
                 </span>
               </div>
-              <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
-                  {formatInr(stats?.grossRevenue)}
+              <div className="flex items-center justify-between gap-2 w-full mt-3 pt-2 border-t border-black/5">
+                <span className="text-xs font-medium text-slate-500 dark:text-emerald-200/80 tabular-nums truncate">
+                  Royalty {formatInr(stats?.totalRoyalty)} · Due {formatInr(pendingFranchisePayable)}
                 </span>
-                <ArrowUpRight size={15} strokeWidth={1.75} className="text-emerald-500 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors" />
-              </div>
-              <div className="mt-1.5 text-xs font-medium text-emerald-900/75 dark:text-emerald-200/80 tabular-nums truncate">
-                Royalty {formatInr(stats?.totalRoyalty)} · Due {formatInr(pendingFranchisePayable)}
+                <ArrowUpRight size={15} strokeWidth={1.75} className="text-emerald-500 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors shrink-0" />
               </div>
             </button>
           </section>
@@ -786,7 +803,7 @@ export function AdminPortal() {
                     >
                       <span>{t.label}</span>
                       <span
-                        className={`font-mono text-[11px] tabular-nums ${
+                        className={`font-sans text-[11px] tabular-nums ${
                           active ? 'text-white/90' : t.urgent ? 'text-amber-700 dark:text-amber-400 font-bold' : 'opacity-70'
                         }`}
                       >
@@ -847,8 +864,8 @@ export function AdminPortal() {
                         >
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-2.5">
-                              <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                              <span className="font-mono text-xs font-bold text-[#0B2545]">{esc.reportCode}</span>
+                              <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                              <span className="font-sans text-xs font-bold text-[#0B2545]">{esc.reportCode}</span>
                               <StatusBadge status={esc.status === 'open' ? 'escalated' : 'resolved'} labelOverride={esc.status === 'open' ? (isHigh ? 'SLA Breach' : 'Open') : 'Resolved'} />
                               <span className="text-xs text-slate-500">
                                 {esc.targetLabel} <span aria-hidden="true">·</span> {esc.issueCategory} <span aria-hidden="true">·</span> {timeAgo(esc.createdAt)}
@@ -896,13 +913,13 @@ export function AdminPortal() {
                       <div key={f._id} className="px-5 py-4 hover:bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2.5">
-                            <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                            <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                             <span className="font-semibold text-sm text-slate-900">{f.garageName}</span>
                             <StatusBadge status={f.kycStatus} />
                             <span className="text-xs text-slate-400">{timeAgo(f.createdAt)}</span>
                           </div>
                           <div className="text-xs text-slate-500 tabular-nums">
-                            {f.city} · PIN <span className="font-mono text-slate-700">{f.pincode}</span> · {f.bayCount || 0} Bays · GSTIN <span className="font-mono">{f.gstin || 'N/A'}</span>
+                            {f.city} · PIN <span className="font-sans text-slate-700">{f.pincode}</span> · {f.bayCount || 0} Bays · GSTIN <span className="font-sans">{f.gstin || 'N/A'}</span>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -944,8 +961,8 @@ export function AdminPortal() {
                       <div key={s._id} className="px-5 py-4 hover:bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2.5">
-                            <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                            <span className="font-mono text-xs font-bold text-[#0B2545]">{s.bookingId?.bookingCode || 'Booking'}</span>
+                            <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                            <span className="font-sans text-xs font-bold text-[#0B2545]">{s.bookingId?.bookingCode || 'Booking'}</span>
                             <span className="text-sm font-semibold text-slate-900">{s.franchiseId?.garageName || 'Franchise Hub'}</span>
                             <StatusBadge status={s.settlementStatus} />
                           </div>
@@ -984,13 +1001,13 @@ export function AdminPortal() {
                       <div key={p._id} className="px-5 py-4 hover:bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2.5">
-                            <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                            <span className="font-mono text-xs font-bold text-[#0B2545]">{p.rewardCode || p.leadId?.leadCode || 'REF'}</span>
+                            <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                            <span className="font-sans text-xs font-bold text-[#0B2545]">{p.rewardCode || p.leadId?.leadCode || 'REF'}</span>
                             <span className="text-sm font-semibold text-slate-900">{p.technicianId?.name || 'Technician'}</span>
                             <StatusBadge status={p.payoutStatus} />
                           </div>
                           <div className="text-xs text-slate-500 tabular-nums">
-                            Vehicle <span className="font-mono text-slate-700">{p.leadId?.vehicleRegNo || 'N/A'}</span> · UPI {p.technicianId?.payoutUpiId || 'Not set'} · Reward{' '}
+                            Vehicle <span className="font-sans text-slate-700">{p.leadId?.vehicleRegNo || 'N/A'}</span> · UPI {p.technicianId?.payoutUpiId || 'Not set'} · Reward{' '}
                             <span className="font-semibold text-emerald-700">{formatInr(p.rewardAmount)}</span>
                           </div>
                         </div>
@@ -1021,216 +1038,346 @@ export function AdminPortal() {
           setRejectionNote(resetNote ? '' : (franchise.rejectionReason || ''));
           setDrawerItem({ type: 'franchise', data: franchise });
         };
-        const pendingFranchises = franchises.filter((f) => f.kycStatus === 'pending');
-        const processedFranchises = franchises.filter((f) => f.kycStatus !== 'pending');
+        const sortByNewest = (arr) =>
+          [...arr].sort((a, b) => new Date(b.createdAt || b.submittedAt || 0) - new Date(a.createdAt || a.submittedAt || 0));
+        const pendingFranchises = sortByNewest(franchises.filter((f) => f.kycStatus === 'pending'));
+        const approvedFranchises = sortByNewest(franchises.filter((f) => f.kycStatus === 'verified'));
+        const dismissedFranchises = sortByNewest(franchises.filter((f) => f.kycStatus === 'dismissed' || f.kycStatus === 'rejected'));
+        const processedFranchises =
+          onboardingFilter === 'approved'
+            ? approvedFranchises
+            : onboardingFilter === 'dismissed'
+            ? dismissedFranchises
+            : sortByNewest(franchises.filter((f) => f.kycStatus !== 'pending'));
+        const showPending = onboardingFilter === 'all' || onboardingFilter === 'pending';
+        const showProcessed = onboardingFilter === 'all' || onboardingFilter === 'approved' || onboardingFilter === 'dismissed';
         return (
         <div className="space-y-6">
-          {/* Pending Queue */}
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="font-semibold text-[15px] text-slate-900">
-                  Pending Franchise Onboarding Approvals{' '}
-                  <span className="font-mono text-xs text-slate-500 tabular-nums">({pendingFranchises.length})</span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Click the inspect icon on any application to review full KYC, workshop, and settlement details before taking action.
-                </p>
-              </div>
-              <ViewToggle pageKey="onboarding" />
-            </div>
+          {/* 4 Clickable KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { id: 'all', label: 'Total Applications', count: franchises.length, color: 'text-slate-900' },
+              { id: 'pending', label: 'Pending Approvals', count: pendingFranchises.length, color: 'text-amber-600' },
+              { id: 'approved', label: 'Approved Garages', count: approvedFranchises.length, color: 'text-emerald-600' },
+              { id: 'dismissed', label: 'Dismissed / Rejected', count: dismissedFranchises.length, color: 'text-rose-600' },
+            ].map((k) => (
+              <button
+                key={k.id}
+                type="button"
+                onClick={() => setOnboardingFilter(k.id)}
+                className={`bg-white rounded-xl border p-4 text-left transition cursor-pointer ${
+                  onboardingFilter === k.id
+                    ? 'border-indigo-600 ring-2 ring-indigo-100 shadow-sm'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <p className="text-xs font-semibold text-slate-500">{k.label}</p>
+                <p className={`text-2xl font-extrabold mt-1 tabular-nums ${k.color}`}>{k.count}</p>
+              </button>
+            ))}
+          </div>
 
-            {pendingFranchises.length === 0 ? (
-              <div className="px-5 py-10 text-center space-y-1.5">
-                <CheckCircle2 size={24} strokeWidth={1.75} className="mx-auto text-emerald-600" />
-                <p className="text-sm font-semibold text-slate-800">All partner applications reviewed</p>
-                <p className="text-xs text-slate-500">New registrations submitted from the Partner With Us page will appear here.</p>
+          {/* Status Filter Bar + View Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: 'all', label: `All (${franchises.length})` },
+                { id: 'pending', label: `Pending (${pendingFranchises.length})` },
+                { id: 'approved', label: `Approved (${approvedFranchises.length})` },
+                { id: 'dismissed', label: `Dismissed (${dismissedFranchises.length})` },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setOnboardingFilter(f.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    onboardingFilter === f.id
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <ViewToggle pageKey="onboarding" />
+          </div>
+
+          {/* Unified Onboarding Table (List View) */}
+          {getViewMode('onboarding') !== 'grid' ? (() => {
+            const unifiedList =
+              onboardingFilter === 'pending'
+                ? pendingFranchises
+                : onboardingFilter === 'approved'
+                ? approvedFranchises
+                : onboardingFilter === 'dismissed'
+                ? dismissedFranchises
+                : [...pendingFranchises, ...processedFranchises];
+            return (
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <th className="py-3 px-4">S.No</th>
+                        <th className="py-3 px-4">Application / Garage ID</th>
+                        <th className="py-3 px-4">Garage &amp; Owner Details</th>
+                        <th className="py-3 px-4">Location</th>
+                        <th className="py-3 px-4">Applied Date</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {unifiedList.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-slate-500">
+                            No records found
+                          </td>
+                        </tr>
+                      ) : (
+                        unifiedList.map((f, idx) => (
+                          <tr key={f._id} className="hover:bg-slate-50/70 transition">
+                            <td className="py-3.5 px-4 font-mono font-bold text-slate-700">{idx + 1}</td>
+                            <td className="py-3.5 px-4 font-mono text-slate-600">
+                              {f.kycStatus === 'verified' ? (f.franchiseCode || f.applicationRef || '—') : (f.applicationRef || f.franchiseCode || '—')}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <p className="font-semibold text-slate-900">{f.garageName}</p>
+                              <p className="text-[11px] text-slate-500">
+                                {f.ownerId?.name || f.partnerProfile || 'Franchise Partner'}
+                                {f.ownerId?.email ? ` · ${f.ownerId.email}` : ''}
+                              </p>
+                              {f.emailPreviewUrl && (
+                                <a
+                                  href={f.emailPreviewUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-block mt-0.5 text-[11px] font-semibold text-indigo-600 hover:underline"
+                                >
+                                  Notified {f.ownerId?.email || ''} • Open Email Preview
+                                </a>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600 max-w-xs whitespace-normal break-words">
+                              {f.address && <div className="font-medium text-slate-800">{f.address}</div>}
+                              <div className="text-xs text-slate-500">
+                                {[f.city, f.district, f.state].filter((v, i, arr) => v && arr.indexOf(v) === i).join(', ') || '—'}
+                                {f.pincode ? ` - ${f.pincode}` : ''}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-500">
+                              {f.createdAt ? new Date(f.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <StatusBadge status={f.kycStatus} />
+                            </td>
+                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => openFranchiseInspector(f, 'overview', f.kycStatus === 'pending')}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                              >
+                                <Eye size={13} /> Inspect
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })() : (() => {
+            const unifiedList =
+              onboardingFilter === 'pending'
+                ? pendingFranchises
+                : onboardingFilter === 'approved'
+                ? approvedFranchises
+                : onboardingFilter === 'dismissed'
+                ? dismissedFranchises
+                : [...pendingFranchises, ...processedFranchises];
+            return unifiedList.length === 0 ? (
+              <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+                No applications found
               </div>
             ) : (
-              <div className={getViewMode('onboarding') === 'grid' ? 'p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'divide-y divide-slate-100'}>
-                {pendingFranchises.map((f, idx) => (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {unifiedList.map((f, idx) => (
                   <div
                     key={f._id}
-                    className={
-                      getViewMode('onboarding') === 'grid'
-                        ? 'p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition flex flex-col justify-between gap-4'
-                        : 'px-5 py-4 bg-white hover:bg-slate-50/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3'
-                    }
+                    className="p-5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition flex flex-col justify-between gap-4 min-h-[168px]"
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="font-mono text-xs font-extrabold text-black tabular-nums shrink-0">{idx + 1}.</span>
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums shrink-0">{idx + 1}.</span>
                         <h3 className="font-semibold text-sm text-slate-900 truncate">{f.garageName}</h3>
                         <StatusBadge status={f.kycStatus} />
-                        {f.applicationRef && (
-                          <span className="font-mono text-xs text-slate-500">{f.applicationRef}</span>
-                        )}
                       </div>
+                      <p className="font-mono text-[11px] text-slate-500">
+                        {f.kycStatus === 'verified' ? (f.franchiseCode || f.applicationRef || '—') : (f.applicationRef || f.franchiseCode || '—')}
+                      </p>
                       <p className="text-xs text-slate-500">
-                        {f.partnerProfile || 'Franchise Partner'}
-                        {f.city && (
-                          <span>
-                            {' '}· {f.city}
-                            {f.pincode ? (
-                              <> (<span className="font-mono tabular-nums">{f.pincode}</span>)</>
-                            ) : null}
-                          </span>
-                        )}
-                        {f.createdAt && (
-                          <span> · Applied {new Date(f.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                        )}
+                        {f.ownerId?.name || f.partnerProfile || 'Franchise Partner'}
+                        {f.ownerId?.email ? ` · ${f.ownerId.email}` : ''}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {f.city || '—'}{f.pincode ? ` (${f.pincode})` : ''}
+                        {f.createdAt ? ` · Applied ${new Date(f.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}` : ''}
                       </p>
                     </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="mt-auto pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
+                      {f.emailPreviewUrl ? (
+                        <a
+                          href={f.emailPreviewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                        >
+                          Open Email Preview
+                        </a>
+                      ) : (
+                        <span />
+                      )}
                       <button
                         type="button"
-                        onClick={() => openFranchiseInspector(f, 'overview', false)}
-                        title="Inspect Application Details"
-                        aria-label={`Inspect ${f.garageName}`}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-[#0B2545] hover:text-white hover:border-[#0B2545] text-slate-700 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                        onClick={() => openFranchiseInspector(f, 'overview', f.kycStatus === 'pending')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
                       >
-                        <Eye size={14} strokeWidth={1.75} />
-                        <span>Inspect</span>
+                        <Eye size={13} /> Inspect
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
-            )}
-          </div>
-
-          {/* Processed Applications */}
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-              <div>
-                <h2 className="font-semibold text-[15px] text-slate-900">
-                  Processed Applications{' '}
-                  <span className="font-mono text-xs text-slate-500 tabular-nums">({processedFranchises.length})</span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Verified garages with active portal access and previously declined applications.
-                </p>
-              </div>
-            </div>
-            {processedFranchises.length === 0 ? (
-              <p className="px-5 py-6 text-xs text-slate-500">No processed applications yet.</p>
-            ) : (
-              <div className={getViewMode('onboarding') === 'grid' ? 'p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'divide-y divide-slate-100'}>
-                {processedFranchises.map((f, idx) => (
-                  <div
-                    key={f._id}
-                    className={
-                      getViewMode('onboarding') === 'grid'
-                        ? 'p-4 rounded-xl border border-slate-200 flex flex-col justify-between gap-3 bg-white hover:border-slate-300 transition'
-                        : 'px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white hover:bg-slate-50/70 transition'
-                    }
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="font-mono text-xs font-extrabold text-black tabular-nums shrink-0">{idx + 1}.</span>
-                        <span className="font-semibold text-sm text-slate-900">{f.garageName}</span>
-                        <span className="font-mono text-xs text-slate-500">{f.franchiseCode || 'No Code'}</span>
-                        <StatusBadge status={f.kycStatus} />
-                      </div>
-                      <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <span>{f.ownerId?.name || 'Owner'}</span>
-                        <span className="text-slate-300">·</span>
-                        <span>{f.ownerId?.email || 'No email'}</span>
-                        <span className="text-slate-300">·</span>
-                        <span>{f.city} (<span className="font-mono tabular-nums">{f.pincode}</span>)</span>
-                      </div>
-                      {f.lastEmailNotification?.to && (
-                        <div className="text-xs text-emerald-700 flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1 font-medium">
-                            <Mail size={12} strokeWidth={1.75} />
-                            Notified {f.lastEmailNotification.to}
-                          </span>
-                          {typeof f.lastEmailNotification.previewUrl === 'string' &&
-                            f.lastEmailNotification.previewUrl.startsWith('https://') && (
-                              <a
-                                href={f.lastEmailNotification.previewUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-semibold text-[#0B2545] underline underline-offset-2"
-                              >
-                                Open Email Preview
-                              </a>
-                            )}
-                        </div>
-                      )}
-                      {f.kycStatus === 'rejected' && f.rejectionReason && (
-                        <div className="text-xs text-red-700">Remarks: {f.rejectionReason}</div>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-                          f.kycStatus === 'verified'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : f.kycStatus === 'rejected'
-                            ? 'bg-red-50 text-red-700 border-red-200'
-                            : f.kycStatus === 'suspended'
-                            ? 'bg-amber-50 text-amber-700 border-amber-200'
-                            : 'bg-slate-100 text-slate-600 border-slate-200'
-                        }`}
-                      >
-                        {f.kycStatus === 'verified'
-                          ? 'Approved'
-                          : f.kycStatus === 'rejected'
-                          ? 'Rejected'
-                          : f.kycStatus === 'suspended'
-                          ? 'Suspended'
-                          : 'Dismissed'}
-                      </span>
-                      <button
-                      type="button"
-                      onClick={() => openFranchiseInspector(f, 'overview', false)}
-                      title="Inspect Application Details"
-                      aria-label={`Inspect ${f.garageName}`}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-[#0B2545] hover:text-white hover:border-[#0B2545] bg-white text-xs font-semibold text-slate-700 shrink-0 whitespace-nowrap transition-colors cursor-pointer"
-                    >
-                      <Eye size={14} strokeWidth={1.75} />
-                      <span>Inspect</span>
-                    </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+            );
+          })()}
         </div>
         );
       })()}
 
       {/* 2. FRANCHISES & PINCODES */}
-      {path === '/admin/franchises' && (
+      {path === '/admin/franchises' && (() => {
+        const q = franchiseSearch.trim().toLowerCase();
+        const filteredFranchises = franchises.filter((f) => {
+          if (franchiseStatusFilter !== 'all' && f.kycStatus !== franchiseStatusFilter) return false;
+          if (!q) return true;
+          return (
+            (f.garageName || '').toLowerCase().includes(q) ||
+            (f.ownerId?.name || '').toLowerCase().includes(q) ||
+            (f.franchiseCode || '').toLowerCase().includes(q) ||
+            (f.pincode || '').includes(q) ||
+            (f.approvedPincodes || []).some((p) => String(p).includes(q))
+          );
+        });
+        const counts = {
+          all: franchises.length,
+          verified: franchises.filter((f) => f.kycStatus === 'verified').length,
+          pending: franchises.filter((f) => f.kycStatus === 'pending').length,
+          suspended: franchises.filter((f) => f.kycStatus === 'suspended').length,
+        };
+        return (
         <div className="space-y-6">
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-bold text-base text-slate-900">Franchise Applications & Approved Garages</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFranchisesTab('garages')}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
+                franchisesTab === 'garages' ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              Garages &amp; Applications ({franchises.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFranchisesTab('pincodes')}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+                franchisesTab === 'pincodes' ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <MapPin size={14} strokeWidth={1.75} />
+              Pincode Management
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${franchisesTab === 'pincodes' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                {pincodes.length}
+              </span>
+            </button>
+          </div>
+
+          {franchisesTab === 'garages' && (
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-bold text-base text-slate-900">Franchise Applications &amp; Approved Garages</h2>
               <ViewToggle pageKey="franchises" />
             </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { key: 'all', label: `All (${counts.all})` },
+                  { key: 'verified', label: `Verified (${counts.verified})` },
+                  { key: 'pending', label: `Pending (${counts.pending})` },
+                  { key: 'suspended', label: `Suspended (${counts.suspended})` },
+                ].map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setFranchiseStatusFilter(pill.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      franchiseStatusFilter === pill.key ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={franchiseSearch}
+                  onChange={(e) => setFranchiseSearch(e.target.value)}
+                  placeholder="Search by garage name, owner, ID, or PIN..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                />
+              </div>
+            </div>
+            {filteredFranchises.length === 0 ? (
+              <div className="py-10 text-center space-y-2">
+                <p className="text-sm font-semibold text-slate-900">No matching garages found</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFranchiseStatusFilter('all');
+                    setFranchiseSearch('');
+                  }}
+                  className="text-xs font-semibold text-[#0F294A] hover:underline"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            ) : (
             <div className={getViewMode('franchises') === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'space-y-3'}>
-              {franchises.map((f, idx) => (
-                <div key={f._id} className={`p-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:shadow-xs transition bg-white flex ${getViewMode('franchises') === 'grid' ? 'flex-col justify-between' : 'flex-col sm:flex-row sm:items-center justify-between'} gap-3`}>
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                      <span className="font-bold text-sm">{f.garageName}</span>
-                      <span className="text-xs font-mono text-slate-500">{f.franchiseCode || 'Pending ID'}</span>
+              {filteredFranchises.map((f, idx) => (
+                <div key={f._id} className={`p-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:shadow-xs transition bg-white flex ${getViewMode('franchises') === 'grid' ? 'flex-col justify-between h-[185px]' : 'flex-col sm:flex-row sm:items-center justify-between'} gap-3`}>
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums shrink-0">{idx + 1}.</span>
+                        <span className="font-bold text-sm truncate">{f.garageName}</span>
+                        <span className="text-xs font-sans text-slate-500 shrink-0">{f.franchiseCode || 'Pending ID'}</span>
+                      </div>
                       <StatusBadge status={f.kycStatus} />
                     </div>
-                    <div className="text-xs text-slate-600">
-                      Owner: {f.ownerId?.name} • {f.city} • Approved PINs: {(f.approvedPincodes || []).join(', ') || f.pincode} • Modes: {(f.supportedModes || []).join(', ')}
+                    <div className="text-xs text-slate-600 line-clamp-2">
+                      Owner: {f.ownerId?.name} • {f.city} • Approved PINs: {(f.approvedPincodes || []).join(', ') || f.pincode} • Modes: {(f.supportedModes || []).map((m) => (m === 'shop_visit' ? 'Shop Visit' : m === 'doorstep' ? 'Doorstep' : m)).join(', ')}
                     </div>
                     {(f.kycStatus === 'suspended' || f.kycStatus === 'dismissed') && f.rejectionReason && (
-                      <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                      <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300 truncate">
                         Reason: {f.rejectionReason}
                       </div>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className={`flex flex-wrap items-center gap-2 shrink-0 ${getViewMode('franchises') === 'grid' ? 'mt-auto pt-3 border-t border-slate-100' : ''}`}>
                     {f.kycStatus === 'verified' && (
                       <>
                         <button
@@ -1315,8 +1462,11 @@ export function AdminPortal() {
                 </div>
               ))}
             </div>
+            )}
           </div>
+          )}
 
+          {franchisesTab === 'pincodes' && (
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
             <h2 className="font-bold text-base text-slate-900">Pincode Management (State → District → City → Pincode)</h2>
             <form onSubmit={handleAddPincode} className="grid sm:grid-cols-5 gap-2">
@@ -1330,7 +1480,7 @@ export function AdminPortal() {
               {pincodes.map((p, idx) => (
                 <div key={p._id} className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                    <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                     <div className="font-bold text-sm text-[#0F294A]">{p.pincode} — {p.city}</div>
                   </div>
                   <div className="text-slate-500 mt-0.5">{p.district}, {p.state}</div>
@@ -1339,8 +1489,10 @@ export function AdminPortal() {
               ))}
             </div>
           </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* 3. SERVICE CATALOG */}
       {path === '/admin/catalog' && (
@@ -1387,7 +1539,7 @@ export function AdminPortal() {
                     <div key={c._id} className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm transition flex flex-col justify-between gap-3">
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                          <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                           <StatusBadge status={c.isActive ? 'verified' : 'rejected'} labelOverride={c.isActive ? 'Active' : 'Inactive'} />
                         </div>
                         <div>
@@ -1459,7 +1611,7 @@ export function AdminPortal() {
                     );
                     return (
                     <tr key={c._id}>
-                      <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                      <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
                       <td className="p-3 font-bold text-slate-900">{sName}</td>
                       <td className="p-3 text-slate-600">{cName}</td>
                       <td className="p-3 font-semibold tabular-nums">₹{Number(c.basePrice || 0).toLocaleString('en-IN')}</td>
@@ -1563,23 +1715,23 @@ export function AdminPortal() {
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <div className="bg-blue-50/90 dark:bg-blue-950/40 rounded-xl border border-blue-200 dark:border-blue-800/70 p-4">
                 <div className="text-xs font-bold text-blue-800 dark:text-blue-300">Total Collected</div>
-                <div className="font-mono text-xl font-extrabold tabular-nums text-slate-950 dark:text-white mt-1.5">{formatInr(k.totalCollectedInFic)}</div>
+                <div className="font-sans text-xl font-extrabold tabular-nums text-slate-950 dark:text-white mt-1.5">{formatInr(k.totalCollectedInFic)}</div>
               </div>
               <div className="bg-amber-50/90 dark:bg-amber-950/40 rounded-xl border border-amber-200 dark:border-amber-800/70 p-4">
                 <div className="text-xs font-bold text-amber-900 dark:text-amber-300">In {ledgerData.settlementHoldDays}-Day Hold</div>
-                <div className="font-mono text-xl font-extrabold tabular-nums text-amber-700 dark:text-amber-300 mt-1.5">{formatInr(k.inHoldingWindowAmount)}</div>
+                <div className="font-sans text-xl font-extrabold tabular-nums text-amber-700 dark:text-amber-300 mt-1.5">{formatInr(k.inHoldingWindowAmount)}</div>
               </div>
               <div className="bg-sky-50/90 dark:bg-sky-950/40 rounded-xl border border-sky-200 dark:border-sky-800/70 p-4">
                 <div className="text-xs font-bold text-sky-800 dark:text-sky-300">Ready for Payout</div>
-                <div className="font-mono text-xl font-extrabold tabular-nums text-sky-800 dark:text-sky-300 mt-1.5">{formatInr(k.readyForDispatchAmount)}</div>
+                <div className="font-sans text-xl font-extrabold tabular-nums text-sky-800 dark:text-sky-300 mt-1.5">{formatInr(k.readyForDispatchAmount)}</div>
               </div>
               <div className="bg-emerald-50/90 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/70 p-4">
                 <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Total Paid Out</div>
-                <div className="font-mono text-xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">{formatInr(k.totalDispatchedAmount)}</div>
+                <div className="font-sans text-xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">{formatInr(k.totalDispatchedAmount)}</div>
               </div>
               <div className="bg-indigo-50/90 dark:bg-indigo-950/40 rounded-xl border border-indigo-200 dark:border-indigo-800/70 p-4">
                 <div className="text-xs font-bold text-indigo-800 dark:text-indigo-300">FIC Net Retained</div>
-                <div className="font-mono text-xl font-extrabold tabular-nums text-indigo-900 dark:text-indigo-200 mt-1.5">{formatInr(k.ficNetRetained)}</div>
+                <div className="font-sans text-xl font-extrabold tabular-nums text-indigo-900 dark:text-indigo-200 mt-1.5">{formatInr(k.ficNetRetained)}</div>
               </div>
             </div>
 
@@ -1623,11 +1775,11 @@ export function AdminPortal() {
                     <div key={entry.id} className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs transition flex flex-col justify-between gap-3">
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                          <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                           <StatusBadge status={entry.status} />
                         </div>
                         <div>
-                          <div className="font-mono text-xs font-bold text-slate-900">{entry.id}</div>
+                          <div className="font-sans text-xs font-bold text-slate-900">{entry.id}</div>
                           <div className="text-[11px] text-slate-500 mt-0.5">{entry.module} • {entry.refCode}</div>
                         </div>
                         <div className="text-xs font-medium text-slate-700">{entry.counterparty}</div>
@@ -1675,7 +1827,7 @@ export function AdminPortal() {
                   <tbody className="divide-y divide-slate-200">
                     {filteredEntries.map((e, idx) => (
                       <tr key={e._id}>
-                        <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                        <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
                         <td className="p-3 font-bold text-[#0F294A]">{e.txnCode}</td>
                         <td className="p-3">
                           <span className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${e.direction === 'credit' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
@@ -1723,7 +1875,7 @@ export function AdminPortal() {
             {settlements.map((s, idx) => (
               <div key={s._id} className={`p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 transition bg-white flex ${getViewMode('settlements') === 'grid' ? 'flex-col justify-between' : 'flex-col sm:flex-row sm:items-center justify-between'} gap-2 text-sm`}>
                 <div>
-                  <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                  <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                   <span className="font-bold">{s.bookingId?.bookingCode}</span> • {s.franchiseId?.garageName} • Gross: ₹{s.royaltyBreakdown?.grossAmount} • Royalty: ₹{s.royaltyBreakdown?.companyRoyalty} • <strong>Net Payable: ₹{s.royaltyBreakdown?.franchisePayable}</strong>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1767,7 +1919,7 @@ export function AdminPortal() {
               {payouts.map((p, idx) => (
                 <div key={p._id} className={`p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 transition bg-white flex ${getViewMode('referrals') === 'grid' ? 'flex-col justify-between' : 'flex-col sm:flex-row sm:items-center justify-between'} gap-2 text-sm`}>
                   <div>
-                    <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                    <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                     <span className="font-bold">{p.rewardCode}</span> • Tech: {p.technicianId?.name} ({p.technicianId?.payoutUpiId || 'No UPI'}) • Reg: {p.leadId?.vehicleRegNo} • <strong>₹{p.rewardAmount}</strong>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1878,10 +2030,10 @@ export function AdminPortal() {
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                         <span className="font-bold text-slate-900">{u.name}</span>
                         {u.employeeCode && (
-                          <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          <span className="font-sans text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                             {u.employeeCode}
                           </span>
                         )}
@@ -1910,7 +2062,7 @@ export function AdminPortal() {
                           </span>
                         )}
                         {u.irdaiLicenseNo && (
-                          <span className="font-mono text-violet-700 dark:text-violet-300">
+                          <span className="font-sans text-violet-700 dark:text-violet-300">
                             IRDAI: {u.irdaiLicenseNo}
                           </span>
                         )}
@@ -2055,7 +2207,7 @@ export function AdminPortal() {
                   <div key={c._id} className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs transition flex flex-col justify-between gap-3">
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                         <StatusBadge status={cStatus} />
                       </div>
                       <div>
@@ -2071,7 +2223,7 @@ export function AdminPortal() {
                         </div>
                         <div>
                           <span className="text-slate-400">Vehicle: </span>
-                          <span className="font-mono text-slate-800">
+                          <span className="font-sans text-slate-800">
                             {c.primaryVehicle?.regNumber
                               ? `${c.primaryVehicle.regNumber} (${c.primaryVehicle.fuelType || 'Petrol'})`
                               : 'Not added'}
@@ -2084,7 +2236,7 @@ export function AdminPortal() {
                         )}
                       </div>
                       <div className="flex items-center justify-between text-xs pt-1.5 border-t border-slate-100">
-                        <span className="font-mono text-[#0F294A] font-semibold">{c.referralCode || '—'}</span>
+                        <span className="font-sans text-[#0F294A] font-semibold">{c.referralCode || '—'}</span>
                         <span className="text-slate-400 tabular-nums">{new Date(c.createdAt).toLocaleDateString()}</span>
                       </div>
                     </div>
@@ -2159,7 +2311,7 @@ export function AdminPortal() {
                   const cStatus = resolveUserStatus(c);
                   return (
                     <tr key={c._id} className="hover:bg-slate-50/70">
-                      <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                      <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
                       <td className="p-3">
                         <div className="font-bold text-slate-900">{c.name}</div>
                         {cStatus !== 'active' && c.statusReason && (
@@ -2167,14 +2319,14 @@ export function AdminPortal() {
                         )}
                       </td>
                       <td className="p-3">
-                        <div className="font-mono text-slate-800 tabular-nums">{c.phone}</div>
+                        <div className="font-sans text-slate-800 tabular-nums">{c.phone}</div>
                         <div className="text-slate-500">{c.email}</div>
                       </td>
                       <td className="p-3">
                         {c.city || c.pincode ? (
                           <div>
                             <div className="font-medium text-slate-800">{c.city || '—'}</div>
-                            <div className="font-mono text-slate-500 tabular-nums">{c.pincode || '—'}</div>
+                            <div className="font-sans text-slate-500 tabular-nums">{c.pincode || '—'}</div>
                           </div>
                         ) : (
                           <span className="text-slate-400">—</span>
@@ -2183,7 +2335,7 @@ export function AdminPortal() {
                       <td className="p-3">
                         {c.primaryVehicle?.regNumber ? (
                           <div>
-                            <div className="font-mono font-semibold text-slate-800">{c.primaryVehicle.regNumber}</div>
+                            <div className="font-sans font-semibold text-slate-800">{c.primaryVehicle.regNumber}</div>
                             <div className="text-slate-500">{c.primaryVehicle.fuelType || 'Petrol'}</div>
                           </div>
                         ) : (
@@ -2191,7 +2343,7 @@ export function AdminPortal() {
                         )}
                       </td>
                       <td className="p-3">
-                        <div className="font-mono text-[#0F294A] font-semibold">{c.referralCode || '—'}</div>
+                        <div className="font-sans text-[#0F294A] font-semibold">{c.referralCode || '—'}</div>
                         {c.referredByCode && (
                           <div className="text-[11px] text-slate-500">By {c.referredByCode}</div>
                         )}
@@ -2279,12 +2431,12 @@ export function AdminPortal() {
                   <div key={b._id} className={`p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition bg-white flex ${getViewMode('supervisor') === 'grid' ? 'flex-col justify-between gap-3' : 'flex-wrap items-center justify-between gap-3'} text-xs`}>
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                        <span className="font-mono font-bold text-[#0F294A]">{b.bookingCode}</span>
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                        <span className="font-sans font-bold text-[#0F294A]">{b.bookingCode}</span>
                         <span className="text-slate-300">•</span>
                         <span className="font-semibold text-slate-800">{b.franchiseId?.garageName || 'Franchise Hub'}</span>
                         {vehicleLabel && (
-                          <span className="font-mono text-[11px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">{vehicleLabel}</span>
+                          <span className="font-sans text-[11px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">{vehicleLabel}</span>
                         )}
                       </div>
                       <div className="text-slate-500">
@@ -2316,9 +2468,9 @@ export function AdminPortal() {
                   <div key={l._id} className="p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition flex flex-wrap items-center justify-between gap-3 text-xs bg-white">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                        <span className="font-mono font-bold text-[#0F294A]">{l.leadCode || l._id}</span>
-                        <span className="font-mono text-[11px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">{regNo}</span>
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                        <span className="font-sans font-bold text-[#0F294A]">{l.leadCode || l._id}</span>
+                        <span className="font-sans text-[11px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">{regNo}</span>
                         <span className="font-semibold text-slate-800">{l.customerName}</span>
                       </div>
                       <div className="text-slate-500">
@@ -2354,19 +2506,19 @@ export function AdminPortal() {
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-blue-50/90 dark:bg-blue-950/40 rounded-xl border border-blue-200 dark:border-blue-800/70 p-4">
                 <div className="text-xs font-bold text-blue-800 dark:text-blue-300">Active Products</div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white mt-1.5">{activeProducts.length}</div>
+                <div className="font-sans text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white mt-1.5">{activeProducts.length}</div>
               </div>
               <div className="bg-rose-50/90 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800/70 p-4">
                 <div className="text-xs font-bold text-rose-800 dark:text-rose-300">Low Stock Alerts</div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300 mt-1.5">{lowStockProducts.length}</div>
+                <div className="font-sans text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300 mt-1.5">{lowStockProducts.length}</div>
               </div>
               <div className="bg-amber-50/90 dark:bg-amber-950/40 rounded-xl border border-amber-200 dark:border-amber-800/70 p-4">
                 <div className="text-xs font-bold text-amber-900 dark:text-amber-300">Pending Order Checks</div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-amber-800 dark:text-amber-300 mt-1.5">{pendingOrders.length}</div>
+                <div className="font-sans text-2xl font-extrabold tabular-nums text-amber-800 dark:text-amber-300 mt-1.5">{pendingOrders.length}</div>
               </div>
               <div className="bg-emerald-50/90 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/70 p-4">
                 <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Parts Store Revenue</div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">₹{totalProcRev.toLocaleString('en-IN')}</div>
+                <div className="font-sans text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">₹{totalProcRev.toLocaleString('en-IN')}</div>
               </div>
             </div>
 
@@ -2483,7 +2635,7 @@ export function AdminPortal() {
                               >
                                 <img src={p.imageUrl || fallbackImg} alt={p.name} className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200" />
                               </button>
-                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-white/95 text-[#0F294A] text-[10px] font-semibold shadow pointer-events-none"><span className="font-mono font-extrabold text-black tabular-nums">{idx + 1}.</span> {p.brand || 'FIC Pro'}</span>
+                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-white/95 text-[#0F294A] text-[10px] font-semibold shadow pointer-events-none"><span className="font-sans font-extrabold text-black tabular-nums">{idx + 1}.</span> {p.brand || 'FIC Pro'}</span>
                               <span className={`absolute top-2 right-2 px-2 py-0.5 rounded text-[10px] font-bold pointer-events-none ${p.stockQty <= (p.lowStockThreshold || 5) ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'}`}>
                                 {p.stockQty} in stock
                               </span>
@@ -2491,7 +2643,7 @@ export function AdminPortal() {
                             <div className="p-4 space-y-1">
                               <div className="text-[11px] font-semibold text-[#D97706]">{p.category}</div>
                               <div className="font-bold text-sm text-slate-900">{p.name}</div>
-                              <div className="text-[11px] font-mono text-slate-400">{p.sku}</div>
+                              <div className="text-[11px] font-sans text-slate-400">{p.sku}</div>
                               <div className="pt-1 text-base font-extrabold text-[#0F294A] tabular-nums">
                                 ₹{Number(p.b2bPrice ?? p.price ?? 0).toLocaleString('en-IN')}{' '}
                                 <span className="text-xs font-normal line-through text-slate-400">
@@ -2529,10 +2681,10 @@ export function AdminPortal() {
                         <tbody className="divide-y divide-slate-200">
                           {filteredProducts.map((p, idx) => (
                             <tr key={p._id}>
-                              <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                              <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
                               <td className="p-3">
                                 <div className="font-bold text-[#0F294A]">{p.name}</div>
-                                <div className="text-[11px] font-mono text-slate-500">{p.sku}</div>
+                                <div className="text-[11px] font-sans text-slate-500">{p.sku}</div>
                               </td>
                               <td className="p-3">
                                 <div>{p.category}</div>
@@ -2579,7 +2731,7 @@ export function AdminPortal() {
                 {orders.map((o, idx) => (
                   <div key={o._id} className="p-3.5 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
                     <div>
-                      <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                      <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                       <span className="font-bold">{o.orderCode}</span> • {o.franchiseId?.garageName} • ₹{o.totalAmount} • Ref: {o.paymentRef}
                     </div>
                     <div className="flex items-center gap-2">
@@ -2614,7 +2766,7 @@ export function AdminPortal() {
             {auditLogs.map((log, idx) => (
               <div key={log._id} className={`p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 transition bg-white text-xs flex ${getViewMode('audit') === 'grid' ? 'flex-col justify-between gap-2' : 'items-center justify-between'}`}>
                 <div>
-                  <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                  <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                   <span className="font-bold text-[#0F294A]">{log.action}</span> • {log.details}
                   <div className="text-slate-500 mt-0.5">By: {log.actorId?.name || 'System'} ({log.actorRole})</div>
                 </div>
@@ -2861,7 +3013,7 @@ export function AdminPortal() {
                       <div>
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[#D97706]">{p.category}</span>
                         <h3 className="font-bold text-lg text-slate-900 leading-snug mt-0.5">{p.name}</h3>
-                        <span className="text-xs font-mono text-slate-400">{p.sku}</span>
+                        <span className="text-xs font-sans text-slate-400">{p.sku}</span>
                       </div>
                       <button onClick={() => setDrawerItem(null)} className="p-1.5 rounded-lg hover:bg-slate-100">
                         <X size={18} />
@@ -2960,7 +3112,7 @@ export function AdminPortal() {
                     <h3 className="font-semibold text-lg text-slate-900 truncate">{f.garageName}</h3>
                     <StatusBadge status={f.kycStatus} />
                     {(f.franchiseCode || f.applicationRef) && (
-                      <span className="font-mono text-xs text-slate-500">
+                      <span className="font-sans text-xs text-slate-500">
                         {f.franchiseCode || f.applicationRef}
                       </span>
                     )}
@@ -3042,7 +3194,7 @@ export function AdminPortal() {
                         </div>
                         <div>
                           <dt className="text-[11px] text-slate-500">Mobile Number</dt>
-                          <dd className="text-sm font-mono tabular-nums font-medium text-slate-800 mt-0.5 flex items-center gap-1.5">
+                          <dd className="text-sm font-sans tabular-nums font-medium text-slate-800 mt-0.5 flex items-center gap-1.5">
                             <Phone size={13} strokeWidth={1.75} className="text-slate-400" />
                             {f.ownerId?.phone || 'Not provided'}
                           </dd>
@@ -3059,9 +3211,24 @@ export function AdminPortal() {
 
                     {/* Workshop Location & Capabilities */}
                     <section className="space-y-3">
-                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                        Workshop Location &amp; Service Capabilities
-                      </h4>
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          Workshop Location &amp; Service Capabilities
+                        </h4>
+                        <a
+                          href={`https://www.google.com/maps/dir/?api=1&destination=${
+                            f.latitude && f.longitude
+                              ? `${f.latitude},${f.longitude}`
+                              : encodeURIComponent([f.address, f.city, f.district, f.state, f.pincode].filter(Boolean).join(', '))
+                          }&travelmode=driving`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#1a3a63] text-white text-xs font-semibold transition-colors"
+                        >
+                          <MapPin size={13} strokeWidth={1.75} />
+                          View Directions
+                        </a>
+                      </div>
                       <dl className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
                         <div className="sm:col-span-2">
                           <dt className="text-[11px] text-slate-500">Full Workshop Street Address</dt>
@@ -3076,7 +3243,7 @@ export function AdminPortal() {
                         <div>
                           <dt className="text-[11px] text-slate-500">State &amp; Mapped Pincode</dt>
                           <dd className="text-sm font-medium text-slate-800 mt-0.5">
-                            {f.state || 'N/A'} — <span className="font-mono tabular-nums font-bold text-slate-900">{f.pincode || 'N/A'}</span>
+                            {f.state || 'N/A'} — <span className="font-sans tabular-nums font-bold text-slate-900">{f.pincode || 'N/A'}</span>
                           </dd>
                         </div>
                         <div>
@@ -3121,19 +3288,19 @@ export function AdminPortal() {
                       <dl className="grid sm:grid-cols-2 gap-x-8 gap-y-4">
                         <div>
                           <dt className="text-[11px] text-slate-500">PAN Number</dt>
-                          <dd className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-0.5">{f.panNumber || 'Not provided'}</dd>
+                          <dd className="text-sm font-sans tabular-nums font-bold text-slate-900 mt-0.5">{f.panNumber || 'Not provided'}</dd>
                         </div>
                         <div>
                           <dt className="text-[11px] text-slate-500">Aadhaar Number</dt>
-                          <dd className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-0.5">{f.aadhaarNumber || 'Not provided'}</dd>
+                          <dd className="text-sm font-sans tabular-nums font-bold text-slate-900 mt-0.5">{f.aadhaarNumber || 'Not provided'}</dd>
                         </div>
                         <div>
                           <dt className="text-[11px] text-slate-500">GSTIN</dt>
-                          <dd className="text-sm font-mono tabular-nums font-medium text-slate-800 mt-0.5">{f.gstin || 'Not provided'}</dd>
+                          <dd className="text-sm font-sans tabular-nums font-medium text-slate-800 mt-0.5">{f.gstin || 'Not provided'}</dd>
                         </div>
                         <div>
                           <dt className="text-[11px] text-slate-500">Trade / Shop Act License</dt>
-                          <dd className="text-sm font-mono font-medium text-slate-800 mt-0.5">{f.tradeLicenseNo || 'Not provided'}</dd>
+                          <dd className="text-sm font-sans font-medium text-slate-800 mt-0.5">{f.tradeLicenseNo || 'Not provided'}</dd>
                         </div>
                       </dl>
                     </section>
@@ -3150,15 +3317,15 @@ export function AdminPortal() {
                         </div>
                         <div>
                           <dt className="text-[11px] text-slate-500">Bank Account Number</dt>
-                          <dd className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-0.5">{bankNumber}</dd>
+                          <dd className="text-sm font-sans tabular-nums font-bold text-slate-900 mt-0.5">{bankNumber}</dd>
                         </div>
                         <div>
                           <dt className="text-[11px] text-slate-500">IFSC Code</dt>
-                          <dd className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-0.5">{bankIfsc}</dd>
+                          <dd className="text-sm font-sans tabular-nums font-bold text-slate-900 mt-0.5">{bankIfsc}</dd>
                         </div>
                         <div>
                           <dt className="text-[11px] text-slate-500">Business UPI ID</dt>
-                          <dd className="text-sm font-mono font-medium text-slate-800 mt-0.5">{bankUpi}</dd>
+                          <dd className="text-sm font-sans font-medium text-slate-800 mt-0.5">{bankUpi}</dd>
                         </div>
                       </dl>
                     </section>
@@ -3215,10 +3382,10 @@ export function AdminPortal() {
                             }`}
                           >
                             <div className="flex items-start gap-2.5 min-w-0">
-                              <span className="font-mono text-xs font-extrabold text-black tabular-nums mt-0.5 shrink-0">{idx + 1}.</span>
+                              <span className="font-sans text-xs font-extrabold text-black tabular-nums mt-0.5 shrink-0">{idx + 1}.</span>
                               <div className="min-w-0">
                                 <div className="font-semibold text-slate-900 group-hover:text-[#0F294A] transition-colors">{doc.label}</div>
-                                <div className="font-mono text-[11px] text-slate-500 truncate mt-0.5">
+                                <div className="font-sans text-[11px] text-slate-500 truncate mt-0.5">
                                   {doc.file || (doc.required ? 'Not uploaded' : 'Optional — not uploaded')}
                                 </div>
                               </div>
@@ -3262,7 +3429,7 @@ export function AdminPortal() {
                           className="w-full text-left px-4 py-3 flex items-center justify-between gap-4 bg-white hover:bg-slate-50 cursor-pointer group transition-colors"
                         >
                           <div className="flex items-start gap-2.5">
-                            <span className="font-mono text-xs font-extrabold text-black tabular-nums mt-0.5 shrink-0">4.</span>
+                            <span className="font-sans text-xs font-extrabold text-black tabular-nums mt-0.5 shrink-0">4.</span>
                             <div>
                               <div className="font-semibold text-slate-900 group-hover:text-[#0F294A] transition-colors">Digital MOU &amp; Quality SLA Agreement</div>
                               <div className="text-[11px] text-slate-500 mt-0.5">
@@ -3318,9 +3485,9 @@ export function AdminPortal() {
                               className="w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 bg-white hover:bg-slate-50 cursor-pointer group transition-colors"
                             >
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-mono text-xs font-extrabold text-black tabular-nums shrink-0">{i + 1}.</span>
+                                <span className="font-sans text-xs font-extrabold text-black tabular-nums shrink-0">{i + 1}.</span>
                                 <Camera size={14} strokeWidth={1.75} className="text-slate-400 group-hover:text-[#0F294A] shrink-0 transition-colors" />
-                                <span className="font-mono text-xs text-slate-800 group-hover:text-[#0F294A] truncate transition-colors">{cleanDoc(ph)}</span>
+                                <span className="font-sans text-xs text-slate-800 group-hover:text-[#0F294A] truncate transition-colors">{cleanDoc(ph)}</span>
                               </div>
                               <div className="flex items-center gap-3 shrink-0">
                                 <span className="text-[11px] font-medium text-emerald-700">Uploaded</span>
@@ -3616,7 +3783,7 @@ export function AdminPortal() {
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-sm font-bold text-white truncate">{title}</h3>
-                    <p className="text-[11px] font-mono text-slate-300 truncate mt-0.5">
+                    <p className="text-[11px] font-sans text-slate-300 truncate mt-0.5">
                       {subtitle || filename}
                     </p>
                   </div>
@@ -3680,7 +3847,7 @@ export function AdminPortal() {
                         <div className="font-semibold text-slate-900">
                           {franchise ? `${franchise.garageName} — ${franchise.city || ''} (${franchise.pincode || '—'})` : title}
                         </div>
-                        <div className="font-mono text-[11px] text-slate-500">File: {filename}</div>
+                        <div className="font-sans text-[11px] text-slate-500">File: {filename}</div>
                       </div>
                       {franchise && (
                         <div className="text-[11px] text-slate-600 tabular-nums">
@@ -3720,7 +3887,7 @@ export function AdminPortal() {
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-200 text-xs">
                         <div>
                           <span className="text-slate-500">Document Reference: </span>
-                          <span className="font-mono font-semibold text-slate-900">{filename}</span>
+                          <span className="font-sans font-semibold text-slate-900">{filename}</span>
                         </div>
                         <div className="text-slate-500">
                           Applicant: <span className="font-semibold text-slate-800">{franchise?.garageName || 'Partner Workshop'}</span>
@@ -3737,7 +3904,7 @@ export function AdminPortal() {
                               </div>
                               <div className="text-right">
                                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Permanent Account Number</div>
-                                <div className="font-mono text-base font-extrabold text-slate-900 tracking-wider mt-0.5">
+                                <div className="font-sans text-base font-extrabold text-slate-900 tracking-wider mt-0.5">
                                   {franchise?.panNumber || 'Not Provided'}
                                 </div>
                               </div>
@@ -3745,7 +3912,7 @@ export function AdminPortal() {
                             <dl className="grid sm:grid-cols-2 gap-4 text-xs">
                               <div>
                                 <dt className="text-slate-500">Aadhaar Reference</dt>
-                                <dd className="font-mono font-bold text-slate-900 mt-0.5">{franchise?.aadhaarNumber || 'Not Provided'}</dd>
+                                <dd className="font-sans font-bold text-slate-900 mt-0.5">{franchise?.aadhaarNumber || 'Not Provided'}</dd>
                               </div>
                               <div>
                                 <dt className="text-slate-500">Registered Mobile &amp; Email</dt>
@@ -3771,22 +3938,22 @@ export function AdminPortal() {
                               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cancelled Cheque / Settlement Proof</div>
                               <div className="text-base font-bold text-[#0F294A] mt-0.5">{bankHolder}</div>
                             </div>
-                            <span className="px-2.5 py-1 rounded border border-red-300 text-red-700 font-mono text-[11px] font-bold uppercase tracking-widest">
+                            <span className="px-2.5 py-1 rounded border border-red-300 text-red-700 font-sans text-[11px] font-bold uppercase tracking-widest">
                               CANCELLED
                             </span>
                           </div>
                           <dl className="grid sm:grid-cols-2 gap-4 text-xs">
                             <div>
                               <dt className="text-slate-500">Account Number</dt>
-                              <dd className="font-mono text-sm font-extrabold text-slate-900 mt-0.5">{bankNumber}</dd>
+                              <dd className="font-sans text-sm font-extrabold text-slate-900 mt-0.5">{bankNumber}</dd>
                             </div>
                             <div>
                               <dt className="text-slate-500">IFSC Code</dt>
-                              <dd className="font-mono text-sm font-extrabold text-slate-900 mt-0.5">{bankIfsc}</dd>
+                              <dd className="font-sans text-sm font-extrabold text-slate-900 mt-0.5">{bankIfsc}</dd>
                             </div>
                             <div>
                               <dt className="text-slate-500">Business UPI ID</dt>
-                              <dd className="font-mono font-semibold text-slate-800 mt-0.5">{bankUpi}</dd>
+                              <dd className="font-sans font-semibold text-slate-800 mt-0.5">{bankUpi}</dd>
                             </div>
                             <div>
                               <dt className="text-slate-500">Settlement Split</dt>
@@ -3805,13 +3972,13 @@ export function AdminPortal() {
                             </div>
                             <div className="text-right">
                               <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">GSTIN</div>
-                              <div className="font-mono text-sm font-extrabold text-slate-900 mt-0.5">{franchise?.gstin || 'Not Registered'}</div>
+                              <div className="font-sans text-sm font-extrabold text-slate-900 mt-0.5">{franchise?.gstin || 'Not Registered'}</div>
                             </div>
                           </div>
                           <dl className="grid sm:grid-cols-2 gap-4 text-xs">
                             <div>
                               <dt className="text-slate-500">Trade / Shop Act License No.</dt>
-                              <dd className="font-mono font-bold text-slate-900 mt-0.5">{franchise?.tradeLicenseNo || 'Not Provided'}</dd>
+                              <dd className="font-sans font-bold text-slate-900 mt-0.5">{franchise?.tradeLicenseNo || 'Not Provided'}</dd>
                             </div>
                             <div>
                               <dt className="text-slate-500">Premises Type &amp; Capacity</dt>
@@ -3839,7 +4006,7 @@ export function AdminPortal() {
                               This digital partner agreement is executed between <strong>FIC Complete Car Care Platform (FIC CCCP)</strong> and{' '}
                               <strong>{franchise?.garageName || 'Partner Workshop'}</strong>, represented by{' '}
                               <strong>{franchise?.ownerId?.name || 'Authorized Signatory'}</strong>, operating in Pincode{' '}
-                              <span className="font-mono font-bold">{franchise?.pincode || '—'}</span>.
+                              <span className="font-sans font-bold">{franchise?.pincode || '—'}</span>.
                             </p>
                             <ol className="list-decimal pl-5 space-y-1.5 text-slate-600">
                               <li><strong>Commercial Split:</strong> Partner receives 85% of verified completed service billing; 15% platform royalty applies automatically at settlement.</li>
@@ -3931,7 +4098,7 @@ export function AdminPortal() {
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Report ID</span>
-                      <span className="font-mono font-bold text-slate-900 text-sm mt-0.5 block">{drawerItem.data.reportCode}</span>
+                      <span className="font-sans font-bold text-slate-900 text-sm mt-0.5 block">{drawerItem.data.reportCode}</span>
                     </div>
                     <div>
                       <span className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold block">Status</span>
@@ -3982,7 +4149,7 @@ export function AdminPortal() {
                     <div className="grid grid-cols-2 gap-4 text-slate-700">
                       <div>
                         <span className="text-slate-400 block">Mobile Number</span>
-                        <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{drawerItem.data.phone || '—'}</span>
+                        <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{drawerItem.data.phone || '—'}</span>
                       </div>
                       <div>
                         <span className="text-slate-400 block">Email Address</span>
@@ -3994,7 +4161,7 @@ export function AdminPortal() {
                       </div>
                       <div>
                         <span className="text-slate-400 block">Service Pincode</span>
-                        <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{drawerItem.data.pincode || 'Not provided'}</span>
+                        <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{drawerItem.data.pincode || 'Not provided'}</span>
                       </div>
                     </div>
                   </div>
@@ -4004,7 +4171,7 @@ export function AdminPortal() {
                     <div className="grid grid-cols-2 gap-4 text-slate-700">
                       <div>
                         <span className="text-slate-400 block">Primary Vehicle</span>
-                        <span className="font-mono font-semibold text-slate-900 mt-0.5 block">
+                        <span className="font-sans font-semibold text-slate-900 mt-0.5 block">
                           {drawerItem.data.primaryVehicle?.regNumber || 'Not added yet'}
                         </span>
                       </div>
@@ -4018,11 +4185,11 @@ export function AdminPortal() {
                       </div>
                       <div>
                         <span className="text-slate-400 block">Customer Referral Code</span>
-                        <span className="font-mono font-semibold text-[#0F294A] mt-0.5 block">{drawerItem.data.referralCode || '—'}</span>
+                        <span className="font-sans font-semibold text-[#0F294A] mt-0.5 block">{drawerItem.data.referralCode || '—'}</span>
                       </div>
                       <div>
                         <span className="text-slate-400 block">Referred By Code</span>
-                        <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{drawerItem.data.referredByCode || 'Direct Signup'}</span>
+                        <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{drawerItem.data.referredByCode || 'Direct Signup'}</span>
                       </div>
                     </div>
                   </div>
@@ -4112,7 +4279,7 @@ export function AdminPortal() {
                       <div className="grid grid-cols-2 gap-4 text-slate-700">
                         <div>
                           <span className="text-slate-400 block">Mobile Number</span>
-                          <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{u.phone || '—'}</span>
+                          <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{u.phone || '—'}</span>
                         </div>
                         <div>
                           <span className="text-slate-400 block">Official Email</span>
@@ -4144,7 +4311,7 @@ export function AdminPortal() {
                       <div className="grid grid-cols-2 gap-4 text-slate-700">
                         <div>
                           <span className="text-slate-400 block">Employee Code</span>
-                          <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{u.employeeCode || '—'}</span>
+                          <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{u.employeeCode || '—'}</span>
                         </div>
                         <div>
                           <span className="text-slate-400 block">Employment Type &amp; Shift</span>
@@ -4166,7 +4333,7 @@ export function AdminPortal() {
                         </div>
                         <div>
                           <span className="text-slate-400 block">KYC ID Proof</span>
-                          <span className="font-mono font-semibold text-slate-900 mt-0.5 block">
+                          <span className="font-sans font-semibold text-slate-900 mt-0.5 block">
                             {u.idProofType && u.idProofNumber ? `${u.idProofType}: ${u.idProofNumber}` : 'Pending KYC'}
                           </span>
                         </div>
@@ -4174,11 +4341,11 @@ export function AdminPortal() {
                           <>
                             <div>
                               <span className="text-slate-400 block">Payout UPI ID</span>
-                              <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{u.payoutUpiId || 'Not linked'}</span>
+                              <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{u.payoutUpiId || 'Not linked'}</span>
                             </div>
                             <div>
                               <span className="text-slate-400 block">Driving License No.</span>
-                              <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{u.drivingLicenseNo || 'Not provided'}</span>
+                              <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{u.drivingLicenseNo || 'Not provided'}</span>
                             </div>
                             {Array.isArray(u.skills) && u.skills.length > 0 && (
                               <div className="col-span-2">
@@ -4202,7 +4369,7 @@ export function AdminPortal() {
                             {u.role === 'insurance_sup' && (
                               <div>
                                 <span className="text-slate-400 block">IRDAI / POSP License</span>
-                                <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{u.irdaiLicenseNo || 'Not provided'}</span>
+                                <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{u.irdaiLicenseNo || 'Not provided'}</span>
                               </div>
                             )}
                             {u.role === 'service_sup' && Array.isArray(u.assignedPincodes) && u.assignedPincodes.length > 0 && (
@@ -4210,7 +4377,7 @@ export function AdminPortal() {
                                 <span className="text-slate-400 block mb-1">Coverage Pincodes</span>
                                 <div className="flex flex-wrap gap-1.5">
                                   {u.assignedPincodes.map((pc) => (
-                                    <span key={pc} className="font-mono px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 border border-slate-200 font-semibold text-[11px]">
+                                    <span key={pc} className="font-sans px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 border border-slate-200 font-semibold text-[11px]">
                                       {pc}
                                     </span>
                                   ))}
@@ -4235,7 +4402,7 @@ export function AdminPortal() {
                         </div>
                         <div>
                           <span className="text-slate-400 block">Phone</span>
-                          <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{u.emergencyContact?.phone || '—'}</span>
+                          <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{u.emergencyContact?.phone || '—'}</span>
                         </div>
                       </div>
                     </div>
@@ -4317,7 +4484,7 @@ export function AdminPortal() {
                   <>
                     <div className="pb-4 flex items-center justify-between gap-3">
                       <div>
-                        <div className="font-mono font-bold text-base text-[#0F294A]">{b.bookingCode}</div>
+                        <div className="font-sans font-bold text-base text-[#0F294A]">{b.bookingCode}</div>
                         <div className="text-slate-500 mt-0.5">{b.serviceId?.serviceName || b.serviceName || 'Car Service'}</div>
                       </div>
                       <StatusBadge status={b.status} />
@@ -4337,7 +4504,7 @@ export function AdminPortal() {
                       </div>
                       <div>
                         <span className="text-slate-400 block">Vehicle</span>
-                        <span className="font-mono font-semibold text-slate-900 mt-0.5 block">
+                        <span className="font-sans font-semibold text-slate-900 mt-0.5 block">
                           {vehicle.regNumber ? `${vehicle.regNumber}${vehicle.make ? ` (${vehicle.make} ${vehicle.model || ''})` : ''}` : 'N/A'}
                         </span>
                       </div>
@@ -4371,7 +4538,7 @@ export function AdminPortal() {
                   <>
                     <div className="pb-4 flex items-center justify-between gap-3">
                       <div>
-                        <div className="font-mono font-bold text-base text-[#0F294A]">{l.leadCode || l._id}</div>
+                        <div className="font-sans font-bold text-base text-[#0F294A]">{l.leadCode || l._id}</div>
                         <div className="text-slate-500 mt-0.5">{l.customerName} • {l.customerPhone || 'No phone'}</div>
                       </div>
                       <StatusBadge status={l.status} />
@@ -4379,7 +4546,7 @@ export function AdminPortal() {
                     <div className="py-4 grid grid-cols-2 gap-4">
                       <div>
                         <span className="text-slate-400 block">Vehicle Registration</span>
-                        <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{regNo}</span>
+                        <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{regNo}</span>
                       </div>
                       <div>
                         <span className="text-slate-400 block">Insurer Partner</span>
@@ -4387,7 +4554,7 @@ export function AdminPortal() {
                       </div>
                       <div>
                         <span className="text-slate-400 block">Policy Number</span>
-                        <span className="font-mono font-semibold text-slate-900 mt-0.5 block">{policyNo}</span>
+                        <span className="font-sans font-semibold text-slate-900 mt-0.5 block">{policyNo}</span>
                       </div>
                       <div>
                         <span className="text-slate-400 block">Quoted / Final Premium</span>
@@ -4446,7 +4613,7 @@ export function AdminPortal() {
                       {(drawerItem.data.availFranchises || []).map((f) => (
                         <div key={f._id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
                           <span className="font-semibold text-[#0F294A]">{f.garageName}</span>
-                          <span className="text-slate-500 font-mono text-[11px]">{f.franchiseCode} • {f.city}</span>
+                          <span className="text-slate-500 font-sans text-[11px]">{f.franchiseCode} • {f.city}</span>
                         </div>
                       ))}
                     </div>
@@ -4541,7 +4708,7 @@ export function AdminPortal() {
                     <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-600">
                       1. Role &amp; Operational Assignment
                     </h4>
-                    <span className="font-mono text-[11px] font-semibold text-slate-500">
+                    <span className="font-sans text-[11px] font-semibold text-slate-500">
                       Code: {newStaff.employeeCode}
                     </span>
                   </div>
@@ -4577,7 +4744,7 @@ export function AdminPortal() {
                         value={newStaff.employeeCode}
                         onChange={(e) => setNewStaff({ ...newStaff, employeeCode: e.target.value.toUpperCase().slice(0, 24) })}
                         required
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans"
                       />
                     </div>
                     <div>
@@ -4645,7 +4812,7 @@ export function AdminPortal() {
                             maxLength={60}
                             pattern="^[\w.\-]{2,50}@[a-zA-Z]{2,20}$"
                             title="Valid UPI ID (e.g. name@okicici)"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans"
                           />
                         </div>
                         <div>
@@ -4656,7 +4823,7 @@ export function AdminPortal() {
                             placeholder="e.g. KA0320180044120"
                             value={newStaff.drivingLicenseNo}
                             onChange={(e) => setNewStaff({ ...newStaff, drivingLicenseNo: e.target.value.toUpperCase().slice(0, 24) })}
-                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono uppercase"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans uppercase"
                           />
                         </div>
                       </div>
@@ -4714,7 +4881,7 @@ export function AdminPortal() {
                                   key={pc._id || pc.pincode}
                                   type="button"
                                   onClick={() => toggleStaffPincode(pc.pincode)}
-                                  className={`font-mono px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                  className={`font-sans px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
                                     picked
                                       ? 'bg-[#5B52F0] text-white border-[#5B52F0]'
                                       : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
@@ -4741,7 +4908,7 @@ export function AdminPortal() {
                           value={newStaff.irdaiLicenseNo}
                           onChange={(e) => setNewStaff({ ...newStaff, irdaiLicenseNo: e.target.value.toUpperCase().slice(0, 30) })}
                           required
-                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono uppercase"
+                          className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans uppercase"
                         />
                       </div>
                       <div>
@@ -4787,7 +4954,7 @@ export function AdminPortal() {
                         pattern="^[6-9][0-9]{9}$"
                         title="Valid 10-digit Indian mobile number starting with 6-9"
                         required
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans"
                       />
                     </div>
                     <div>
@@ -4847,7 +5014,7 @@ export function AdminPortal() {
                         maxLength={6}
                         pattern="^\d{6}$"
                         required
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans"
                       />
                     </div>
                   </div>
@@ -4914,7 +5081,7 @@ export function AdminPortal() {
                         maxLength={10}
                         pattern="^[6-9][0-9]{9}$"
                         required
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans"
                       />
                     </div>
                   </div>
@@ -5012,7 +5179,7 @@ export function AdminPortal() {
                           })
                         }
                         required
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono uppercase"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-sans uppercase"
                       />
                     </div>
                   </div>

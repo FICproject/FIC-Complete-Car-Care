@@ -91,7 +91,7 @@ function AnimatedRoutes() {
         <Route path="/book" element={<ProtectedRoute><BookServicePage /></ProtectedRoute>} />
         <Route path="/bookings" element={<ProtectedRoute><MyBookingsPage /></ProtectedRoute>} />
         <Route path="/bookings/:id" element={<ProtectedRoute><BookingDetailsPage /></ProtectedRoute>} />
-        <Route path="/track" element={<ProtectedRoute><TrackServicePage /></ProtectedRoute>} />
+        <Route path="/track" element={<ProtectedRoute><Navigate to="/bookings" replace /></ProtectedRoute>} />
         <Route path="/payment/:bookingId" element={<ProtectedRoute><PaymentPage /></ProtectedRoute>} />
         <Route path="/history" element={<ProtectedRoute><ServiceHistoryPage /></ProtectedRoute>} />
         <Route path="/invoices" element={<ProtectedRoute><InvoicesPage /></ProtectedRoute>} />

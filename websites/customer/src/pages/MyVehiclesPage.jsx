@@ -153,7 +153,12 @@ function getMaintenanceInsights(vehicle, vehicleBookings) {
   };
 }
 
-export default function MyVehiclesPage() {
+export default function MyVehiclesPage({
+  embeddedAddOnly = false,
+  externalOpen = false,
+  onExternalClose,
+  onVehicleAdded,
+} = {}) {
   const { vehicles, bookings, addVehicle, updateVehicle, deleteVehicle } = useCustomer();
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState('');
@@ -323,7 +328,7 @@ export default function MyVehiclesPage() {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validateForm()) return;
 
@@ -339,8 +344,10 @@ export default function MyVehiclesPage() {
       updateVehicle(editingId, payload);
       setSuccessMsg(`Vehicle ${payload.regNumber} updated successfully.`);
     } else {
-      addVehicle(payload);
+      const created = await addVehicle(payload);
       setSuccessMsg(`Vehicle ${payload.regNumber} added to your garage.`);
+      onVehicleAdded?.(created);
+      onExternalClose?.();
     }
     setShowForm(false);
     setTimeout(() => setSuccessMsg(''), 4000);
@@ -593,7 +600,7 @@ export default function MyVehiclesPage() {
       </div>
 
       {/* Add / Edit Vehicle Modal */}
-      {showForm &&
+      {(embeddedAddOnly ? externalOpen : showForm) &&
         createPortal(
           <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
             <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
@@ -607,7 +614,10 @@ export default function MyVehiclesPage() {
                   </p>
                 </div>
                 <button
-                  onClick={() => setShowForm(false)}
+                  onClick={() => {
+                    setShowForm(false);
+                    onExternalClose?.();
+                  }}
                   className="p-2 rounded-xl hover:bg-[#F5F5F5] text-[#666666]"
                 >
                   <X className="w-5 h-5" strokeWidth={1.75} />
@@ -656,16 +666,47 @@ export default function MyVehiclesPage() {
 
                     <div>
                       <label className="block text-xs font-bold text-[#333333] mb-1">Vehicle Brand *</label>
-                      <input
-                        type="text"
+                      <select
                         value={form.brand}
                         onChange={(e) => {
                           setForm({ ...form, brand: e.target.value });
                           validateField('brand', e.target.value);
                         }}
-                        placeholder="e.g., Hyundai"
-                        className="w-full px-3.5 py-2.5 border border-[#E5E5E5] rounded-xl text-sm focus:outline-none focus:border-[#E5091B]"
-                      />
+                        className="w-full px-3.5 py-2.5 border border-[#E5E5E5] rounded-xl text-sm bg-white focus:outline-none focus:border-[#E5091B]"
+                      >
+                        <option value="">Select Car Brand</option>
+                        {[
+                          'Maruti Suzuki',
+                          'Hyundai',
+                          'Tata',
+                          'Mahindra',
+                          'Kia',
+                          'Toyota',
+                          'Honda',
+                          'MG',
+                          'Skoda',
+                          'Volkswagen',
+                          'Renault',
+                          'Nissan',
+                          'Ford',
+                          'Jeep',
+                          'Citroen',
+                          'BMW',
+                          'Mercedes-Benz',
+                          'Audi',
+                          'Volvo',
+                          'Jaguar',
+                          'Land Rover',
+                          'Porsche',
+                          'Lexus',
+                          'BYD',
+                          'Other',
+                        ].map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
                       {errors.brand && <p className="text-xs text-[#E5091B] mt-1">{errors.brand}</p>}
                     </div>
 

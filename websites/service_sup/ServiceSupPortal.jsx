@@ -24,8 +24,12 @@ import {
   RefreshCw,
   Eye,
   UserCircle,
+  CreditCard,
+  ClipboardList,
+  MapPin,
 } from 'lucide-react';
 import { api, DashboardLayout, StatusBadge, UserProfilePanel } from '@cccp/shared-ui';
+import { MembershipAdminPanel } from '../admin/src/pages/MembershipAdminPanel.jsx';
 import { ServicesListingView } from './ServicesListingView';
 import {
   ServiceDailyReportModal,
@@ -35,13 +39,16 @@ import {
 
 const NAV_BASE = [
   { label: 'Dashboard', path: '/service-sup/dashboard', icon: LayoutDashboard, section: 'Daily Work' },
+  { label: 'New Garages', path: '/service-sup/onboarding', icon: Building2, section: 'Daily Work', badgeKey: 'pendingGarages', badgeTone: 'warning' },
   { label: 'Bookings', path: '/service-sup/bookings', icon: Clock, section: 'Daily Work', badgeKey: 'overdue', badgeTone: 'danger' },
   { label: 'Roadside Help', path: '/service-sup/emergencies', icon: AlertTriangle, section: 'Daily Work', badgeKey: 'emergencies', badgeTone: 'danger' },
   { label: 'Customer Help', path: '/service-sup/queries', icon: MessageSquare, section: 'Daily Work', badgeKey: 'queries', badgeTone: 'warning' },
+  { label: 'Service Center', path: '/service-sup/service-centers', icon: Building2, section: 'Quality & Garages' },
   { label: 'Photo Check', path: '/service-sup/qc', icon: Camera, section: 'Quality & Garages', badgeKey: 'qc', badgeTone: 'warning' },
   { label: 'Garage Speed', path: '/service-sup/franchises', icon: Building2, section: 'Quality & Garages' },
   { label: 'Tech Ratings', path: '/service-sup/scorecard', icon: BarChart3, section: 'Quality & Garages' },
   { label: 'Service List', path: '/service-sup/services', icon: Wrench, section: 'Quality & Garages' },
+  { label: 'Membership Plans', path: '/service-sup/memberships', icon: CreditCard, section: 'Quality & Garages' },
   { label: 'Earnings', path: '/service-sup/revenue', icon: IndianRupee, section: 'Money & Reports' },
   { label: 'Parts Store', path: '/service-sup/store', icon: ShoppingBag, section: 'Money & Reports' },
   { label: 'Daily Reports', path: '/service-sup/reports', icon: FileText, section: 'Money & Reports' },
@@ -57,6 +64,8 @@ const PAGE_SUBTITLES = {
   '/service-sup/franchises': 'Review partner garage speed, completed jobs, and on-time performance.',
   '/service-sup/scorecard': 'Check technician job completion, quality ratings, and rework count.',
   '/service-sup/services': 'View active car service packages, times, and standard prices.',
+  '/service-sup/service-centers': 'View and monitor all admin-approved franchise service centers across serviceable locations.',
+  '/service-sup/onboarding': 'Check new garage documents, assign codes, and approve portal access.',
   '/service-sup/revenue': 'Track completed service earnings, pending payments, and garage shares.',
   '/service-sup/store': 'View spare parts stock and manage supply orders from partner garages.',
   '/service-sup/reports': 'Submit end-of-day shift summaries and view urgent tickets sent to Admin.',
@@ -79,6 +88,13 @@ export function ServiceSupPortal() {
   const path = location.pathname;
 
   const [bookings, setBookings] = useState([]);
+  const [franchises, setFranchises] = useState([]);
+  const [onboardingFilter, setOnboardingFilter] = useState('all');
+  const [onboardingView, setOnboardingView] = useState('list');
+  const [inspectFranchise, setInspectFranchise] = useState(null);
+  const [inspectTab, setInspectTab] = useState('overview');
+  const [inspectRejectNote, setInspectRejectNote] = useState('');
+  const [docPreview, setDocPreview] = useState(null);
   const [emergencies, setEmergencies] = useState([]);
   const [estimates, setEstimates] = useState([]);
   const [reports, setReports] = useState([]);
@@ -152,6 +168,12 @@ export function ServiceSupPortal() {
       setTechs((s.data || []).filter((u) => u.role === 'technician'));
       setOrders(o.data || []);
       setProducts(p.data || []);
+      try {
+        const frRes = await api.get('/admin/franchises');
+        if (Array.isArray(frRes?.data)) setFranchises(frRes.data);
+      } catch {
+        // ignore
+      }
     } catch (err) {
       setMsg(err.message);
     }
@@ -181,6 +203,7 @@ export function ServiceSupPortal() {
   const navItems = useMemo(() => {
     const counts = {
       overdue: overdueList.length,
+      pendingGarages: franchises.filter((f) => f.kycStatus === 'pending').length,
       emergencies: activeEmergencies.length,
       queries: openQueries.length,
       qc: qcQueue.length,
@@ -305,7 +328,7 @@ export function ServiceSupPortal() {
                 </span>
               </div>
               <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                <span className="font-sans text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
                   {completedJobs.length}
                 </span>
                 <ArrowUpRight size={15} strokeWidth={1.75} className="text-teal-400 group-hover:text-teal-700 dark:group-hover:text-teal-300 transition-colors" />
@@ -329,7 +352,7 @@ export function ServiceSupPortal() {
                 </span>
               </div>
               <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                <span className="font-sans text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
                   {formatInr(revSummary.completedRevenue)}
                 </span>
                 <ArrowUpRight size={15} strokeWidth={1.75} className="text-emerald-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-300 transition-colors" />
@@ -353,7 +376,7 @@ export function ServiceSupPortal() {
                 </span>
               </div>
               <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
+                <span className="font-sans text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
                   {qcQueue.length}
                 </span>
                 <ArrowUpRight size={15} strokeWidth={1.75} className="text-amber-500 group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors" />
@@ -380,7 +403,7 @@ export function ServiceSupPortal() {
                 </span>
               </div>
               <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300">
+                <span className="font-sans text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300">
                   {overdueList.length}
                 </span>
                 <ArrowUpRight size={15} strokeWidth={1.75} className="text-rose-400 group-hover:text-rose-700 dark:group-hover:text-rose-300 transition-colors" />
@@ -426,10 +449,10 @@ export function ServiceSupPortal() {
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                            <span className="font-mono text-xs font-bold text-[#0B2545]">{b.bookingCode}</span>
+                            <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                            <span className="font-sans text-xs font-bold text-[#0B2545]">{b.bookingCode}</span>
                             <span className="text-sm font-semibold text-slate-900 truncate">{b.customerId?.name || 'Customer'}</span>
-                            <span className="font-mono text-xs text-slate-500">
+                            <span className="font-sans text-xs text-slate-500">
                               {b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || '—'}
                             </span>
                             <StatusBadge status={overdue ? 'rework_required' : b.status} labelOverride={overdue ? 'SLA Overdue' : undefined} />
@@ -441,7 +464,7 @@ export function ServiceSupPortal() {
                             <span>·</span>
                             <span>Tech: {b.assignedTechId?.name || b.technicianId?.name || 'Unassigned'}</span>
                             <span>·</span>
-                            <span className="font-mono tabular-nums font-semibold text-slate-700">
+                            <span className="font-sans tabular-nums font-semibold text-slate-700">
                               {formatInr(b.price ?? b.totalAmount ?? b.baseAmount)}
                             </span>
                           </div>
@@ -484,7 +507,7 @@ export function ServiceSupPortal() {
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-slate-900">Immediate Triage</h3>
-                  <span className="font-mono text-xs text-slate-500 tabular-nums">
+                  <span className="font-sans text-xs text-slate-500 tabular-nums">
                     {activeEmergencies.length + qcQueue.length + openQueries.length} open
                   </span>
                 </div>
@@ -498,7 +521,7 @@ export function ServiceSupPortal() {
                       <div className="text-xs font-semibold text-slate-900">Roadside Emergency Desk</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">Live SOS &amp; breakdown dispatch</div>
                     </div>
-                    <span className={`font-mono text-sm font-bold tabular-nums ${activeEmergencies.length > 0 ? 'text-red-600' : 'text-slate-400'}`}>
+                    <span className={`font-sans text-sm font-bold tabular-nums ${activeEmergencies.length > 0 ? 'text-red-600' : 'text-slate-400'}`}>
                       {activeEmergencies.length}
                     </span>
                   </button>
@@ -512,7 +535,7 @@ export function ServiceSupPortal() {
                       <div className="text-xs font-semibold text-slate-900">QC Photo Verification</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">Awaiting quality sign-off</div>
                     </div>
-                    <span className={`font-mono text-sm font-bold tabular-nums ${qcQueue.length > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                    <span className={`font-sans text-sm font-bold tabular-nums ${qcQueue.length > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
                       {qcQueue.length}
                     </span>
                   </button>
@@ -526,7 +549,7 @@ export function ServiceSupPortal() {
                       <div className="text-xs font-semibold text-slate-900">Customer Queries</div>
                       <div className="text-[11px] text-slate-500 mt-0.5">Pending supervisor responses</div>
                     </div>
-                    <span className={`font-mono text-sm font-bold tabular-nums ${openQueries.length > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                    <span className={`font-sans text-sm font-bold tabular-nums ${openQueries.length > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
                       {openQueries.length}
                     </span>
                   </button>
@@ -536,7 +559,7 @@ export function ServiceSupPortal() {
               <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-slate-900">Shift Closure</h3>
-                  <span className="font-mono text-[11px] text-slate-500 tabular-nums">{dailyReports.length} submitted</span>
+                  <span className="font-sans text-[11px] text-slate-500 tabular-nums">{dailyReports.length} submitted</span>
                 </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
                   Compile today&apos;s completed jobs, workshop delays, and revenue summary directly to Main Admin.
@@ -567,7 +590,7 @@ export function ServiceSupPortal() {
                   bookingSubTab === 'list' ? 'bg-white text-[#0B2545] shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Bookings &amp; SLA <span className="font-mono tabular-nums opacity-70 ml-1">{bookings.length}</span>
+                Bookings &amp; SLA <span className="font-sans tabular-nums opacity-70 ml-1">{bookings.length}</span>
               </button>
               <button
                 type="button"
@@ -576,7 +599,7 @@ export function ServiceSupPortal() {
                   bookingSubTab === 'estimates' ? 'bg-white text-[#0B2545] shadow-xs' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Extra Estimates <span className="font-mono tabular-nums opacity-70 ml-1">{estimates.length}</span>
+                Extra Estimates <span className="font-sans tabular-nums opacity-70 ml-1">{estimates.length}</span>
               </button>
             </div>
             {bookingSubTab === 'list' && (
@@ -611,12 +634,12 @@ export function ServiceSupPortal() {
                   return (
                     <div key={est._id} className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-slate-50/70">
                       <div>
-                        <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
-                        <span className="font-mono font-bold text-[#0B2545]">{linked?.bookingCode || 'Booking'}</span>
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                        <span className="font-sans font-bold text-[#0B2545]">{linked?.bookingCode || 'Booking'}</span>
                         <span className="text-slate-400 mx-1.5">·</span>
                         <span className="text-slate-600">Estimate v{est.version}</span>
                         <span className="text-slate-400 mx-1.5">·</span>
-                        <span className="font-mono font-semibold tabular-nums text-slate-900">{formatInr(est.totalAmount)}</span>
+                        <span className="font-sans font-semibold tabular-nums text-slate-900">{formatInr(est.totalAmount)}</span>
                         <div className="text-slate-500 mt-0.5">{(est.lineItems || []).map((i) => i.description).join(', ')}</div>
                       </div>
                       <StatusBadge status={est.customerDecision === 'approved' ? 'completed' : est.customerDecision === 'rejected' ? 'rejected' : 'assigned'} labelOverride={(est.customerDecision || 'pending').replace(/_/g, ' ')} />
@@ -644,7 +667,7 @@ export function ServiceSupPortal() {
                         bookingFilter === f.id ? 'bg-[#5B52F0] text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      {f.label} <span className={`font-mono tabular-nums ml-0.5 ${bookingFilter === f.id ? 'text-white/90' : 'opacity-70'}`}>{f.count}</span>
+                      {f.label} <span className={`font-sans tabular-nums ml-0.5 ${bookingFilter === f.id ? 'text-white/90' : 'opacity-70'}`}>{f.count}</span>
                     </button>
                   ))}
                 </div>
@@ -675,17 +698,51 @@ export function ServiceSupPortal() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredBookings.map((b, idx) => (
+                    {filteredBookings.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="px-6 py-16 text-center">
+                          <div className="flex flex-col items-center justify-center max-w-md mx-auto">
+                            <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
+                              <ClipboardList className="w-6 h-6" strokeWidth={1.75} />
+                            </div>
+                            <p className="text-sm font-bold text-slate-900">
+                              {bookingFilter === 'all' && modeFilter === 'all' && !bookingSearch.trim()
+                                ? 'No bookings found'
+                                : 'No matching bookings found'}
+                            </p>
+                            <p className="text-xs text-slate-500 mt-1">
+                              {bookingFilter === 'all' && modeFilter === 'all' && !bookingSearch.trim()
+                                ? 'There are currently no service bookings to display.'
+                                : 'Try clearing your search or switching status/mode filters.'}
+                            </p>
+                            {(bookingFilter !== 'all' || modeFilter !== 'all' || bookingSearch.trim()) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBookingFilter('all');
+                                  setModeFilter('all');
+                                  setBookingSearch('');
+                                }}
+                                className="mt-3 px-3.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition-colors"
+                              >
+                                Reset Filters
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                    filteredBookings.map((b, idx) => (
                       <tr key={b._id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="px-4 py-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
-                        <td className="px-4 py-3 font-mono font-bold text-[#0B2545]">{b.bookingCode}</td>
+                        <td className="px-4 py-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                        <td className="px-4 py-3 font-sans font-bold text-[#0B2545]">{b.bookingCode}</td>
                         <td className="px-4 py-3">
                           <div className="font-semibold text-slate-900">{b.customerId?.name || 'Customer'}</div>
-                          <div className="text-[11px] font-mono text-slate-500">{b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || '—'}</div>
+                          <div className="text-[11px] font-sans text-slate-500">{b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || '—'}</div>
                         </td>
                         <td className="px-4 py-3 text-slate-700">{b.franchiseId?.garageName || 'Assigned Hub'}</td>
                         <td className="px-4 py-3 capitalize text-slate-600">{(b.serviceMode || b.deliveryMode || 'shop_visit').replace(/_/g, ' ')}</td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-slate-900">{formatInr(b.price ?? b.totalAmount ?? b.baseAmount)}</td>
+                        <td className="px-4 py-3 text-right font-sans font-semibold tabular-nums text-slate-900">{formatInr(b.price ?? b.totalAmount ?? b.baseAmount)}</td>
                         <td className="px-4 py-3"><StatusBadge status={isOverdue(b) ? 'rework_required' : b.status} labelOverride={isOverdue(b) ? 'SLA Overdue' : undefined} /></td>
                         <td className="px-4 py-3 text-slate-500 capitalize">{b.delayReasonCode ? b.delayReasonCode.replace(/_/g, ' ') : '—'}</td>
                         <td className="px-4 py-3 text-right">
@@ -707,7 +764,7 @@ export function ServiceSupPortal() {
                           </button>
                         </td>
                       </tr>
-                    ))}
+                    )))}
                   </tbody>
                 </table>
               </div>
@@ -728,55 +785,90 @@ export function ServiceSupPortal() {
               Refresh Tickets
             </button>
           </div>
-          {emergencies.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">No roadside emergency tickets logged.</div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {emergencies.map((emg, idx) => (
-                <div key={emg._id} className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                      <span className="font-mono font-bold text-[#0F294A]">{emg.ticketCode || emg._id}</span>
-                      <span className="px-2 py-0.5 rounded bg-red-50 text-red-700 font-semibold">{emg.serviceCategory}</span>
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">{emg.status}</span>
-                    </div>
-                    <p className="font-semibold text-slate-900">
-                      {emg.customerName} ({emg.mobile}) • {emg.vehicleBrand} {emg.vehicleModel} ({emg.regNumber})
-                    </p>
-                    <p className="text-slate-600">{emg.problemDescription}</p>
-                    <p className="text-slate-500">Location: {emg.address} {emg.pincode ? `— ${emg.pincode}` : ''}</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {emg.status === 'New' && (
-                      <button
-                        onClick={async () => {
-                          await api.patch(`/emergency-bookings/${emg._id}/status`, { status: 'Accepted' });
-                          notify(`Emergency ticket ${emg.ticketCode || emg._id} acknowledged.`);
-                          loadData();
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-[#0F294A] text-white font-semibold"
-                      >
-                        Acknowledge
-                      </button>
-                    )}
-                    {emg.status !== 'Completed' && emg.status !== 'Rejected' && (
-                      <button
-                        onClick={async () => {
-                          await api.patch(`/emergency-bookings/${emg._id}/status`, { status: 'Completed' });
-                          notify(`Emergency ticket ${emg.ticketCode || emg._id} marked completed.`);
-                          loadData();
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold"
-                      >
-                        Mark Resolved
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">S.No</th>
+                  <th className="py-3 px-4">Ticket ID</th>
+                  <th className="py-3 px-4">Customer &amp; Vehicle</th>
+                  <th className="py-3 px-4">Location</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {emergencies.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-500">
+                      No emergency tickets found
+                    </td>
+                  </tr>
+                ) : (
+                  emergencies.map((emg, idx) => {
+                    const structured = [emg.street, emg.landmark, emg.city, emg.district, emg.state]
+                      .map((v) => (v || '').trim())
+                      .filter(Boolean)
+                      .join(', ');
+                    const baseAddr = structured || (emg.address || '').trim();
+                    const fullAddress = [baseAddr, emg.pincode].filter(Boolean).join(baseAddr && emg.pincode ? ' - ' : '');
+                    const hasCoords = emg.latitude != null && emg.longitude != null;
+                    const query = hasCoords ? `${emg.latitude},${emg.longitude}` : encodeURIComponent(fullAddress || 'Bengaluru');
+                    const isResolved = emg.status === 'Completed' || emg.status === 'resolved';
+                    return (
+                      <tr key={emg._id} className="hover:bg-slate-50/70 transition">
+                        <td className="py-3.5 px-4 font-mono font-bold text-slate-700">{idx + 1}</td>
+                        <td className="py-3.5 px-4 font-bold text-[#0F294A] whitespace-nowrap">{emg.ticketCode || emg._id}</td>
+                        <td className="py-3.5 px-4">
+                          <p className="font-semibold text-slate-900">{emg.customerName || 'Customer'}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {emg.vehicleBrand} {emg.vehicleModel}{emg.regNumber ? ` (${emg.regNumber})` : ''}
+                          </p>
+                        </td>
+                        <td className="py-3.5 px-4 text-slate-600 max-w-xs">{fullAddress || 'Not provided'}</td>
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                              isResolved ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                            }`}
+                          >
+                            {emg.status || 'pending'}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${query}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                            >
+                              <MapPin className="w-3.5 h-3.5 text-red-600" />
+                              View Maps
+                            </a>
+                            {!isResolved && emg.status !== 'Rejected' ? (
+                              <button
+                                onClick={async () => {
+                                  await api.patch(`/emergency-bookings/${emg._id}/status`, { status: 'Completed' });
+                                  notify(`Emergency ticket ${emg.ticketCode || emg._id} marked completed.`);
+                                  loadData();
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                              >
+                                Mark Resolved
+                              </button>
+                            ) : (
+                              <span className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-500 font-semibold">Resolved</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -794,7 +886,7 @@ export function ServiceSupPortal() {
                   <div key={b._id} className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
                         <span className="font-bold text-sm text-[#0F294A]">{b.bookingCode}</span>
                         <span className="text-slate-600">{b.customerId?.name} • {b.vehicleSnapshot?.registrationNumber}</span>
                         <StatusBadge status={b.customerQuery?.hasOpenQuery ? 'escalated' : 'completed'} labelOverride={b.customerQuery?.hasOpenQuery ? 'Open Query' : 'Resolved'} />
@@ -857,16 +949,25 @@ export function ServiceSupPortal() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {byFranchise.map((f, idx) => (
+                {byFranchise.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-12 px-4 text-center">
+                      <p className="text-sm font-semibold text-slate-800">No franchise records found</p>
+                      <p className="text-xs text-slate-500 mt-1">There are currently no partner garages or SLA metrics to display.</p>
+                    </td>
+                  </tr>
+                ) : (
+                byFranchise.map((f, idx) => (
                   <tr key={f.name}>
-                    <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                    <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
                     <td className="p-3 font-bold text-[#0F294A]">{f.name}</td>
                     <td className="p-3 text-emerald-700 font-semibold">{f.completed}</td>
                     <td className="p-3 text-amber-700 font-semibold">{f.pending}</td>
                     <td className="p-3 text-red-600 font-semibold">{f.delayed}</td>
                     <td className="p-3 font-bold">{formatInr(f.revenue)}</td>
                   </tr>
-                ))}
+                ))
+                )}
               </tbody>
             </table>
           </div>
@@ -879,19 +980,19 @@ export function ServiceSupPortal() {
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-emerald-50/90 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/70 p-4">
               <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Completed Revenue</div>
-              <div className="font-mono text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">{formatInr(revSummary.completedRevenue)}</div>
+              <div className="font-sans text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">{formatInr(revSummary.completedRevenue)}</div>
             </div>
             <div className="bg-amber-50/90 dark:bg-amber-950/40 rounded-xl border border-amber-200 dark:border-amber-800/70 p-4">
               <div className="text-xs font-bold text-amber-900 dark:text-amber-300">Pending Revenue</div>
-              <div className="font-mono text-2xl font-extrabold tabular-nums text-amber-700 dark:text-amber-300 mt-1.5">{formatInr(revSummary.pendingRevenue)}</div>
+              <div className="font-sans text-2xl font-extrabold tabular-nums text-amber-700 dark:text-amber-300 mt-1.5">{formatInr(revSummary.pendingRevenue)}</div>
             </div>
             <div className="bg-teal-50/90 dark:bg-teal-950/40 rounded-xl border border-teal-200 dark:border-teal-800/70 p-4">
               <div className="text-xs font-bold text-teal-800 dark:text-teal-300">FIC Royalty Share</div>
-              <div className="font-mono text-2xl font-extrabold tabular-nums text-teal-800 dark:text-teal-300 mt-1.5">{formatInr(revSummary.totalRoyalty)}</div>
+              <div className="font-sans text-2xl font-extrabold tabular-nums text-teal-800 dark:text-teal-300 mt-1.5">{formatInr(revSummary.totalRoyalty)}</div>
             </div>
             <div className="bg-blue-50/90 dark:bg-blue-950/40 rounded-xl border border-blue-200 dark:border-blue-800/70 p-4">
               <div className="text-xs font-bold text-blue-800 dark:text-blue-300">Net Garage Payable</div>
-              <div className="font-mono text-2xl font-extrabold tabular-nums text-blue-900 dark:text-blue-200 mt-1.5">{formatInr(revSummary.netFranchisePayable)}</div>
+              <div className="font-sans text-2xl font-extrabold tabular-nums text-blue-900 dark:text-blue-200 mt-1.5">{formatInr(revSummary.netFranchisePayable)}</div>
             </div>
           </div>
 
@@ -911,9 +1012,17 @@ export function ServiceSupPortal() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {bookings.map((b, idx) => (
+                {bookings.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 px-4 text-center">
+                      <p className="text-sm font-semibold text-slate-800">No revenue records found</p>
+                      <p className="text-xs text-slate-500 mt-1">There are currently no completed or pending service revenue entries in the ledger.</p>
+                    </td>
+                  </tr>
+                ) : (
+                bookings.map((b, idx) => (
                   <tr key={b._id}>
-                    <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                    <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
                     <td className="p-3 text-slate-500">{b.scheduledDate}</td>
                     <td className="p-3 font-bold text-[#0F294A]">{b.bookingCode}</td>
                     <td className="p-3">{b.franchiseId?.garageName}</td>
@@ -922,7 +1031,8 @@ export function ServiceSupPortal() {
                     <td className="p-3"><StatusBadge status={b.status} /></td>
                     <td className="p-3 font-bold text-slate-900">{formatInr(b.price)}</td>
                   </tr>
-                ))}
+                ))
+                )}
               </tbody>
             </table>
           </div>
@@ -960,7 +1070,7 @@ export function ServiceSupPortal() {
               <div key={b._id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                    <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                     <span className="font-bold text-sm">{b.bookingCode} • {b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || '—'}</span>
                     <span className="text-xs text-slate-500 ml-2">Tech: {b.assignedTechId?.name || b.technicianId?.name || 'Technician'} • {b.franchiseId?.garageName || 'Workshop'}</span>
                     {b.qcNotes && <p className="text-xs text-slate-600 mt-1">Tech QC Notes: {b.qcNotes}</p>}
@@ -1062,6 +1172,12 @@ export function ServiceSupPortal() {
       {path === '/service-sup/scorecard' && (
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
           <h2 className="font-bold text-base text-slate-900 mb-3">Technician Performance Scorecard</h2>
+          {techs.length === 0 ? (
+            <div className="py-10 px-4 text-center">
+              <p className="text-sm font-semibold text-slate-800">No technician ratings found</p>
+              <p className="text-xs text-slate-500 mt-1">Technician performance scores and job completion metrics will appear here once jobs are completed.</p>
+            </div>
+          ) : (
           <div className="space-y-2">
             {techs.map((t, idx) => {
               const techJobs = bookings.filter((b) => String(b.assignedTechId?._id) === String(t._id));
@@ -1071,7 +1187,7 @@ export function ServiceSupPortal() {
               return (
                 <div key={t._id} className="p-3.5 rounded-lg border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
                   <div>
-                    <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                    <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                     <span className="font-bold">{t.name}</span> • {t.franchiseId?.garageName || 'Central'}
                     <div className="text-xs text-slate-500">Completed: {completed} • Delayed: {delayed} • Rework Count: {reworks}</div>
                   </div>
@@ -1085,6 +1201,7 @@ export function ServiceSupPortal() {
               );
             })}
           </div>
+          )}
         </div>
       )}
 
@@ -1107,19 +1224,19 @@ export function ServiceSupPortal() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-teal-50/90 dark:bg-teal-950/40 rounded-xl border border-teal-200 dark:border-teal-800/70 p-4">
                 <div className="text-xs font-bold text-teal-800 dark:text-teal-300">Active Products</div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white mt-1.5">{activeCount}</div>
+                <div className="font-sans text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white mt-1.5">{activeCount}</div>
               </div>
               <div className="bg-rose-50/90 dark:bg-rose-950/40 rounded-xl border border-rose-200 dark:border-rose-800/70 p-4">
                 <div className="text-xs font-bold text-rose-800 dark:text-rose-300">Low Stock Alerts</div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300 mt-1.5">{lowStockCount}</div>
+                <div className="font-sans text-2xl font-extrabold tabular-nums text-rose-700 dark:text-rose-300 mt-1.5">{lowStockCount}</div>
               </div>
               <div className="bg-amber-50/90 dark:bg-amber-950/40 rounded-xl border border-amber-200 dark:border-amber-800/70 p-4">
                 <div className="text-xs font-bold text-amber-900 dark:text-amber-300">Pending Order Checks</div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-amber-800 dark:text-amber-300 mt-1.5">{pendingOrdersCount}</div>
+                <div className="font-sans text-2xl font-extrabold tabular-nums text-amber-800 dark:text-amber-300 mt-1.5">{pendingOrdersCount}</div>
               </div>
               <div className="bg-emerald-50/90 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800/70 p-4">
                 <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Parts Store Revenue</div>
-                <div className="font-mono text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">{formatInr(totalRev)}</div>
+                <div className="font-sans text-2xl font-extrabold tabular-nums text-emerald-800 dark:text-emerald-300 mt-1.5">{formatInr(totalRev)}</div>
               </div>
             </div>
 
@@ -1201,7 +1318,7 @@ export function ServiceSupPortal() {
                               <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">No Image</div>
                             )}
                             <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-white/95 text-[#0F294A] text-[10px] font-semibold shadow">
-                              <span className="font-mono font-extrabold text-black tabular-nums">{idx + 1}.</span> {p.brand || 'FIC Pro'}
+                              <span className="font-sans font-extrabold text-black tabular-nums">{idx + 1}.</span> {p.brand || 'FIC Pro'}
                             </span>
                             <span className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[10px] font-bold ${p.stockQty <= 5 ? 'bg-red-600 text-white' : 'bg-emerald-700 text-white'}`}>
                               {p.stockQty} in stock
@@ -1210,7 +1327,7 @@ export function ServiceSupPortal() {
                           <div className="p-4 space-y-1.5">
                             <div className="text-[11px] font-semibold text-[#D97706]">{p.category}</div>
                             <h3 className="font-bold text-sm text-slate-900 line-clamp-1">{p.name}</h3>
-                            <div className="text-[11px] font-mono text-slate-400">{p.sku}</div>
+                            <div className="text-[11px] font-sans text-slate-400">{p.sku}</div>
                             <div className="flex items-baseline gap-2 pt-1">
                               <span className="text-base font-bold text-slate-900">{formatInr(p.b2bPrice)}</span>
                               <span className="text-xs text-slate-400 line-through">{formatInr(p.mrp)}</span>
@@ -1252,10 +1369,10 @@ export function ServiceSupPortal() {
                       <tbody className="divide-y divide-slate-200">
                         {filteredProducts.map((p, idx) => (
                           <tr key={p._id}>
-                            <td className="p-3 font-mono font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                            <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
                             <td className="p-3">
                               <div className="font-bold text-slate-900">{p.name}</div>
-                              <div className="font-mono text-[11px] text-slate-400">{p.sku}</div>
+                              <div className="font-sans text-[11px] text-slate-400">{p.sku}</div>
                             </td>
                             <td className="p-3">
                               <div className="text-slate-700">{p.category}</div>
@@ -1287,7 +1404,7 @@ export function ServiceSupPortal() {
                 {orders.map((o, idx) => (
                   <div key={o._id} className="p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
                     <div>
-                      <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                      <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                       <span className="font-bold text-[#0F294A]">{o.orderCode}</span> • {o.franchiseId?.garageName || 'Franchise'} • <strong>{formatInr(o.totalAmount)}</strong> • Ref: {o.utrReference || 'N/A'}
                     </div>
                     <div className="flex items-center gap-2">
@@ -1390,7 +1507,633 @@ export function ServiceSupPortal() {
       })()}
 
       {/* 5B. SERVICES LISTING */}
+      {path === '/service-sup/memberships' && <MembershipAdminPanel role="service_sup" />}
       {path === '/service-sup/services' && <ServicesListingView />}
+      {path === '/service-sup/onboarding' && (() => {
+        const sortByNewest = (arr) =>
+          [...arr].sort((a, b) => new Date(b.createdAt || b.submittedAt || 0) - new Date(a.createdAt || a.submittedAt || 0));
+        const pendingList = sortByNewest(franchises.filter((f) => f.kycStatus === 'pending'));
+        const approvedList = sortByNewest(franchises.filter((f) => f.kycStatus === 'verified'));
+        const dismissedList = sortByNewest(franchises.filter((f) => f.kycStatus === 'dismissed' || f.kycStatus === 'rejected'));
+        const list =
+          onboardingFilter === 'pending'
+            ? pendingList
+            : onboardingFilter === 'approved'
+            ? approvedList
+            : onboardingFilter === 'dismissed'
+            ? dismissedList
+            : sortByNewest(franchises);
+        return (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                { id: 'all', label: 'Total Applications', count: franchises.length, color: 'text-slate-900' },
+                { id: 'pending', label: 'Pending Approvals', count: pendingList.length, color: 'text-amber-600' },
+                { id: 'approved', label: 'Approved Garages', count: approvedList.length, color: 'text-emerald-600' },
+                { id: 'dismissed', label: 'Dismissed / Rejected', count: dismissedList.length, color: 'text-rose-600' },
+              ].map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  onClick={() => setOnboardingFilter(k.id)}
+                  className={`bg-white rounded-xl border p-4 text-left transition cursor-pointer ${
+                    onboardingFilter === k.id ? 'border-indigo-600 ring-2 ring-indigo-100 shadow-sm' : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <p className="text-xs font-semibold text-slate-500">{k.label}</p>
+                  <p className={`text-2xl font-extrabold mt-1 tabular-nums ${k.color}`}>{k.count}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: 'all', label: `All (${franchises.length})` },
+                  { id: 'pending', label: `Pending (${pendingList.length})` },
+                  { id: 'approved', label: `Approved (${approvedList.length})` },
+                  { id: 'dismissed', label: `Dismissed (${dismissedList.length})` },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setOnboardingFilter(f.id)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                      onboardingFilter === f.id ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => setOnboardingView('grid')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold ${
+                    onboardingView === 'grid' ? 'bg-indigo-600 text-white' : 'text-slate-600'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> Grid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOnboardingView('list')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold ${
+                    onboardingView === 'list' ? 'bg-indigo-600 text-white' : 'text-slate-600'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" /> List
+                </button>
+              </div>
+            </div>
+
+            {onboardingView === 'grid' ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {list.map((f, idx) => (
+                  <div key={f._id} className="p-5 rounded-xl border border-slate-200 bg-white flex flex-col justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-sm text-slate-900 truncate">{idx + 1}. {f.garageName}</span>
+                        <StatusBadge status={f.kycStatus} />
+                      </div>
+                      <p className="font-mono text-[11px] text-slate-500">{f.franchiseCode || f.applicationRef || '—'}</p>
+                      <p className="text-xs text-slate-600 truncate">
+                        {f.ownerId?.name || 'Owner'}
+                        {f.ownerId?.email ? ` · ${f.ownerId.email}` : ''}
+                      </p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {f.city || '—'}
+                        {f.pincode ? ` (${f.pincode})` : ''}
+                        {' · Applied '}
+                        {f.createdAt
+                          ? new Date(f.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+                          : '—'}
+                      </p>
+                    </div>
+                    <div className="pt-2 border-t border-slate-100 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setInspectFranchise(f)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Inspect
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <th className="py-3 px-4">S.No</th>
+                        <th className="py-3 px-4">Application / Garage ID</th>
+                        <th className="py-3 px-4">Garage &amp; Owner Details</th>
+                        <th className="py-3 px-4">Location</th>
+                        <th className="py-3 px-4">Applied Date</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {list.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-slate-500">No records found</td>
+                        </tr>
+                      ) : (
+                        list.map((f, idx) => (
+                          <tr key={f._id} className="hover:bg-slate-50/70 transition">
+                            <td className="py-3.5 px-4 font-mono font-bold text-slate-700">{idx + 1}</td>
+                            <td className="py-3.5 px-4 font-mono text-slate-600">{f.franchiseCode || f.applicationRef || '—'}</td>
+                            <td className="py-3.5 px-4">
+                              <p className="font-semibold text-slate-900">{f.garageName}</p>
+                              <p className="text-[11px] text-slate-500">{f.ownerId?.name || 'Owner'} {f.ownerId?.email ? `· ${f.ownerId.email}` : ''}</p>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600">
+                              <p className="font-medium text-slate-700">{f.address || '—'}</p>
+                              <p className="text-[11px] text-slate-500">
+                                {[f.city, f.district, f.state].filter(Boolean).join(', ')}{f.pincode ? ` - ${f.pincode}` : ''}
+                              </p>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-500">{f.createdAt ? new Date(f.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>
+                            <td className="py-3.5 px-4"><StatusBadge status={f.kycStatus} /></td>
+                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setInspectFranchise(f)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                              >
+                                <Eye className="w-3.5 h-3.5" /> Inspect
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {inspectFranchise && (
+              <div className="fixed inset-0 !mt-0 z-50 bg-black/50 flex items-center justify-center p-4">
+                <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+                  <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-bold text-lg text-slate-900">{inspectFranchise.garageName}</h3>
+                        <StatusBadge status={inspectFranchise.kycStatus} />
+                        <span className="font-mono text-xs text-slate-500">{inspectFranchise.franchiseCode || inspectFranchise.applicationRef}</span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {inspectFranchise.partnerProfile || 'Franchise Partner'} • Submitted{' '}
+                        {inspectFranchise.createdAt ? new Date(inspectFranchise.createdAt).toLocaleString() : '—'}
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => setInspectFranchise(null)} className="p-1.5 rounded-lg hover:bg-slate-100">
+                      <X className="w-5 h-5 text-slate-400" />
+                    </button>
+                  </div>
+
+                  {/* At-a-Glance Readiness Strip (4 Verification Pills) */}
+                  <div className="px-6 py-2.5 bg-slate-50/90 border-b border-slate-200 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs shrink-0">
+                    <span className={`inline-flex items-center gap-1.5 font-medium ${(inspectFranchise.panNumber || inspectFranchise.aadhaarNumber) ? 'text-slate-700' : 'text-amber-700'}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${(inspectFranchise.panNumber || inspectFranchise.aadhaarNumber) ? 'text-emerald-600' : 'text-amber-600'}`} />
+                      {(inspectFranchise.panNumber || inspectFranchise.aadhaarNumber) ? 'PAN / Aadhaar Entered' : 'ID Missing'}
+                    </span>
+                    <span className={`inline-flex items-center gap-1.5 font-medium ${(inspectFranchise.bankDetails?.accountNumber && inspectFranchise.bankDetails?.ifsc) ? 'text-slate-700' : 'text-amber-700'}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${(inspectFranchise.bankDetails?.accountNumber && inspectFranchise.bankDetails?.ifsc) ? 'text-emerald-600' : 'text-amber-600'}`} />
+                      {(inspectFranchise.bankDetails?.accountNumber && inspectFranchise.bankDetails?.ifsc) ? 'Bank Account Verified Format' : 'Bank Details Missing'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                      <span className="tabular-nums">{(inspectFranchise.kycDocs?.garagePhotos || []).length}</span> Workshop Photo{(inspectFranchise.kycDocs?.garagePhotos || []).length === 1 ? '' : 's'}
+                    </span>
+                    <span className={`inline-flex items-center gap-1.5 font-medium ${inspectFranchise.mouSigned ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${inspectFranchise.mouSigned ? 'text-emerald-600' : 'text-amber-600'}`} />
+                      {inspectFranchise.mouSigned ? 'Digital MOU Signed' : 'MOU Pending'}
+                    </span>
+                  </div>
+
+                  <div className="px-6 pt-3 border-b border-slate-200 flex gap-4 text-xs font-semibold">
+                    {[
+                      { id: 'overview', label: 'Owner & Workshop' },
+                      { id: 'kyc', label: 'KYC & Bank Payout' },
+                      { id: 'docs', label: `Documents & Logs (${(inspectFranchise.kycDocs?.garagePhotos?.length || 0) + (inspectFranchise.kycDocs?.gstDocUrl ? 1 : 0) + (inspectFranchise.kycDocs?.bankProofUrl ? 1 : 0)})` },
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setInspectTab(t.id)}
+                        className={`pb-2.5 border-b-2 transition ${
+                          inspectTab === t.id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="p-6 overflow-y-auto space-y-5 text-xs flex-1">
+                    {inspectTab === 'overview' && (
+                      <>
+                        <div className="grid sm:grid-cols-2 gap-4">
+                          <div>
+                            <p className="text-[11px] text-slate-400 font-semibold uppercase">Owner Full Name</p>
+                            <p className="font-bold text-slate-900 mt-0.5">{inspectFranchise.ownerId?.name || '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] text-slate-400 font-semibold uppercase">Partner Profile</p>
+                            <p className="font-bold text-slate-900 mt-0.5">{inspectFranchise.partnerProfile || 'Existing Garage Owner'}</p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] text-slate-400 font-semibold uppercase">Mobile Number</p>
+                            <p className="font-mono text-slate-800 mt-0.5">{inspectFranchise.ownerId?.phone || '—'}</p>
+                          </div>
+                          <div>
+                            <p className="text-[11px] text-slate-400 font-semibold uppercase">Email Address</p>
+                            <p className="text-slate-800 mt-0.5">{inspectFranchise.ownerId?.email || '—'}</p>
+                          </div>
+                        </div>
+
+                        <div className="pt-4 border-t border-slate-100 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Workshop Location &amp; Service Capabilities</p>
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([inspectFranchise.address, inspectFranchise.city, inspectFranchise.state, inspectFranchise.pincode].filter(Boolean).join(', '))}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 rounded-lg bg-[#0F294A] text-white text-xs font-semibold"
+                            >
+                              View Directions
+                            </a>
+                          </div>
+                          <div>
+                            <p className="text-[11px] text-slate-400">Full Workshop Street Address</p>
+                            <p className="font-semibold text-slate-900 mt-0.5">{inspectFranchise.address || '—'}</p>
+                          </div>
+                          <div className="grid sm:grid-cols-2 gap-4">
+                            <div>
+                              <p className="text-[11px] text-slate-400">City &amp; District</p>
+                              <p className="font-semibold text-slate-900 mt-0.5">{[inspectFranchise.city, inspectFranchise.district].filter(Boolean).join(', ') || '—'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-400">State &amp; Mapped Pincode</p>
+                              <p className="font-semibold text-slate-900 mt-0.5">{inspectFranchise.state || '—'} — {inspectFranchise.pincode || '—'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-400">Premises &amp; Capacity</p>
+                              <p className="font-semibold text-slate-900 mt-0.5">{inspectFranchise.premisesType || 'Rented'} • {inspectFranchise.bayCount || 2} Bays • {inspectFranchise.techCount || 2} Technicians</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-400">Service Delivery Modes</p>
+                              <p className="font-semibold text-slate-900 mt-0.5">
+                                {(inspectFranchise.supportedModes || []).map((m) => (m === 'shop_visit' ? 'Shop Visit (In-Bay)' : m === 'doorstep' ? 'Doorstep / Pickup' : m)).join(' · ') || 'Shop Visit'}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {inspectTab === 'kyc' && (
+                      <div className="space-y-6">
+                        <section className="space-y-3">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            Tax &amp; Identity Verification
+                          </h4>
+                          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-4">
+                            <div>
+                              <p className="text-[11px] text-slate-500">PAN Number</p>
+                              <p className="text-sm font-mono font-semibold text-slate-900 mt-0.5">{inspectFranchise.panNumber || 'Not provided'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-500">Aadhaar Number</p>
+                              <p className="text-sm font-mono font-semibold text-slate-900 mt-0.5">{inspectFranchise.aadhaarNumber || 'Not provided'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-500">GSTIN</p>
+                              <p className="text-sm font-semibold text-slate-900 mt-0.5">{inspectFranchise.gstin || 'Not provided'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-500">Trade / Shop Act License</p>
+                              <p className="text-sm font-semibold text-slate-900 mt-0.5">{inspectFranchise.tradeLicenseNumber || 'Not provided'}</p>
+                            </div>
+                          </div>
+                        </section>
+
+                        <div className="border-t border-slate-100" />
+
+                        <section className="space-y-3">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            Settlement Bank Account (85% Payout Route)
+                          </h4>
+                          <div className="grid sm:grid-cols-2 gap-x-6 gap-y-4">
+                            <div>
+                              <p className="text-[11px] text-slate-500">Account Holder / Business Name</p>
+                              <p className="text-sm font-semibold text-slate-900 mt-0.5">{inspectFranchise.bankDetails?.accountHolder || inspectFranchise.bankDetails?.accountName || 'Not provided'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-500">Bank Account Number</p>
+                              <p className="text-sm font-mono font-semibold text-slate-900 mt-0.5">{inspectFranchise.bankDetails?.accountNumber || inspectFranchise.bankDetails?.accountNo || 'Not provided'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-500">IFSC Code</p>
+                              <p className="text-sm font-mono font-semibold text-slate-900 mt-0.5">{inspectFranchise.bankDetails?.ifsc || 'Not provided'}</p>
+                            </div>
+                            <div>
+                              <p className="text-[11px] text-slate-500">Business UPI ID</p>
+                              <p className="text-sm font-semibold text-slate-900 mt-0.5">{inspectFranchise.bankDetails?.upiId || 'Not provided'}</p>
+                            </div>
+                          </div>
+                        </section>
+                      </div>
+                    )}
+
+                    {inspectTab === 'docs' && (
+                      <div className="space-y-5">
+                        <section className="space-y-2.5">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            Submitted Verification Documents
+                          </h4>
+                          <div className="rounded-xl border border-slate-200 divide-y divide-slate-200 overflow-hidden bg-white">
+                            {[
+                              {
+                                label: 'Owner PAN / Aadhaar Proof',
+                                rawUrl: inspectFranchise.kycDocs?.panDocUrl || inspectFranchise.kycDocs?.aadhaarDocUrl || '',
+                                attached: Boolean(inspectFranchise.kycDocs?.panDocUrl || inspectFranchise.kycDocs?.aadhaarDocUrl || inspectFranchise.panNumber || inspectFranchise.aadhaarNumber),
+                                sub: inspectFranchise.kycDocs?.panDocUrl ? String(inspectFranchise.kycDocs.panDocUrl).split('/').pop() : (inspectFranchise.panNumber || inspectFranchise.aadhaarNumber || 'Identity proof'),
+                              },
+                              {
+                                label: 'Cancelled Cheque / Bank Proof',
+                                rawUrl: inspectFranchise.kycDocs?.bankProofUrl || '',
+                                attached: Boolean(inspectFranchise.kycDocs?.bankProofUrl),
+                                sub: inspectFranchise.kycDocs?.bankProofUrl ? String(inspectFranchise.kycDocs.bankProofUrl).split('/').pop() : 'Not uploaded',
+                              },
+                              {
+                                label: 'GST / Trade License Copy',
+                                rawUrl: inspectFranchise.kycDocs?.gstDocUrl || '',
+                                attached: Boolean(inspectFranchise.kycDocs?.gstDocUrl),
+                                sub: inspectFranchise.kycDocs?.gstDocUrl ? String(inspectFranchise.kycDocs.gstDocUrl).split('/').pop() : 'Optional — not uploaded',
+                                optional: !inspectFranchise.kycDocs?.gstDocUrl,
+                              },
+                              {
+                                label: 'Digital MOU & Quality SLA Agreement',
+                                rawUrl: inspectFranchise.kycDocs?.mouPdfUrl || '',
+                                attached: Boolean(inspectFranchise.mouSigned),
+                                sub: 'Standard 15% platform royalty & service quality commitment',
+                                badgeText: inspectFranchise.mouSigned ? 'Signed Digitally' : 'Pending',
+                              },
+                            ].map((doc, idx) => (
+                              <div key={doc.label} className="px-4 py-3 flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-slate-900">
+                                    <span className="font-extrabold mr-1.5">{idx + 1}.</span>
+                                    {doc.label}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 truncate mt-0.5">{doc.sub}</p>
+                                </div>
+                                <div className="flex items-center gap-3 shrink-0">
+                                  {doc.optional ? (
+                                    <span className="text-[11px] text-slate-400">Optional</span>
+                                  ) : doc.attached ? (
+                                    <>
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                        {doc.badgeText || 'Attached'}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDocPreview({ title: doc.label, filename: doc.sub, rawUrl: doc.rawUrl })}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-[#0F294A] hover:text-white text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer"
+                                      >
+                                        <Eye size={12} /> View
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <span className="text-[11px] text-amber-600 font-medium">Pending</span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+
+                        <section className="space-y-2.5">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            Workshop Front &amp; Service Bay Photos ({(inspectFranchise.kycDocs?.garagePhotos || []).length})
+                          </h4>
+                          {(inspectFranchise.kycDocs?.garagePhotos || []).length > 0 ? (
+                            <div className="rounded-xl border border-slate-200 divide-y divide-slate-200 overflow-hidden bg-white">
+                              {(inspectFranchise.kycDocs?.garagePhotos || []).map((ph, i) => (
+                                <button
+                                  key={`${ph}-${i}`}
+                                  type="button"
+                                  onClick={() => setDocPreview({ title: `Workshop Photo ${i + 1} of ${(inspectFranchise.kycDocs?.garagePhotos || []).length}`, filename: String(ph).split('/').pop() || `Workshop Photo ${i + 1}`, rawUrl: ph })}
+                                  className="w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 group transition-colors cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="font-sans text-xs font-extrabold text-black tabular-nums shrink-0">{i + 1}.</span>
+                                    <span className="font-sans text-xs text-slate-800 group-hover:text-[#0F294A] truncate">
+                                      {String(ph).startsWith('data:') ? `Workshop Photo ${i + 1}` : String(ph).replace(/^uploaded:\/\//, '').replace(/^uploads\/franchise-kyc\//, '') || `Workshop Photo ${i + 1}`}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-3 shrink-0">
+                                    <span className="text-[11px] font-medium text-emerald-700">Uploaded</span>
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white group-hover:border-[#0F294A] group-hover:bg-[#0F294A] group-hover:text-white text-[11px] font-semibold text-slate-700 transition-colors">
+                                      <Eye size={12} /> View
+                                    </span>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-400">No workshop photos attached.</p>
+                          )}
+                        </section>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+                    {inspectFranchise.kycStatus === 'pending' ? (
+                      <>
+                        <input
+                          value={inspectRejectNote}
+                          onChange={(e) => setInspectRejectNote(e.target.value)}
+                          placeholder="Optional rejection remarks..."
+                          className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.patch(`/admin/franchises/${inspectFranchise._id}/kyc`, { kycStatus: 'rejected', rejectionReason: inspectRejectNote || 'Rejected by Service Supervisor' });
+                              setInspectFranchise(null);
+                              setInspectRejectNote('');
+                              loadData();
+                            }}
+                            className="px-3.5 py-2 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-semibold"
+                          >
+                            Reject &amp; Notify
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.patch(`/admin/franchises/${inspectFranchise._id}/kyc`, { kycStatus: 'verified' });
+                              setInspectFranchise(null);
+                              loadData();
+                            }}
+                            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                          >
+                            Approve &amp; Grant Access
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-600">Status: <strong>{inspectFranchise.kycStatus}</strong></span>
+                        <div className="flex items-center gap-2">
+                          {inspectFranchise.kycStatus === 'verified' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await api.patch(`/admin/franchises/${inspectFranchise._id}/kyc`, { kycStatus: 'suspended', rejectionReason: 'Suspended by Service Supervisor' });
+                                  setInspectFranchise(null);
+                                  loadData();
+                                }}
+                                className="px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 font-semibold"
+                              >
+                                Suspend Franchise
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await api.patch(`/admin/franchises/${inspectFranchise._id}/kyc`, { kycStatus: 'dismissed', rejectionReason: 'Dismissed by Service Supervisor' });
+                                  setInspectFranchise(null);
+                                  loadData();
+                                }}
+                                className="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-semibold"
+                              >
+                                Dismiss Franchise
+                              </button>
+                            </>
+                          )}
+                          {(inspectFranchise.kycStatus === 'suspended' || inspectFranchise.kycStatus === 'dismissed') && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await api.patch(`/admin/franchises/${inspectFranchise._id}/kyc`, { kycStatus: 'verified' });
+                                setInspectFranchise(null);
+                                loadData();
+                              }}
+                              className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold"
+                            >
+                              Approve &amp; Activate
+                            </button>
+                          )}
+                          <button type="button" onClick={() => setInspectFranchise(null)} className="px-4 py-2 rounded-lg border bg-white text-slate-700 font-semibold">
+                            Close
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {docPreview && (
+              <div
+                onClick={() => setDocPreview(null)}
+                className="fixed inset-0 !mt-0 z-[60] bg-slate-950/75 flex items-center justify-center p-4"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200"
+                >
+                  <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                    <div>
+                      <h4 className="font-semibold text-sm text-slate-900">{docPreview.title}</h4>
+                      <p className="text-[11px] text-slate-500">{docPreview.filename}</p>
+                    </div>
+                    <button type="button" onClick={() => setDocPreview(null)} className="p-1.5 rounded-lg hover:bg-slate-100">
+                      <X className="w-4 h-4 text-slate-500" />
+                    </button>
+                  </div>
+                  <div className="p-5 bg-slate-50 flex items-center justify-center min-h-[260px] max-h-[70vh] overflow-auto">
+                    {(() => {
+                      const raw = docPreview.rawUrl || '';
+                      const normalized = raw.startsWith('uploads/') ? `/${raw}` : raw;
+                      const isReachable = /^(https?:\/\/|\/|data:)/i.test(normalized);
+                      if (isReachable) {
+                        return <img src={normalized} alt={docPreview.title} className="max-w-full max-h-[60vh] rounded-lg object-contain" />;
+                      }
+                      return <p className="text-xs text-slate-500">Document verified: {docPreview.filename}</p>;
+                    })()}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {path === '/service-sup/service-centers' && (() => {
+        const approvedCenters = franchises.filter((f) => f.kycStatus === 'verified' || f.kycStatus === 'Approved');
+        return (
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Active Service Centers ({approvedCenters.length})</h2>
+              <p className="text-xs text-slate-500">Approved and active franchise service hubs across all serviceable pincodes.</p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">S.No</th>
+                  <th className="py-3 px-4">Franchise ID</th>
+                  <th className="py-3 px-4">Service Center &amp; Owner</th>
+                  <th className="py-3 px-4">Location &amp; Serviceable PINs</th>
+                  <th className="py-3 px-4">Service Modes</th>
+                  <th className="py-3 px-4">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {approvedCenters.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-sm text-slate-500">No service centers found.</td>
+                  </tr>
+                ) : (
+                  approvedCenters.map((f, idx) => (
+                    <tr key={f._id} className="hover:bg-slate-50/70 transition">
+                      <td className="py-3.5 px-4 font-mono font-bold text-slate-700">{idx + 1}</td>
+                      <td className="py-3.5 px-4 font-mono text-slate-600">{f.franchiseCode || '—'}</td>
+                      <td className="py-3.5 px-4">
+                        <p className="font-bold text-slate-900">{f.garageName || f.workshopName}</p>
+                        <p className="text-[11px] text-slate-500">{f.ownerId?.name || 'Owner'} {f.ownerId?.phone ? `· ${f.ownerId.phone}` : ''}</p>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-600">
+                        {f.city || '—'} • PINs: {(f.approvedPincodes || []).join(', ') || f.pincode || '—'}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-600">
+                        {(f.supportedModes || []).map((m) => (m === 'shop_visit' ? 'Shop Visit' : m === 'doorstep' ? 'Doorstep' : m)).join(', ') || 'Shop Visit'}
+                      </td>
+                      <td className="py-3.5 px-4"><StatusBadge status={f.kycStatus || 'verified'} /></td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        );
+      })()}
 
       {/* 6. DAILY REPORTS & ESCALATIONS */}
       {path === '/service-sup/reports' && (
@@ -1453,7 +2196,7 @@ export function ServiceSupPortal() {
                 <div key={r._id} className="p-3.5 rounded-lg border border-slate-200 text-sm space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-bold">
-                      <span className="font-mono text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                      <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
                       {r.reportCode} • {r.targetLabel}
                     </span>
                     <StatusBadge status={r.status === 'open' ? 'escalated' : 'completed'} labelOverride={r.status} />
