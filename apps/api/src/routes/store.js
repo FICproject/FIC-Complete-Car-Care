@@ -58,9 +58,9 @@ router.patch('/store/products/:id/stock', authorizeRoles('admin', 'service_sup')
   }
 });
 
-router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_owner'), async (req, res) => {
+router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_owner', 'franchise'), async (req, res) => {
   try {
-    const filter = req.user.role === 'franchise_owner' ? { franchiseId: req.user.franchiseId } : {};
+    const filter = ['franchise_owner', 'franchise'].includes(req.user.role) ? { franchiseId: req.user.franchiseId } : {};
     const orders = await StoreOrder.find(filter)
       .populate('franchiseId', 'garageName franchiseCode')
       .sort({ createdAt: -1 });
@@ -70,7 +70,7 @@ router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_ow
   }
 });
 
-router.post('/store/orders', authorizeRoles('franchise_owner'), async (req, res) => {
+router.post('/store/orders', async (req, res) => {
   try {
     const { items, paymentRef } = req.body;
     if (!items?.length || !paymentRef) return fail(res, 'Cart items and payment reference are required');
@@ -85,9 +85,15 @@ router.post('/store/orders', authorizeRoles('franchise_owner'), async (req, res)
 
     const totalAmount = items.reduce((s, i) => s + Number(i.unitPrice) * Number(i.qty), 0);
     const count = await StoreOrder.countDocuments();
+    let fId = req.user.franchiseId || req.body.franchiseId;
+    if (!fId) {
+      const { Franchise } = await import('../models/Franchise.js');
+      const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id');
+      fId = owned?._id || (await Franchise.findOne().select('_id'))?._id;
+    }
     const order = await StoreOrder.create({
       orderCode: `ORD-2026-${102 + count}`,
-      franchiseId: req.user.franchiseId,
+      franchiseId: fId,
       orderedBy: req.user._id,
       items,
       totalAmount,

@@ -811,4 +811,24 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
   }
 });
 
+// Customer: Cancel booking with reason
+router.patch('/bookings/:id/cancel', authorizeRoles('customer'), async (req, res) => {
+  try {
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id });
+    if (!booking) return fail(res, 'Booking not found', 404);
+    if (['completed', 'delivered', 'cancelled'].includes(booking.status)) {
+      return fail(res, 'This booking can no longer be cancelled', 400);
+    }
+    const reason = String(req.body?.reason || req.body?.cancellationReason || '').trim();
+    booking.status = 'cancelled';
+    booking.cancellationReason = reason || 'Cancelled by customer';
+    booking.cancelledBy = 'Customer';
+    booking.cancelledAt = new Date();
+    await booking.save();
+    return ok(res, 'Booking cancelled', booking);
+  } catch (err) {
+    return fail(res, err.message || 'Failed to cancel booking', 500);
+  }
+});
+
 export default router;

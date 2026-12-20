@@ -20,6 +20,7 @@ const STATUS_BADGE = {
   Pending: 'bg-amber-50 text-amber-700 border-amber-200',
   Confirmed: 'bg-blue-50 text-blue-700 border-blue-200',
   Assigned: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  'Customer Cancelled': 'bg-red-50 text-red-700 border-red-200',
   'In Progress': 'bg-sky-50 text-sky-700 border-sky-200',
   'QC Pending': 'bg-purple-50 text-purple-700 border-purple-200',
   'QC Approved': 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -136,8 +137,9 @@ export function ServiceBookingsPage() {
                   </tr>
                 ) : (
                   filtered.map((b, idx) => {
-                    const assignedTech = data.technicians.find((t) => t.id === b.technicianId);
-                    const techName = assignedTech?.name || b.technicianName;
+                    const assignedTech = data.technicians.find((t) => (t.id && t.id === b.technicianId) || (t._id && t._id === b.technicianId) || (t.techCode && t.techCode === b.technicianCode));
+                    const techName = b.technicianName || b.assignedTechnician?.name || b.assignedTechId?.name || b.technician?.name || assignedTech?.name || '';
+                    const techCode = b.technicianCode || b.assignedTechnician?.techCode || b.assignedTechId?.employeeCode || b.assignedTechId?.techCode || assignedTech?.techCode || '';
                     return (
                       <tr key={b.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3.5 font-semibold text-slate-500 tabular-nums">{idx + 1}</td>
@@ -159,15 +161,39 @@ export function ServiceBookingsPage() {
                           <p className="font-semibold text-[#0F172A] line-clamp-2">{b.serviceCategory}</p>
                           <p className="text-[11px] text-slate-500 mt-0.5">{b.date} • {b.time}</p>
                         </td>
-                        <td className="px-4 py-3.5 font-bold text-[#0F172A] tabular-nums whitespace-nowrap">
-                          ₹{Number(b.amount || 0).toLocaleString('en-IN')}
+                        <td className="px-4 py-3.5 tabular-nums whitespace-nowrap">
+                          {(() => {
+                            const total = Number(b.totalAmount || b.amount || 0);
+                            const paid = Number(b.advancePaid ?? b.paidAmount ?? 0);
+                            const due = Number(b.balanceDue ?? b.remainingAmount ?? Math.max(0, total - paid));
+                            return (
+                              <div className="space-y-0.5">
+                                <p className="font-bold text-[#0F172A]">Total: ₹{total.toLocaleString('en-IN')}</p>
+                                <p className="text-[11px] font-semibold text-emerald-700">Paid: ₹{paid.toLocaleString('en-IN')}</p>
+                                <p className="text-[11px] text-slate-500">Due: ₹{due.toLocaleString('en-IN')}</p>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap">
                           {(() => {
-                            const isPaid = Number(b.balanceDue ?? 1) === 0 || String(b.paymentStatus || '').toLowerCase() === 'paid';
+                            const total = Number(b.totalAmount || b.amount || 0);
+                            const paid = Number(b.advancePaid ?? b.paidAmount ?? 0);
+                            const due = Number(b.balanceDue ?? b.remainingAmount ?? Math.max(0, total - paid));
+                            const pStatus = String(b.paymentStatus || '');
+                            const isFullPaid = (due === 0 && total > 0) || pStatus.toLowerCase() === 'paid';
+                            const isAdvance = !isFullPaid && ((paid > 0 && due > 0) || pStatus.toLowerCase().includes('advance'));
                             return (
-                              <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${isPaid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
-                                {isPaid ? 'Completed' : 'Pending'}
+                              <span
+                                className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${
+                                  isFullPaid
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : isAdvance
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {isFullPaid ? 'Paid' : isAdvance ? '25% Advance Paid' : 'Pending'}
                               </span>
                             );
                           })()}
@@ -180,10 +206,27 @@ export function ServiceBookingsPage() {
                         <td className="px-4 py-3.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-2">
                             {(techName || b.status === 'Assigned' || b.status === 'Technician Assigned') ? (
-                              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700 truncate max-w-[200px]">
-                                Assigned: {techName || 'Technician'}{assignedTech?.techCode ? ` (${assignedTech.techCode})` : ''}
-                              </span>
-                            ) : !['Completed', 'Cancelled'].includes(b.status) ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700 truncate max-w-[160px]">
+                                  {techName || b.assignedTechId?.name || 'Technician'}{techCode ? ` (${techCode})` : ''}
+                                </span>
+                                {!['Completed', 'Cancelled', 'Customer Cancelled'].includes(b.status) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAssignBooking(b);
+                                    setSelectedTechId(b.assignedTechId?._id || b.assignedTechId || '');
+                                    setTechSearch('');
+                                    setConfirmStep(false);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-[#2563EB] cursor-pointer"
+                                >
+                                  <UserPlus className="w-3 h-3" strokeWidth={1.75} />
+                                  Reassign
+                                </button>
+                                )}
+                              </div>
+                            ) : !['Completed', 'Cancelled', 'Customer Cancelled'].includes(b.status) ? (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -228,7 +271,7 @@ export function ServiceBookingsPage() {
 
       {/* Booking Details Modal */}
       {viewBooking && (
-        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[9999] !mt-0 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
@@ -275,25 +318,34 @@ export function ServiceBookingsPage() {
                 <div>
                   <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Total Estimate</p>
                   <p className="font-bold text-[#0F172A] mt-0.5 tabular-nums">₹{Number(viewBooking.amount || 0).toLocaleString('en-IN')}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Paid: ₹{Number(viewBooking.advancePaid || 0).toLocaleString('en-IN')} · Bal: ₹{Number(viewBooking.balanceDue ?? viewBooking.amount ?? 0).toLocaleString('en-IN')}
-                  </p>
+                  {(() => {
+                    const total = Number(viewBooking.amount || 0);
+                    const paid = Number(viewBooking.advancePaid ?? viewBooking.paidAmount ?? (String(viewBooking.paymentStatus || '').toLowerCase() === 'paid' ? total : 0));
+                    const bal = Number(viewBooking.balanceDue ?? Math.max(0, total - paid));
+                    return (
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Paid: ₹{paid.toLocaleString('en-IN')} · Bal: ₹{bal.toLocaleString('en-IN')}
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
 
               {(() => {
-                const tech = data.technicians.find((t) => t.id === viewBooking.technicianId);
-                const tName = viewBooking.technicianName || tech?.name;
-                const tCode = tech?.techCode || viewBooking.technicianCode || viewBooking.technicianId;
-                const tPhone = tech?.phone || viewBooking.technicianPhone;
+                const tech = data.technicians.find((t) => (t.id && t.id === viewBooking.technicianId) || (t._id && t._id === viewBooking.technicianId) || (t.techCode && t.techCode === viewBooking.technicianCode));
+                const tName = viewBooking.technicianName || viewBooking.assignedTechnician?.name || viewBooking.assignedTechId?.name || viewBooking.technician?.name || tech?.name;
+                const tCode = viewBooking.technicianCode || viewBooking.assignedTechnician?.techCode || viewBooking.assignedTechId?.employeeCode || viewBooking.assignedTechId?.techCode || tech?.techCode || viewBooking.technicianId;
+                const tPhone = viewBooking.technicianPhone || viewBooking.assignedTechnician?.phone || viewBooking.assignedTechId?.phone || tech?.phone;
+                const tSpec = viewBooking.technicianSpecialization || viewBooking.assignedTechnician?.specialization || tech?.specialization;
                 return (
                   <div className="pt-4 space-y-1.5">
                     <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Assigned Technician</p>
-                    {tName ? (
+                    {(tName || viewBooking.status === 'Assigned' || viewBooking.status === 'Technician Assigned') ? (
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700">
-                        <span><strong>Name:</strong> {tName}</span>
+                        <span><strong>Name:</strong> {tName || 'Assigned Technician'}</span>
                         {tCode && <span><strong>ID:</strong> {tCode}</span>}
                         {tPhone && <span><strong>Contact:</strong> {tPhone}</span>}
+                        {tSpec && <span><strong>Specialization:</strong> {tSpec}</span>}
                       </div>
                     ) : (
                       <p className="text-slate-500">Not Assigned</p>
@@ -370,7 +422,7 @@ export function ServiceBookingsPage() {
       )}
 
       {rejectId && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 !mt-0 bg-black/50 flex items-center justify-center p-4">
           <form onSubmit={handleReject} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
             <h3 className="font-medium text-[#0F172A]">Reject Booking {rejectId}</h3>
             <textarea
@@ -390,7 +442,7 @@ export function ServiceBookingsPage() {
       )}
 
       {assignBooking && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 !mt-0 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -703,7 +755,7 @@ export function JobManagementPage() {
       </div>
 
       {viewJob && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 !mt-0 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden text-xs">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>

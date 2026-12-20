@@ -200,7 +200,7 @@ export default function FranchiseLayout() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white dark:bg-[#0F172A] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
@@ -212,13 +212,13 @@ export default function FranchiseLayout() {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center bg-slate-100 rounded-full px-3.5 py-1.5 w-64">
+            <div className="hidden md:flex items-center bg-slate-50 border border-slate-200 rounded-full px-3.5 py-1.5 w-64">
               <Search className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search bookings, vehicles, parts..."
-                className="bg-transparent text-xs text-slate-800 focus:outline-none w-full"
+                className="bg-transparent text-xs text-slate-800 placeholder-slate-400 focus:outline-none w-full"
               />
             </div>
             <button
@@ -237,7 +237,7 @@ export default function FranchiseLayout() {
             <div className="relative" ref={notifRef}>
               <button
                 onClick={() => setNotifOpen((o) => !o)}
-                className="relative p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
+                className="relative p-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-600"
                 aria-label="Notifications"
               >
                 <Bell className="w-4 h-4" strokeWidth={1.75} />
@@ -303,11 +303,11 @@ export default function FranchiseLayout() {
             </div>
             <button
               onClick={() => navigate('/franchise/profile')}
-              className="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
+              className="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-xl hover:bg-slate-100 transition-colors text-left"
             >
               <div className="hidden sm:block text-right leading-tight">
-                <p className="text-xs font-bold text-[#0F172A] dark:text-white">{data.profile.ownerName}</p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400">Franchise Owner</p>
+                <p className="text-xs font-bold text-slate-900">{data.profile.ownerName}</p>
+                <p className="text-[10px] text-slate-500">Franchise Owner</p>
               </div>
               <div className="w-8 h-8 rounded-full bg-[#2563EB] text-white text-xs font-bold flex items-center justify-center shrink-0">
                 {(data.profile.ownerName || 'FR')

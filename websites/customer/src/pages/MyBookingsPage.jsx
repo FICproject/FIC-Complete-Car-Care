@@ -93,6 +93,10 @@ export default function MyBookingsPage() {
   const [dateFilter, setDateFilter] = useState('');
 
   const [detailBooking, setDetailBooking] = useState(null);
+  const [cancelModal, setCancelModal] = useState(null);
+  const [cancelReasonType, setCancelReasonType] = useState('Change of plans');
+  const [cancelReasonNote, setCancelReasonNote] = useState('');
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
     const bid = searchParams.get('bookingId');
@@ -457,12 +461,12 @@ export default function MyBookingsPage() {
                         </span>
                       </div>
 
-                      <h3 className="text-base sm:text-lg font-extrabold text-[#171717] truncate">
+                      <h3 className="text-base font-semibold text-slate-900 truncate">
                         {b.vehicleName || `${matchedVehicle?.brand || 'Car'} ${matchedVehicle?.model || ''}`} (
                         {b.regNumber || matchedVehicle?.regNumber || 'N/A'})
                       </h3>
 
-                      <p className="text-xs font-semibold text-[#E5091B]">
+                      <p className="text-sm font-normal text-red-600">
                         {b.serviceName || (Array.isArray(b.services) ? b.services.map((s) => s.name || s.title || s).join(', ') : '') || b.service?.name || 'Car Service'}
                       </p>
 
@@ -475,7 +479,7 @@ export default function MyBookingsPage() {
                           <MapPin className="w-3.5 h-3.5" strokeWidth={1.75} />
                           {b.centerName || 'CCCP Service Hub'}
                         </span>
-                        <span className="inline-flex items-center gap-1 font-bold text-[#171717]">
+                        <span className="inline-flex items-center gap-1 text-xs font-normal text-slate-600">
                           <CreditCard className="w-3.5 h-3.5" strokeWidth={1.75} />
                           {paid > 0
                             ? `Total: ₹${total.toLocaleString('en-IN')} • Paid: ₹${paid.toLocaleString('en-IN')} (${due === 0 ? '100%' : '25%'}) • Remaining: ₹${due.toLocaleString('en-IN')}`
@@ -752,8 +756,22 @@ export default function MyBookingsPage() {
                       </div>
                     )}
 
-                    <div className="flex justify-end gap-3 pt-2 border-t border-[#EBEBEB]">
-                      {due > 0 && detailBooking.status !== 'Cancelled' && (
+                    <div className="flex flex-wrap justify-end gap-3 pt-2 border-t border-[#EBEBEB]">
+                      {!['Cancelled', 'Customer Cancelled', 'Service Completed', 'Completed'].includes(detailBooking.status) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelReasonType('Change of plans');
+                            setCancelReasonNote('');
+                            setCancelModal(detailBooking);
+                            setDetailBooking(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100"
+                        >
+                          Cancel Booking
+                        </button>
+                      )}
+                      {due > 0 && !['Cancelled', 'Customer Cancelled'].includes(detailBooking.status) && (
                         <button
                           onClick={() => {
                             setPayRemainingMethod(detailBooking.paymentMethod || 'UPI');
@@ -1002,6 +1020,84 @@ export default function MyBookingsPage() {
           </div>,
           document.body
         )}
+
+      {cancelModal && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl mx-auto">
+            <h3 className="text-lg font-bold text-[#171717]">Cancel Booking — {cancelModal.id}</h3>
+            <p className="text-xs text-slate-600">Please select a reason for cancelling this service booking.</p>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Reason</label>
+                <select
+                  value={cancelReasonType}
+                  onChange={(e) => setCancelReasonType(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                >
+                  <option value="Change of plans">Change of plans</option>
+                  <option value="Found another service center">Found another service center</option>
+                  <option value="Rescheduling to a different date">Rescheduling to a different date</option>
+                  <option value="Booked by mistake">Booked by mistake</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Cancellation Remarks {cancelReasonType === 'Other' ? '*' : '(Optional)'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={cancelReasonNote}
+                  onChange={(e) => setCancelReasonNote(e.target.value)}
+                  placeholder="Enter additional details..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCancelModal(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700"
+              >
+                Keep Booking
+              </button>
+              <button
+                type="button"
+                disabled={cancelling || (cancelReasonType === 'Other' && !cancelReasonNote.trim())}
+                onClick={async () => {
+                  setCancelling(true);
+                  const fullReason = cancelReasonNote.trim()
+                    ? `${cancelReasonType}: ${cancelReasonNote.trim()}`
+                    : cancelReasonType;
+                  try {
+                    const token = localStorage.getItem('cccp_customer_token');
+                    const targetId = cancelModal._id || cancelModal.backendId || cancelModal.id;
+                    await fetch(`/api/v1/bookings/${targetId}/cancel`, {
+                      method: 'PATCH',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                      },
+                      body: JSON.stringify({ reason: fullReason }),
+                    });
+                    setDetailBooking((prev) =>
+                      prev ? { ...prev, status: 'Customer Cancelled', cancellationReason: fullReason } : prev
+                    );
+                    setCancelModal(null);
+                  } finally {
+                    setCancelling(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-bold disabled:opacity-50"
+              >
+                {cancelling ? 'Cancelling...' : 'Confirm Cancellation'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }

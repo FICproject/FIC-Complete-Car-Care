@@ -12,6 +12,7 @@ import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
 import bookingsRoutes from './routes/bookings.js';
 import insuranceRoutes from './routes/insurance.js';
+import insuranceDailyReportsRoutes from './routes/insuranceDailyReports.js';
 import storeRoutes from './routes/store.js';
 import membershipsRoutes from './routes/memberships.js';
 import franchiseRoutes from './routes/franchise.js';
@@ -44,6 +45,8 @@ app.use('/api/v1/services', servicesRoutes);
 app.use('/api/v1', emergencyRoutes);
 app.use('/api/v1', bookingsRoutes);
 app.use('/api/v1', insuranceRoutes);
+app.use('/api/v1/insurance/daily-reports', insuranceDailyReportsRoutes);
+app.use('/api/insurance/daily-reports', insuranceDailyReportsRoutes);
 app.use('/api/v1', storeRoutes);
 app.use('/api/v1', membershipsRoutes);
 

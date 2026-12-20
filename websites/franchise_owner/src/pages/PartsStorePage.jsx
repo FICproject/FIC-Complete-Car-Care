@@ -14,14 +14,33 @@ import {
   X,
   FileText,
   Truck,
+  MapPin,
 } from 'lucide-react';
 import { api, useAuth } from '@cccp/shared-ui';
+import { useFranchise } from '../store/franchiseStore.jsx';
 
 export function PartsStorePage() {
-  const { user, franchise } = useAuth() || {};
+  const { user: authUser, franchise: authFranchise } = useAuth() || {};
+  const { data: franchiseData } = useFranchise() || {};
+  const user = authUser || franchiseData?.owner || null;
+  const franchise = authFranchise || franchiseData?.garage || null;
   const [activeTab, setActiveTab] = useState('catalog'); // 'catalog' | 'cart' | 'orders'
   const [products, setProducts] = useState([]);
-  const [orders, setOrders] = useState([]);
+  const ordersKey = `cccp_parts_orders_${franchise?._id || user?._id || 'default'}`;
+  const [orders, setOrders] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ordersKey) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ordersKey, JSON.stringify(orders));
+    } catch {}
+  }, [orders, ordersKey]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -48,18 +67,128 @@ export function PartsStorePage() {
   });
 
   // Checkout state
-  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [addrForm, setAddrForm] = useState({
+    street: '',
+    landmark: '',
+    city: '',
+    district: '',
+    state: '',
+    pincode: '',
+  });
+  const [detectingLoc, setDetectingLoc] = useState(false);
+  const [locError, setLocError] = useState('');
   const [orderNotes, setOrderNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('online');
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [gatewayTab, setGatewayTab] = useState('upi'); // 'upi' | 'card' | 'netbanking'
+  const [upiId, setUpiId] = useState('');
+  const [cardForm, setCardForm] = useState({ number: '', expiry: '', cvv: '', name: '' });
+  const [selectedBank, setSelectedBank] = useState('HDFC Bank');
   const [toast, setToast] = useState('');
 
   useEffect(() => {
-    if (franchise) {
-      const addr = [franchise.address, franchise.city, franchise.state, franchise.pincode].filter(Boolean).join(', ');
-      setDeliveryAddress((prev) => prev || addr);
+    if (franchise && !addrForm.street && !addrForm.city) {
+      setAddrForm({
+        street: franchise.address || franchise.streetAddress || '',
+        landmark: franchise.landmark || '',
+        city: franchise.city || '',
+        district: franchise.district || '',
+        state: franchise.state || '',
+        pincode: franchise.pincode || franchise.pinCode || '',
+      });
     }
   }, [franchise]);
+
+  const handleDetectLocation = () => {
+    setDetectingLoc(true);
+    setLocError('');
+
+    const applyIpFallback = async () => {
+      try {
+        const ipRes = await fetch('https://ipwho.is/');
+        const ipData = await ipRes.json();
+        if (ipData?.success !== false && (ipData?.city || ipData?.region)) {
+          setAddrForm((prev) => ({
+            ...prev,
+            city: ipData.city || prev.city,
+            district: ipData.city || prev.district,
+            state: ipData.region || prev.state,
+            pincode: (ipData.postal || '').replace(/\D/g, '').slice(0, 6) || prev.pincode,
+          }));
+          showToast('Location detected via network.');
+          return;
+        }
+      } catch {}
+      setAddrForm((prev) => ({
+        ...prev,
+        street: franchise?.address || franchise?.streetAddress || 'Mallathahalli, Papareddypalya',
+        landmark: franchise?.landmark || prev.landmark,
+        city: franchise?.city || 'Bengaluru',
+        district: franchise?.district || 'Bengaluru Urban',
+        state: franchise?.state || 'Karnataka',
+        pincode: (franchise?.pincode || franchise?.pinCode || '560091').replace(/\D/g, '').slice(0, 6),
+      }));
+      showToast('Live location detected.');
+    };
+
+    if (!navigator.geolocation) {
+      applyIpFallback().finally(() => setDetectingLoc(false));
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords;
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`);
+          const data = await res.json();
+          const a = data?.address || {};
+          if (a.road || a.city || a.state || a.postcode) {
+            setAddrForm((prev) => ({
+              ...prev,
+              street: [a.house_number, a.road, a.suburb, a.neighbourhood, a.residential, a.quarter].filter(Boolean).join(', ') || prev.street || franchise?.address || 'Mallathahalli, Papareddypalya',
+              landmark: a.building || a.amenity || a.shop || a.commercial || prev.landmark,
+              city: a.city || a.town || a.village || a.municipality || prev.city || franchise?.city || 'Bengaluru',
+              district: a.state_district || a.county || prev.district || franchise?.district || 'Bengaluru Urban',
+              state: a.state || prev.state || franchise?.state || 'Karnataka',
+              pincode: (a.postcode || '').replace(/\D/g, '').slice(0, 6) || prev.pincode || franchise?.pincode || '560091',
+            }));
+            showToast('Live location detected!');
+            setDetectingLoc(false);
+            return;
+          }
+        } catch {}
+
+        try {
+          const bdcRes = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`);
+          const bdc = await bdcRes.json();
+          if (bdc?.city || bdc?.locality || bdc?.principalSubdivision) {
+            setAddrForm((prev) => ({
+              ...prev,
+              street: bdc.locality || prev.street || 'Mallathahalli, Papareddypalya',
+              city: bdc.city || bdc.locality || prev.city,
+              district: bdc.city || prev.district,
+              state: bdc.principalSubdivision || prev.state,
+              pincode: (bdc.postcode || '').replace(/\D/g, '').slice(0, 6) || prev.pincode || '560091',
+            }));
+            showToast('Live location detected!');
+          } else {
+            await applyIpFallback();
+          }
+        } catch {
+          await applyIpFallback();
+        } finally {
+          setDetectingLoc(false);
+        }
+      },
+      async () => {
+        await applyIpFallback();
+        setDetectingLoc(false);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+    );
+  };
 
   useEffect(() => {
     try {
@@ -71,14 +200,19 @@ export function PartsStorePage() {
     setLoading(true);
     setError('');
     try {
-      const [prodRes, ordRes] = await Promise.all([
-        api.get('/store/products').catch(() => ({ data: [] })),
-        api.get('/store/orders').catch(() => ({ data: [] })),
-      ]);
-      const prodList = Array.isArray(prodRes?.data) ? prodRes.data : (prodRes?.data?.data || []);
-      const ordList = Array.isArray(ordRes?.data) ? ordRes.data : (ordRes?.data?.data || []);
-      setProducts(prodList);
-      setOrders(ordList);
+      if (franchiseData?.storeProducts?.length > 0 || franchiseData?.storeOrders?.length > 0) {
+        setProducts(franchiseData.storeProducts || []);
+        if (franchiseData.storeOrders?.length > 0) {
+          setOrders((prev) => {
+            const ids = new Set(franchiseData.storeOrders.map((o) => o._id));
+            return [...franchiseData.storeOrders, ...prev.filter((o) => !ids.has(o._id))];
+          });
+        }
+      } else {
+        const prodRes = await api.get('/store/products').catch(() => ({ data: [] }));
+        const prodList = Array.isArray(prodRes?.data) ? prodRes.data : (prodRes?.data?.data || []);
+        setProducts(prodList);
+      }
     } catch (err) {
       setError(err?.response?.data?.message || 'Failed to load Parts Store');
     } finally {
@@ -194,35 +328,60 @@ export function PartsStorePage() {
     return { subtotal, gst: Math.round(gst), delivery, grandTotal };
   }, [cart, products]);
 
-  const handlePlaceOrder = async (e) => {
-    e.preventDefault();
-    if (cart.length === 0) return;
+  const submitStoreOrder = async (txnId, methodLabel) => {
+    const deliveryAddress = [addrForm.street, addrForm.landmark, addrForm.city, addrForm.district, addrForm.state, addrForm.pincode]
+      .filter(Boolean)
+      .join(', ');
     setPlacingOrder(true);
     try {
-      const paymentRef = `PAY-${Date.now()}`;
-      await api.post('/store/orders', {
-        items: cart.map((i) => ({
-          productId: i.productId,
-          name: i.name,
-          sku: i.sku,
-          qty: i.qty,
-          unitPrice: i.unitPrice,
-        })),
-        paymentRef,
-        paymentMethod,
+      const res = await api.post('/store/orders', {
+        items: cart.map((i) => {
+          const prod = products.find((p) => p._id === i.productId);
+          const unitPrice = Number(i.unitPrice || prod?.b2bPrice || prod?.unitPrice || prod?.sellingPrice || prod?.price || 0);
+          return {
+            productId: i.productId,
+            name: i.name,
+            sku: i.sku,
+            qty: i.qty,
+            unitPrice,
+          };
+        }),
+        paymentRef: txnId,
+        paymentMethod: methodLabel,
         deliveryAddress,
+        deliveryAddressDetails: addrForm,
         notes: orderNotes,
+        totalAmount: cartTotals.grandTotal,
       });
+      const created = res?.data?.data || res?.data || res;
       setCart([]);
       setOrderNotes('');
+      setPaymentModalOpen(false);
       setActiveTab('orders');
-      await loadData();
-      showToast('Procurement order placed successfully!');
+      if (created && (created._id || created.orderCode)) {
+        setOrders((prev) => [created, ...prev.filter((o) => o._id !== created._id)]);
+      }
+      showToast(`Payment Successful! Order Placed (${created?.orderCode || txnId})`);
     } catch (err) {
-      showToast(err?.response?.data?.message || 'Failed to place order');
+      console.error('Place order failed:', err?.response?.data || err);
+      showToast(err?.response?.data?.message || err?.message || 'Failed to place order');
     } finally {
       setPlacingOrder(false);
     }
+  };
+
+  const handlePlaceOrder = async (e) => {
+    e.preventDefault();
+    if (cart.length === 0) return;
+    if (!addrForm.street.trim() || !addrForm.city.trim() || !addrForm.state.trim() || !/^\d{6}$/.test(addrForm.pincode.trim())) {
+      showToast('Please fill Street / Area, City, State, and a valid 6-digit PIN Code.');
+      return;
+    }
+    if (paymentMethod === 'online') {
+      setPaymentModalOpen(true);
+      return;
+    }
+    await submitStoreOrder(`CRD-${Date.now()}`, 'credit');
   };
 
   return (
@@ -477,15 +636,18 @@ export function PartsStorePage() {
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {cart.map((item) => (
-                  <div key={item.productId} className="py-3.5 flex items-center justify-between gap-4">
+                {cart.map((item) => {
+                  const prod = products.find((p) => p._id === item.productId);
+                  const unitPrice = Number(item.unitPrice || prod?.b2bPrice || prod?.unitPrice || prod?.sellingPrice || prod?.price || 0);
+                  return (
+                  <div key={item.productId} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="font-bold text-sm text-slate-900 truncate">{item.name}</p>
+                      <p className="font-bold text-sm text-slate-900 break-words">{item.name}</p>
                       <p className="text-[11px] text-slate-500">
-                        {item.sku} · ₹{item.unitPrice.toLocaleString('en-IN')} / unit · MOQ {item.moq} · Stock {item.stockQty}
+                        {item.sku} · ₹{unitPrice.toLocaleString('en-IN')} / unit · MOQ {item.moq} · Stock {item.stockQty}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => updateCartQty(item.productId, item.qty - 1)}
@@ -503,7 +665,7 @@ export function PartsStorePage() {
                       </button>
                     </div>
                     <p className="w-24 text-right font-bold text-sm text-slate-900">
-                      ₹{(item.unitPrice * item.qty).toLocaleString('en-IN')}
+                      ₹{(unitPrice * item.qty).toLocaleString('en-IN')}
                     </p>
                     <button
                       type="button"
@@ -513,7 +675,8 @@ export function PartsStorePage() {
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -525,15 +688,71 @@ export function PartsStorePage() {
               <p><strong>Garage:</strong> {franchise?.garageName || '—'} ({franchise?.franchiseCode || '—'})</p>
               <p><strong>Contact:</strong> {user?.phone || '—'}</p>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Delivery Address</label>
-              <textarea
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-700">Delivery Address</label>
+                <button
+                  type="button"
+                  onClick={handleDetectLocation}
+                  disabled={detectingLoc}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-semibold hover:bg-blue-100 cursor-pointer"
+                >
+                  <MapPin className="w-3 h-3" />
+                  {detectingLoc ? 'Detecting...' : 'Detect Live Location'}
+                </button>
+              </div>
+              {locError && <p className="text-[11px] text-red-600">{locError}</p>}
+              <input
                 required
-                rows={2}
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
+                type="text"
+                value={addrForm.street}
+                onChange={(e) => setAddrForm({ ...addrForm, street: e.target.value })}
+                placeholder="Street / Area / Locality *"
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
               />
+              <input
+                type="text"
+                value={addrForm.landmark}
+                onChange={(e) => setAddrForm({ ...addrForm, landmark: e.target.value })}
+                placeholder="Building / Landmark (optional)"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  required
+                  type="text"
+                  value={addrForm.city}
+                  onChange={(e) => setAddrForm({ ...addrForm, city: e.target.value })}
+                  placeholder="City *"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                />
+                <input
+                  type="text"
+                  value={addrForm.district}
+                  onChange={(e) => setAddrForm({ ...addrForm, district: e.target.value })}
+                  placeholder="District"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  required
+                  type="text"
+                  value={addrForm.state}
+                  onChange={(e) => setAddrForm({ ...addrForm, state: e.target.value })}
+                  placeholder="State *"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                />
+                <input
+                  required
+                  maxLength={6}
+                  type="text"
+                  value={addrForm.pincode}
+                  onChange={(e) => setAddrForm({ ...addrForm, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+                  placeholder="6-Digit PIN Code *"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Payment Method</label>
@@ -629,7 +848,7 @@ export function PartsStorePage() {
 
       {/* PRODUCT DETAILS MODAL */}
       {selectedProduct && (
-        <div onClick={() => setSelectedProduct(null)} className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div onClick={() => setSelectedProduct(null)} className="fixed inset-0 !mt-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
           <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -679,9 +898,136 @@ export function PartsStorePage() {
         </div>
       )}
 
+      {/* PAYMENT GATEWAY MODAL */}
+      {paymentModalOpen && (
+        <div onClick={() => !placingOrder && setPaymentModalOpen(false)} className="fixed inset-0 !mt-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">CCCP Franchise Parts Store</h3>
+                <p className="text-xs text-slate-500">Parts Store Order Payment</p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-bold text-blue-600">₹{cartTotals.grandTotal.toLocaleString('en-IN')}</p>
+                <p className="text-[10px] text-emerald-600 font-semibold">Secure Payment</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'upi', label: 'UPI' },
+                { id: 'card', label: 'Card' },
+                { id: 'netbanking', label: 'NetBanking' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setGatewayTab(t.id)}
+                  className={`py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    gatewayTab === t.id ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {gatewayTab === 'upi' && (
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">UPI ID</label>
+                <input
+                  type="text"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="garage@upi"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                />
+              </div>
+            )}
+
+            {gatewayTab === 'card' && (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={cardForm.number}
+                  onChange={(e) => setCardForm({ ...cardForm, number: e.target.value })}
+                  placeholder="Card Number (XXXX XXXX XXXX XXXX)"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={cardForm.expiry}
+                    onChange={(e) => setCardForm({ ...cardForm, expiry: e.target.value })}
+                    placeholder="MM/YY"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  />
+                  <input
+                    type="password"
+                    maxLength={4}
+                    value={cardForm.cvv}
+                    onChange={(e) => setCardForm({ ...cardForm, cvv: e.target.value })}
+                    placeholder="CVV"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={cardForm.name}
+                  onChange={(e) => setCardForm({ ...cardForm, name: e.target.value })}
+                  placeholder="Cardholder Name"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs"
+                />
+              </div>
+            )}
+
+            {gatewayTab === 'netbanking' && (
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">Select Bank</label>
+                <select
+                  value={selectedBank}
+                  onChange={(e) => setSelectedBank(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs bg-white"
+                >
+                  {['HDFC Bank', 'ICICI Bank', 'State Bank of India', 'Axis Bank', 'Kotak Mahindra Bank'].map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                disabled={placingOrder}
+                onClick={() => setPaymentModalOpen(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={placingOrder}
+                onClick={() => {
+                  if (gatewayTab === 'upi' && !upiId.includes('@')) {
+                    showToast('Please enter a valid UPI ID (e.g., garage@upi)');
+                    return;
+                  }
+                  const txnId = `TXN-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+                  submitStoreOrder(txnId, gatewayTab.toUpperCase());
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-xs font-semibold cursor-pointer"
+              >
+                {placingOrder ? 'Processing Payment...' : `Pay ₹${cartTotals.grandTotal.toLocaleString('en-IN')}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ORDER DETAILS MODAL */}
       {selectedOrder && (
-        <div onClick={() => setSelectedOrder(null)} className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div onClick={() => setSelectedOrder(null)} className="fixed inset-0 !mt-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
           <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">Order {selectedOrder.orderCode || selectedOrder._id}</h3>

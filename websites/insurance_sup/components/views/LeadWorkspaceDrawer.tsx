@@ -194,7 +194,7 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
       );
       setFeedback(
         targetStage
-          ? `Stage updated to ${LEAD_STAGE_META[targetStage].label}.`
+          ? `Stage updated to ${LEAD_STAGE_META[targetStage]?.label || targetStage}.`
           : 'App lookup & quote details saved.'
       );
     } finally {
@@ -306,8 +306,8 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>{lead.source}</span>
                 <span aria-hidden="true">·</span>
-                <span className={`font-medium ${LEAD_STAGE_META[lead.stage].textClass}`}>
-                  {LEAD_STAGE_META[lead.stage].label}
+                <span className={`font-medium ${LEAD_STAGE_META[lead.stage]?.textClass || 'text-slate-700'}`}>
+                  {LEAD_STAGE_META[lead.stage]?.label || lead.stage || 'Unknown'}
                 </span>
               </div>
               <h2
@@ -349,7 +349,7 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                         : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    {LEAD_STAGE_META[stageKey].shortLabel}
+                    {LEAD_STAGE_META[stageKey]?.shortLabel || stageKey}
                   </div>
                 </div>
               );

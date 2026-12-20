@@ -4142,6 +4142,15 @@ export function InsuranceDetailsPage() {
 
   // Payment Gateway Modal & Policy Download state
   const [payModalLead, setPayModalLead] = useState(null);
+
+  useEffect(() => {
+    if (!payModalLead) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [payModalLead]);
   const [payMethod, setPayMethod] = useState('UPI');
   const [upiId, setUpiId] = useState('arjun@okhdfcbank');
   const [cardNumber, setCardNumber] = useState('');
@@ -4903,7 +4912,7 @@ export function InsuranceDetailsPage() {
                   </button>
                 </div>
 
-                <div className="p-4 space-y-4 max-h-[820px] overflow-y-auto">
+                <div className="p-4 space-y-4">
                   {downloadFeedback && (
                     <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
                       <span>{downloadFeedback}</span>
@@ -5118,14 +5127,16 @@ export function InsuranceDetailsPage() {
                                 <div className="text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-2">
                                   Amount updated by Insurance Supervisor. Complete your payment securely to start policy issuance.
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => openPaymentModal(lead)}
-                                  className="w-full py-2.5 px-4 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
-                                >
-                                  <CreditCard className="w-4 h-4" strokeWidth={1.75} />
-                                  Pay ₹{premium.toLocaleString('en-IN')} Now
-                                </button>
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => openPaymentModal(lead)}
+                                    className="w-auto py-2.5 px-6 rounded-lg bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                                  >
+                                    <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+                                    Pay ₹{premium.toLocaleString('en-IN')} Now
+                                  </button>
+                                </div>
                               </div>
                             )}
 
@@ -5172,11 +5183,12 @@ export function InsuranceDetailsPage() {
                                       </div>
                                     </div>
                                   </div>
+                                <div className="flex justify-end">
                                   <button
                                     type="button"
                                     disabled={downloadingId === (lead._id || lead.id)}
                                     onClick={() => handleDownloadPolicy(lead)}
-                                    className="w-full py-2.5 px-4 rounded-xl bg-[#0B2545] hover:bg-[#163A6B] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                    className="w-auto py-2.5 px-5 rounded-lg bg-[#0B2545] hover:bg-[#163A6B] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                                   >
                                     {downloadingId === (lead._id || lead.id) ? (
                                       <>
@@ -5190,6 +5202,7 @@ export function InsuranceDetailsPage() {
                                       </>
                                     )}
                                   </button>
+                                </div>
                                 </div>
                               </div>
                             )}
@@ -5206,15 +5219,16 @@ export function InsuranceDetailsPage() {
       </div>
 
       {/* Interactive Insurance Payment Gateway Modal */}
-      {payModalLead && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-          <div className="fixed inset-0" onClick={closePaymentModal} aria-hidden="true" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="insurance-payment-title"
-            className="relative z-10 w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
-          >
+      {payModalLead &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <div className="fixed inset-0" onClick={closePaymentModal} aria-hidden="true" />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="insurance-payment-title"
+              className="relative z-10 w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl"
+            >
             {/* Gateway Header */}
             <div className="px-5 py-4 bg-[#0B2545] text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -5494,7 +5508,8 @@ export function InsuranceDetailsPage() {
               </form>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -15,7 +15,7 @@ function ProtectedOps({ roles, children }) {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/login" element={<AuthPages mode="login" />} />
           <Route path="/profile" element={<ProtectedOps roles={['admin', 'service_sup', 'insurance_sup']}><UserProfile /></ProtectedOps>} />
