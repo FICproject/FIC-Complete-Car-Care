@@ -16,6 +16,7 @@ import {
   Bell,
   ArrowRight,
   ArrowLeft,
+  Award,
   Trash2,
   Star,
   AlertTriangle,
@@ -297,6 +298,9 @@ export function RegisterPage() {
     email: '',
     city: '',
     pincode: '',
+    altPhone: '',
+    dob: '',
+    gender: '',
     password: '',
     vehicleRegNo: '',
     fuelType: 'Petrol',
@@ -730,6 +734,50 @@ export function RegisterPage() {
                 </div>
               )}
               {errors.password && <p className="text-xs text-[#E5091B] mt-1">{errors.password}</p>}
+            </div>
+
+            {/* Alternate Contact, Date of Birth & Gender */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Alternate Contact
+                </label>
+                <input
+                  type="tel"
+                  maxLength={10}
+                  value={form.altPhone}
+                  onChange={(e) => updateField('altPhone', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  placeholder="Optional 10-digit"
+                  className={`${inputBase} px-3`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Date of Birth
+                </label>
+                <input
+                  type="date"
+                  value={form.dob}
+                  onChange={(e) => updateField('dob', e.target.value)}
+                  className={`${inputBase} px-3`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Gender
+                </label>
+                <select
+                  value={form.gender}
+                  onChange={(e) => updateField('gender', e.target.value)}
+                  className={`${inputBase} px-3 bg-white`}
+                >
+                  <option value="">Select</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                  <option value="Prefer not to say">Prefer not to say</option>
+                </select>
+              </div>
             </div>
 
             {/* Confirm Password */}
@@ -1383,9 +1431,175 @@ export function ProfilePage() {
               <Lock className="w-4 h-4" strokeWidth={1.75} />
               <span>Password &amp; Security</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditing(false);
+                setActiveTab('membership');
+              }}
+              className={`flex-1 lg:flex-none flex items-center gap-2.5 px-3.5 py-3 rounded-xl text-sm font-semibold transition cursor-pointer ${activeTab === 'membership' ? 'bg-amber-50 text-amber-800 border border-amber-300' : 'text-[#555555] hover:bg-[#F5F5F5]'
+                }`}
+            >
+              <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+              <span>Membership</span>
+            </button>
           </aside>
 
           <div className="lg:col-span-9 xl:col-span-10 space-y-5">
+            {activeTab === 'membership' && (() => {
+              let membership = null;
+              try {
+                for (let i = 0; i < localStorage.length; i += 1) {
+                  const k = localStorage.key(i) || '';
+                  if (k.toLowerCase().includes('membership')) {
+                    const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+                    if (parsed && parsed.planName) {
+                      membership = parsed;
+                      break;
+                    }
+                  }
+                }
+              } catch {
+                membership = null;
+              }
+
+              if (!membership) {
+                return (
+                  <div className="bg-white rounded-2xl border border-[#EBEBEB] p-8 text-center space-y-3">
+                    <h2 className="text-base font-bold text-[#171717]">No Active Membership</h2>
+                    <p className="text-sm text-[#666666]">Activate a Car Wash Membership from your Dashboard to unlock wash credits and VIP gold badge.</p>
+                    <Link
+                      to="/dashboard"
+                      className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-[#E5091B] text-white text-sm font-bold hover:bg-[#B80716]"
+                    >
+                      Explore Membership Plans
+                    </Link>
+                  </div>
+                );
+              }
+
+              const leftCredits = Number(membership.totalCredits || 0) - Number(membership.usedCredits || 0);
+              return (
+                <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 space-y-5 shadow-sm">
+                  {/* Header */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0B2545] to-[#0878F9] flex items-center justify-center shadow-sm">
+                        <Award className="w-5 h-5 text-amber-400" strokeWidth={2} />
+                      </div>
+                      <div>
+                        <h2 className="text-base font-extrabold text-[#0B2545]">Car Wash Membership Details</h2>
+                        <p className="text-xs text-slate-500">Active digital wash pass, availed on your account.</p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      Status: {membership.status || 'Active'}
+                    </span>
+                  </div>
+
+                  {/* Royal Blue Digital Pass Banner */}
+                  <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#071A38] via-[#0B3A7D] to-[#0878F9] p-6 text-white shadow-lg">
+                    {/* Gold left accent curve */}
+                    <div className="absolute -left-6 -top-10 w-24 h-44 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 rotate-12 opacity-90" />
+                    <div className="absolute right-0 top-0 bottom-0 w-1/2 bg-gradient-to-l from-sky-300/20 to-transparent pointer-events-none" />
+
+                    <div className="relative z-10 flex items-start justify-between gap-4">
+                      <div className="pl-2">
+                        <span className="inline-block px-3 py-1 rounded-full bg-gradient-to-r from-amber-300 to-amber-400 text-[#0B2545] text-[10px] font-extrabold uppercase tracking-wider shadow-sm">
+                          CCCP Digital Wash Pass
+                        </span>
+                        <h3 className="text-2xl sm:text-3xl font-extrabold mt-2.5 tracking-tight">
+                          {membership.planName} Plan
+                        </h3>
+                        <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-md bg-white/15 text-sky-100 text-xs font-medium">
+                          {membership.summary || 'Car Wash Membership'}
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-amber-300 to-amber-400 text-[#0B2545] text-xs font-extrabold shadow-md">
+                        <Award className="w-3.5 h-3.5" strokeWidth={2.2} />
+                        VIP
+                      </span>
+                    </div>
+
+                    <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 mt-5 border-t border-white/15 text-xs">
+                      <div className="sm:border-r sm:border-white/15 pr-3">
+                        <p className="text-sky-200/80 text-[11px]">Member</p>
+                        <p className="font-bold text-white mt-0.5">{customer?.name || 'Customer'}</p>
+                      </div>
+                      <div className="sm:border-r sm:border-white/15 pr-3">
+                        <p className="text-sky-200/80 text-[11px]">Membership ID</p>
+                        <p className="font-bold text-white mt-0.5">{membership.id}</p>
+                      </div>
+                      <div className="sm:border-r sm:border-white/15 pr-3">
+                        <p className="text-sky-200/80 text-[11px]">Purchased</p>
+                        <p className="font-bold text-white mt-0.5">{membership.purchaseDate}</p>
+                      </div>
+                      <div>
+                        <p className="text-sky-200/80 text-[11px]">Expires</p>
+                        <p className="font-bold text-white mt-0.5">{membership.expiryDate}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 4 Pastel KPI Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="rounded-2xl p-4 bg-[#EDF6FF] border border-[#DCEBFF] flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-[#0878F9]/15 flex items-center justify-center">
+                        <CreditCard className="w-4 h-4 text-[#0878F9]" strokeWidth={2} />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-500">Amount Paid</p>
+                        <p className="text-lg font-extrabold text-[#0B2545]">₹{Number(membership.price || 0).toLocaleString('en-IN')}</p>
+                      </div>
+                    </div>
+                    <div className="rounded-2xl p-4 bg-[#F3F0FF] border border-[#E4DDFF] flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-[#6944D8]/15 flex items-center justify-center">
+                        <Calendar className="w-4 h-4 text-[#6944D8]" strokeWidth={2} />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-500">Total Washes</p>
+                        <p className="text-lg font-extrabold text-[#0B2545]">{membership.totalCredits || 0}</p>
+                      </div>
+                    </div>
+                    <div className="rounded-2xl p-4 bg-[#E8F7F1] border border-[#C7EFE0] flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-[#16A675]/15 flex items-center justify-center">
+                        <CheckCircle2 className="w-4 h-4 text-[#16A675]" strokeWidth={2} />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-500">Used</p>
+                        <p className="text-lg font-extrabold text-[#0B2545]">{membership.usedCredits || 0}</p>
+                      </div>
+                    </div>
+                    <div className="rounded-2xl p-4 bg-[#FFF8E6] border border-[#FCE5A8] flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-amber-400/25 flex items-center justify-center">
+                        <CreditCard className="w-4 h-4 text-amber-700" strokeWidth={2} />
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-semibold text-slate-500">Credits Left</p>
+                        <p className="text-lg font-extrabold text-[#0B2545]">{leftCredits}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Pill Action Buttons */}
+                  <div className="flex flex-wrap gap-3 pt-1">
+                    <Link
+                      to="/book?service=Car%20Wash"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full bg-[#0B2545] hover:bg-[#163B6B] text-white text-sm font-bold shadow-sm transition"
+                    >
+                      Book Car Wash →
+                    </Link>
+                    <Link
+                      to="/dashboard"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-[#0B2545] transition"
+                    >
+                      Manage on Dashboard
+                    </Link>
+                  </div>
+                </div>
+              );
+            })()}
             {activeTab === 'details' && (
               <form
                 id="customer-profile-form"

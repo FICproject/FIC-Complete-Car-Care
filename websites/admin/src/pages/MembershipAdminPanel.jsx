@@ -1,10 +1,21 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { CreditCard, Plus, Edit3, CheckCircle2, XCircle, RefreshCw, X } from 'lucide-react';
+import { api } from '@cccp/shared-ui';
 
 function getToken() {
+  for (const store of [sessionStorage, localStorage]) {
+    try {
+      const raw = store.getItem('cccp_admin_session_v2');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.token) return parsed.token;
+      }
+    } catch {}
+  }
   return (
-    sessionStorage.getItem('cccp_admin_session_v2') ||
+    sessionStorage.getItem('cccp_admin_token') ||
     localStorage.getItem('cccp_admin_token') ||
+    sessionStorage.getItem('token') ||
     localStorage.getItem('token') ||
     ''
   );
@@ -40,19 +51,17 @@ export function MembershipAdminPanel({ role = 'admin' }) {
     setLoading(true);
     setErr('');
     try {
-      const token = getToken();
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const [pRes, bRes, mRes, rRes] = await Promise.all([
-        fetch('/api/v1/admin/membership-plans', { headers }),
-        fetch('/api/v1/supervisor/membership-bookings', { headers }),
-        fetch('/api/v1/admin/memberships', { headers }),
-        fetch('/api/v1/admin/membership-redemptions', { headers }),
+        api.get('/admin/membership-plans').catch((e) => ({ data: null, error: e })),
+        api.get('/supervisor/membership-bookings').catch(() => ({ data: null })),
+        api.get('/admin/memberships').catch(() => ({ data: null })),
+        api.get('/admin/membership-redemptions').catch(() => ({ data: null })),
       ]);
-      const pJson = await pRes.json().catch(() => null);
-      const bJson = await bRes.json().catch(() => null);
-      const mJson = await mRes.json().catch(() => null);
-      const rJson = await rRes.json().catch(() => null);
-      if (pRes.ok && pJson?.success) setPlans(Array.isArray(pJson.data) ? pJson.data : []);
+      if (pRes?.data) setPlans(Array.isArray(pRes.data) ? pRes.data : (pRes.data?.data || []));
+      else if (pRes?.error) setErr(pRes.error?.message || 'Failed to load membership plans');
+      if (bRes?.data) setBookings(Array.isArray(bRes.data) ? bRes.data : (bRes.data?.data || []));
+      if (mRes?.data) setMemberships(Array.isArray(mRes.data) ? mRes.data : (mRes.data?.data || []));
+      if (rRes?.data) setRedemptions(Array.isArray(rRes.data) ? rRes.data : (rRes.data?.data || []));
       if (bRes.ok && bJson?.success) setBookings(Array.isArray(bJson.data) ? bJson.data : []);
       if (mRes.ok && mJson?.success) setMemberships(Array.isArray(mJson.data) ? mJson.data : []);
       if (rRes.ok && rJson?.success) setRedemptions(Array.isArray(rJson.data) ? rJson.data : []);
@@ -122,57 +131,36 @@ export function MembershipAdminPanel({ role = 'admin' }) {
         isActive: Boolean(form.isActive),
         termsAndConditions: form.termsAndConditions,
       };
-      const url = editingPlan
-        ? `/api/v1/admin/membership-plans/${editingPlan._id}`
-        : '/api/v1/admin/membership-plans';
-      const res = await fetch(url, {
-        method: editingPlan ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        setErr(json?.message || 'Failed to save plan');
-        return;
+      const path = editingPlan
+        ? `/admin/membership-plans/${editingPlan._id}`
+        : '/admin/membership-plans';
+      if (editingPlan) {
+        await api.put(path, payload);
+      } else {
+        await api.post(path, payload);
       }
       setModalOpen(false);
       setMsg(editingPlan ? 'Membership plan updated.' : 'Membership plan created.');
       await loadAll();
-    } catch {
-      setErr('Network error while saving plan.');
+    } catch (e) {
+      setErr(e?.response?.data?.message || e?.message || 'Failed to save plan');
     } finally {
       setSaving(false);
     }
   };
 
   const togglePlanStatus = async (p) => {
-    const token = getToken();
-    await fetch(`/api/v1/admin/membership-plans/${p._id}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ isActive: !p.isActive }),
-    });
+    await api.patch(`/admin/membership-plans/${p._id}/status`, { isActive: !p.isActive });
     await loadAll();
   };
 
   const approveBooking = async (b) => {
-    const token = getToken();
-    const res = await fetch(`/api/v1/membership-bookings/${b._id}/approve`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success) {
+    try {
+      await api.post(`/membership-bookings/${b._id}/approve`, {});
       setMsg(`Approved ${b.bookingId} and deducted 1 credit.`);
       await loadAll();
-    } else {
-      setErr(json?.message || 'Failed to approve booking.');
+    } catch (e) {
+      setErr(e?.response?.data?.message || e?.message || 'Failed to approve booking.');
     }
   };
 
@@ -223,8 +211,14 @@ export function MembershipAdminPanel({ role = 'admin' }) {
         {[
           { id: 'plans', label: `Plans (${plans.length})` },
           { id: 'memberships', label: `Customer Memberships (${memberships.length})` },
-          { id: 'bookings', label: `Membership Bookings (${bookings.length})` },
-          { id: 'redemptions', label: `Redemptions (${redemptions.length})` },
+          {
+            id: 'pending_renewal',
+            label: `Pending Renewal (${memberships.filter((m) => {
+              if (!m.expiryDate && !m.endDate) return false;
+              const exp = new Date(m.expiryDate || m.endDate).getTime();
+              return Number.isFinite(exp) && exp <= Date.now() + 6 * 24 * 60 * 60 * 1000;
+            }).length})`,
+          },
         ].map((t) => (
           <button
             key={t.id}
@@ -288,6 +282,51 @@ export function MembershipAdminPanel({ role = 'admin' }) {
           ))}
         </div>
         )
+      ) : tab === 'pending_renewal' ? (
+        (() => {
+          const renewalList = memberships.filter((m) => {
+            if (!m.expiryDate && !m.endDate) return false;
+            const exp = new Date(m.expiryDate || m.endDate).getTime();
+            return Number.isFinite(exp) && exp <= Date.now() + 6 * 24 * 60 * 60 * 1000;
+          });
+          return renewalList.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+              <p className="text-sm font-bold text-slate-800">No Pending Renewals</p>
+              <p className="text-xs text-slate-500">All customer memberships that are expired or expiring within 6 days will appear here.</p>
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                  <tr>
+                    <th className="p-3 text-left">Customer</th>
+                    <th className="p-3 text-left">Plan</th>
+                    <th className="p-3 text-left">Expiry Date</th>
+                    <th className="p-3 text-left">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {renewalList.map((m) => {
+                    const exp = new Date(m.expiryDate || m.endDate);
+                    const isExpired = exp.getTime() < Date.now();
+                    return (
+                      <tr key={m._id || m.id} className="border-t border-slate-100">
+                        <td className="p-3 font-semibold text-slate-800">{m.customerId?.name || m.customerName || 'Customer'}</td>
+                        <td className="p-3 text-slate-600">{m.planId?.name || m.planName || 'Membership'}</td>
+                        <td className="p-3 text-slate-600">{exp.toLocaleDateString('en-IN')}</td>
+                        <td className="p-3">
+                          <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${isExpired ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                            {isExpired ? 'Expired' : 'Expiring Soon'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()
       ) : tab === 'bookings' ? (
         <div className="space-y-2">
           {bookings.length === 0 ? (
@@ -351,18 +390,25 @@ export function MembershipAdminPanel({ role = 'admin' }) {
           )}
         </div>
       ) : (
-        <div className="space-y-2">
-          {memberships.map((m) => (
-            <div key={m._id} className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div>
-                <p className="font-bold text-[#0F172A]">{m.membershipId} • {m.planSnapshot?.name}</p>
-                <p className="text-slate-500">
-                  {m.customerId?.name || 'Customer'} ({m.customerId?.mobile || ''}) • Remaining: {m.remainingCredits?.exteriorWash ?? 0} Ext / {m.remainingCredits?.interiorCleaning ?? 0} Int
-                </p>
-              </div>
-              <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 font-semibold">{m.status}</span>
+        <div className="space-y-3">
+          {memberships.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+              <p className="text-sm font-bold text-slate-800">No Customer Memberships Found</p>
+              <p className="text-xs text-slate-500">Customers who activate a Car Wash Membership will appear here with their plan, remaining credits, and status.</p>
             </div>
-          ))}
+          ) : (
+            memberships.map((m) => (
+              <div key={m._id} className="bg-white rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50/40 to-white p-4 flex flex-wrap items-center justify-between gap-3 text-xs shadow-sm">
+                <div>
+                  <p className="font-bold text-[#0F172A]">{m.membershipId} • {m.planSnapshot?.name || m.planName || 'Membership'}</p>
+                  <p className="text-slate-500 mt-0.5">
+                    {m.customerId?.name || m.customerName || 'Customer'} ({m.customerId?.phone || m.customerId?.mobile || ''}) • Remaining: {m.remainingCredits?.exteriorWash ?? 0} Ext / {m.remainingCredits?.interiorCleaning ?? 0} Int
+                  </p>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-amber-400/25 border border-amber-400 text-amber-900 font-bold">{m.status || 'Active'}</span>
+              </div>
+            ))
+          )}
         </div>
       )}
 

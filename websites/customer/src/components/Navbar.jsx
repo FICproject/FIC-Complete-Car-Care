@@ -34,6 +34,37 @@ export default function Navbar() {
   const { isAuthenticated, customer, notifications, logout } = useCustomer();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [hasActiveMembership, setHasActiveMembership] = useState(false);
+
+  useEffect(() => {
+    const checkMembership = () => {
+      try {
+        let active = false;
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i) || '';
+          if (k.toLowerCase().includes('membership')) {
+            const raw = localStorage.getItem(k);
+            if (raw && raw.includes('"Active"')) {
+              active = true;
+              break;
+            }
+          }
+        }
+        setHasActiveMembership(active);
+      } catch {
+        setHasActiveMembership(false);
+      }
+    };
+    checkMembership();
+    window.addEventListener('storage', checkMembership);
+    window.addEventListener('focus', checkMembership);
+    const timer = setInterval(checkMembership, 1500);
+    return () => {
+      window.removeEventListener('storage', checkMembership);
+      window.removeEventListener('focus', checkMembership);
+      clearInterval(timer);
+    };
+  }, []);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifList, setNotifList] = useState(() => getNotifications());
   const [activeSection, setActiveSection] = useState('home');
@@ -388,14 +419,26 @@ export default function Navbar() {
                 <div className="relative" ref={dropdownRef}>
                   <button
                     onClick={() => setDropdownOpen((o) => !o)}
-                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-neutral-100 hover:bg-neutral-200 border border-neutral-200"
+                    className={`flex items-center gap-2.5 px-3 py-1.5 rounded-full border transition ${
+                      hasActiveMembership
+                        ? 'bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 border-amber-400 shadow-sm hover:from-amber-200 hover:to-amber-200'
+                        : 'bg-neutral-100 hover:bg-neutral-200 border-neutral-200'
+                    }`}
                   >
-                    <div className="w-7 h-7 rounded-full bg-[#E5091B] text-white text-xs font-bold flex items-center justify-center">
+                    <div
+                      className={`w-7 h-7 rounded-full text-white text-xs font-bold flex items-center justify-center ${
+                        hasActiveMembership
+                          ? 'bg-gradient-to-br from-amber-500 to-yellow-600 ring-2 ring-amber-300'
+                          : 'bg-[#E5091B]'
+                      }`}
+                    >
                       {customer.avatarInitials}
                     </div>
-                    <span className="text-sm font-semibold text-[#171717]">Profile</span>
-                    {unreadCount > 0 && <span className="w-2 h-2 rounded-full bg-[#E5091B]" />}
-                    <ChevronDown className="w-4 h-4 text-neutral-500" strokeWidth={1.75} />
+                    <span className={`text-sm font-semibold ${hasActiveMembership ? 'text-amber-900' : 'text-[#171717]'}`}>
+                      Profile
+                    </span>
+                    {unreadCount > 0 && <span className={`w-2 h-2 rounded-full ${hasActiveMembership ? 'bg-amber-600' : 'bg-[#E5091B]'}`} />}
+                    <ChevronDown className={`w-4 h-4 ${hasActiveMembership ? 'text-amber-700' : 'text-neutral-500'}`} strokeWidth={1.75} />
                   </button>
 
                   {dropdownOpen && (

@@ -51,10 +51,7 @@ const DEFAULT_PLANS = [
 ];
 
 async function ensureDefaultPlans() {
-  const count = await MembershipPlan.countDocuments();
-  if (count === 0) {
-    await MembershipPlan.insertMany(DEFAULT_PLANS);
-  }
+  // Auto-seeding disabled so admin-deleted plans stay deleted
 }
 
 function addDuration(date, duration, unit = 'months') {

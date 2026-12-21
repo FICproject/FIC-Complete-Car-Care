@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
@@ -83,7 +83,63 @@ export default function DashboardPage() {
   });
 
   const [selectedPlan, setSelectedPlan] = useState(null);
+  const [membershipPlans, setMembershipPlans] = useState([]);
+  const [plansLoading, setPlansLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const loadPlans = () => {
+      fetch('/api/v1/membership-plans')
+        .then((r) => r.json())
+        .then((res) => {
+          if (!active) return;
+          const list = Array.isArray(res?.data)
+            ? res.data
+            : Array.isArray(res?.plans)
+            ? res.plans
+            : Array.isArray(res)
+            ? res
+            : [];
+          const activePlans = list
+            .filter((p) => p.isActive !== false)
+            .map((p) => {
+              const ext = Number(p.serviceCredits?.exteriorWash ?? 0);
+              const intl = Number(p.serviceCredits?.interiorCleaning ?? 0);
+              const dur = Number(p.duration || p.durationMonths || 1);
+              return {
+                id: p._id || p.id,
+                name: p.name,
+                price: Number(p.price || 0),
+                durationMonths: dur,
+                durationLabel: `${dur} ${dur === 1 ? 'Month' : 'Months'}`,
+                totalCredits: ext + intl,
+                summary:
+                  p.description ||
+                  [ext ? `${ext} Exterior Washes` : '', intl ? `${intl} Interior Cleaning Sessions` : '']
+                    .filter(Boolean)
+                    .join(' & ') ||
+                  'Car Wash Membership',
+              };
+            });
+          setMembershipPlans(activePlans);
+        })
+        .catch(() => {
+          if (active) setMembershipPlans([]);
+        })
+        .finally(() => {
+          if (active) setPlansLoading(false);
+        });
+    };
+    loadPlans();
+    window.addEventListener('focus', loadPlans);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', loadPlans);
+    };
+  }, []);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [gatewayMethod, setGatewayMethod] = useState('UPI');
+  const [gatewayProcessing, setGatewayProcessing] = useState(false);
   const [toast, setToast] = useState('');
 
   const showToast = (msg) => {
@@ -267,36 +323,42 @@ export default function DashboardPage() {
           {membership ? (
             <div className="grid lg:grid-cols-3 gap-6 items-stretch">
               {/* Digital Membership Card */}
-              <div className="lg:col-span-2 bg-gradient-to-br from-[#171717] via-[#262626] to-[#171717] text-white rounded-2xl p-6 flex flex-col justify-between space-y-5 shadow-lg">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-[11px] uppercase tracking-widest text-red-400 font-bold">
+              <div className="lg:col-span-2 relative overflow-hidden bg-gradient-to-r from-[#071A38] via-[#0B3A7D] to-[#0878F9] text-white rounded-2xl p-6 flex flex-col justify-between space-y-5 shadow-lg">
+                {/* Gold left accent curve */}
+                <div className="absolute -left-6 -top-10 w-24 h-44 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 rotate-12 opacity-90" />
+                <div className="absolute right-0 top-0 bottom-0 w-1/2 bg-gradient-to-l from-sky-300/20 to-transparent pointer-events-none" />
+
+                <div className="relative z-10 flex items-start justify-between gap-4">
+                  <div className="pl-2">
+                    <span className="inline-block px-3 py-1 rounded-full bg-gradient-to-r from-amber-300 to-amber-400 text-[#0B2545] text-[10px] font-extrabold uppercase tracking-wider shadow-sm">
                       CCCP Digital Wash Pass
-                    </p>
-                    <h3 className="text-xl font-extrabold mt-1">{membership.planName} Plan</h3>
-                    <p className="text-xs text-neutral-300 mt-0.5">{membership.summary}</p>
+                    </span>
+                    <h3 className="text-2xl font-extrabold mt-2.5 tracking-tight">{membership.planName} Plan</h3>
+                    <span className="inline-block mt-1.5 px-2.5 py-0.5 rounded-md bg-white/15 text-sky-100 text-xs font-medium">
+                      {membership.summary}
+                    </span>
                   </div>
-                  <div className="bg-white text-[#171717] p-2.5 rounded-xl flex flex-col items-center">
+                  <div className="bg-white text-[#0B2545] p-2.5 rounded-xl flex flex-col items-center shadow-md">
                     <QrCode className="w-12 h-12" strokeWidth={1.5} />
-                    <span className="text-[9px] font-bold mt-1">SCAN AT HUB</span>
+                    <span className="text-[9px] font-extrabold mt-1">SCAN AT HUB</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t border-white/10 pt-4">
-                  <div>
-                    <p className="text-neutral-400">Member</p>
+                <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t border-white/15 pt-4">
+                  <div className="sm:border-r sm:border-white/15 pr-2">
+                    <p className="text-sky-200/80 text-[11px]">Member</p>
                     <p className="font-bold truncate">{customer?.name}</p>
                   </div>
-                  <div>
-                    <p className="text-neutral-400">Membership ID</p>
+                  <div className="sm:border-r sm:border-white/15 pr-2">
+                    <p className="text-sky-200/80 text-[11px]">Membership ID</p>
                     <p className="font-mono font-bold">{membership.id}</p>
                   </div>
-                  <div>
-                    <p className="text-neutral-400">Purchased</p>
+                  <div className="sm:border-r sm:border-white/15 pr-2">
+                    <p className="text-sky-200/80 text-[11px]">Purchased</p>
                     <p className="font-bold">{membership.purchaseDate}</p>
                   </div>
                   <div>
-                    <p className="text-neutral-400">Expires</p>
+                    <p className="text-sky-200/80 text-[11px]">Expires</p>
                     <p className="font-bold">{membership.expiryDate}</p>
                   </div>
                 </div>
@@ -337,9 +399,11 @@ export default function DashboardPage() {
                   </button>
                   <button
                     onClick={() => {
-                      const plan = MEMBERSHIP_PLANS.find((p) => p.id === membership.planId) || MEMBERSHIP_PLANS[0];
-                      setSelectedPlan(plan);
-                      setShowPaymentModal(true);
+                      const plan = membershipPlans.find((p) => p.id === membership.planId) || membershipPlans[0];
+                      if (plan) {
+                        setSelectedPlan(plan);
+                        setShowPaymentModal(true);
+                      }
                     }}
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E5E5E5] bg-white text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
                   >
@@ -349,9 +413,14 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
+          ) : membershipPlans.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-[#FAFAFA] p-8 text-center">
+              <p className="text-sm font-semibold text-[#171717]">No membership plans available right now.</p>
+              <p className="text-xs text-[#666666] mt-1">Check back soon for active Car Wash Membership plans.</p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {MEMBERSHIP_PLANS.map((plan) => (
+              {membershipPlans.map((plan) => (
                 <div
                   key={plan.id}
                   className="border border-[#EBEBEB] rounded-2xl p-5 flex flex-col justify-between hover:border-[#E5091B] transition-colors"
@@ -486,34 +555,83 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Membership Payment Modal */}
+      {/* Membership Payment Gateway Modal */}
       {showPaymentModal &&
         selectedPlan &&
         createPortal(
-          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-extrabold text-[#171717]">
-                  Activate {selectedPlan.name} Membership
-                </h3>
-                <button onClick={() => setShowPaymentModal(false)}>
-                  <X className="w-5 h-5 text-[#666666]" strokeWidth={1.75} />
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200">
+              {/* Gateway Header */}
+              <div className="bg-gradient-to-r from-[#0B2545] to-[#163B6B] px-6 py-4 flex items-center justify-between text-white">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-amber-300">FIC Secure Pay</p>
+                  <h3 className="text-base font-extrabold">
+                    {selectedPlan.name} Membership
+                  </h3>
+                </div>
+                <button
+                  onClick={() => { if (!gatewayProcessing) setShowPaymentModal(false); }}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 transition"
+                >
+                  <X className="w-4 h-4 text-white" strokeWidth={2} />
                 </button>
               </div>
-              <div className="bg-[#FAFAFA] p-4 rounded-xl border border-[#EBEBEB] space-y-1 text-xs">
-                <p className="font-bold text-[#171717]">{selectedPlan.summary}</p>
-                <p className="text-[#666666]">Validity: {selectedPlan.durationLabel}</p>
-                <p className="text-lg font-extrabold text-[#E5091B] pt-1">
-                  Total Payable: ₹{selectedPlan.price.toLocaleString('en-IN')}
+
+              <div className="p-6 space-y-4">
+                {/* Summary */}
+                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center justify-between">
+                  <div className="text-xs space-y-0.5">
+                    <p className="font-bold text-slate-900">{selectedPlan.summary}</p>
+                    <p className="text-slate-500">Validity: {selectedPlan.durationLabel}</p>
+                  </div>
+                  <p className="text-xl font-extrabold text-[#0B2545]">
+                    ₹{selectedPlan.price.toLocaleString('en-IN')}
+                  </p>
+                </div>
+
+                {/* Payment Method Picker */}
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-slate-700">Choose Payment Method</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {['UPI', 'Card', 'Net Banking', 'Wallet'].map((method) => (
+                      <button
+                        key={method}
+                        type="button"
+                        disabled={gatewayProcessing}
+                        onClick={() => setGatewayMethod(method)}
+                        className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition ${
+                          gatewayMethod === method
+                            ? 'border-[#0B2545] bg-[#EDF6FF] text-[#0B2545]'
+                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {method}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Action Button */}
+                <button
+                  disabled={gatewayProcessing}
+                  onClick={() => {
+                    setGatewayProcessing(true);
+                    setTimeout(() => {
+                      handleActivateMembership(selectedPlan);
+                      setGatewayProcessing(false);
+                    }, 900);
+                  }}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#0B2545] to-[#0878F9] hover:opacity-95 disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg transition"
+                >
+                  <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+                  {gatewayProcessing
+                    ? 'Processing Payment...'
+                    : `Pay ₹${selectedPlan.price.toLocaleString('en-IN')} via ${gatewayMethod}`}
+                </button>
+                <p className="text-[11px] text-center text-slate-400">
+                  Secured by FIC Payment Gateway • Instant activation
                 </p>
               </div>
-              <button
-                onClick={() => handleActivateMembership(selectedPlan)}
-                className="w-full py-3 rounded-xl bg-[#E5091B] hover:bg-[#B80716] text-white text-sm font-bold flex items-center justify-center gap-2"
-              >
-                <CreditCard className="w-4 h-4" strokeWidth={1.75} />
-                Pay ₹{selectedPlan.price.toLocaleString('en-IN')} & Activate
-              </button>
             </div>
           </div>,
           document.body

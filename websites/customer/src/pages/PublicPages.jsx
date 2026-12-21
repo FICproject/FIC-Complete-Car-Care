@@ -1071,13 +1071,13 @@ export function ServicesPage() {
       <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14">
         <h1 className="text-3xl font-extrabold text-[#171717] mb-6">Our Car Care Services</h1>
         <div className="bg-white p-4 rounded-2xl border border-slate-200 mb-8 flex flex-col md:flex-row gap-4 justify-between">
-          <div className="relative w-full md:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search services..." className="w-full pl-10 pr-4 py-2 rounded-xl border text-sm" />
+          <div className="relative w-full md:w-64 shrink-0 flex items-center">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search services..." className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-[#E5091B]" />
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 overflow-x-auto">
             {categories.map((cat) => (
-              <button key={cat} onClick={() => setCategory(cat)} className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${category === cat ? 'bg-[#E5091B] text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+              <button key={cat} onClick={() => setCategory(cat)} className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${category === cat ? 'bg-[#E5091B] text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
                 {cat}
               </button>
             ))}

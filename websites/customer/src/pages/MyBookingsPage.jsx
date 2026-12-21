@@ -751,12 +751,34 @@ export default function MyBookingsPage() {
                         <p className="font-bold text-[#171717]">Total Service Amount: ₹{total.toLocaleString('en-IN')}</p>
                         {paid > 0 && (
                           <p className="text-emerald-700 font-semibold">
-                            Advance Paid (25%): ₹{paid.toLocaleString('en-IN')} (Paid via {detailBooking.paymentMethod || 'UPI'})
+                            {paid >= total ? 'Amount Paid (100%)' : 'Advance Paid (25%)'}: ₹{paid.toLocaleString('en-IN')} (Paid via {detailBooking.paymentMethod || 'UPI'})
                           </p>
                         )}
                         <p className="text-[#555555]">
                           Remaining Balance (75% — Pay After Work Completion): ₹{due.toLocaleString('en-IN')}
                         </p>
+                        {String(detailBooking.status || '').toLowerCase() === 'cancelled' && total > 0 && (() => {
+                          const advPaid = Math.min(paid || Math.round(total * 0.25), Math.round(total * 0.25));
+                          const fee = Math.round(advPaid * 0.25);
+                          const refund = advPaid - fee;
+                          return (
+                            <div className="mt-2 pt-2 border-t border-rose-200 bg-rose-50/70 p-3 rounded-lg space-y-1">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Cancellation Refund Breakdown</p>
+                              <p className="text-xs text-slate-700 flex justify-between">
+                                <span>Advance Paid (25%)</span>
+                                <span className="font-semibold text-slate-900">₹{advPaid.toLocaleString('en-IN')}</span>
+                              </p>
+                              <p className="text-xs text-slate-700 flex justify-between">
+                                <span>Processing Fee (25% of Advance)</span>
+                                <span className="font-semibold text-rose-700">-₹{fee.toLocaleString('en-IN')}</span>
+                              </p>
+                              <p className="text-xs font-extrabold text-emerald-700 flex justify-between pt-1 border-t border-rose-200/70">
+                                <span>Refund Amount to You</span>
+                                <span>₹{refund.toLocaleString('en-IN')}</span>
+                              </p>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 
