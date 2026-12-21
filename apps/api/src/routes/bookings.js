@@ -573,18 +573,22 @@ router.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer
 
 router.patch('/bookings/:id/submit-qc', authorizeRoles('technician'), async (req, res) => {
   try {
-    const { afterPhotoUrl, qcChecklist } = req.body;
+    const { afterPhotoUrl, qcChecklist, qcNotes } = req.body;
     const booking = await ServiceBooking.findOneAndUpdate(
       { _id: req.params.id, assignedTechId: req.user._id },
       {
         afterPhotoUrl: afterPhotoUrl || 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=600&q=80',
         qcChecklist: qcChecklist || { exteriorWash: true, interiorVac: true, glassMirrors: true, tyresWheels: true, zeroScratches: true },
-        status: 'qc_pending',
+        qcNotes: qcNotes || '',
+        qcStatus: 'approved',
+        status: 'completed',
+        completedAt: new Date(),
       },
       { new: true }
     );
     if (!booking) return fail(res, 'Booking not found', 404);
-    return ok(res, 'Submitted for Service Supervisor QC', booking);
+    await notify(booking.customerId, 'Service Completed', `Your service for booking ${booking.bookingCode} is completed!`, 'booking', booking._id);
+    return ok(res, 'Service completed and QC submitted', booking);
   } catch (err) {
     return fail(res, err.message, 500);
   }

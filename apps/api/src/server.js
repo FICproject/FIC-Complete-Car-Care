@@ -42,13 +42,13 @@ app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/franchise', franchiseRoutes);
 app.use('/api/v1/notifications', notificationsRoutes);
 app.use('/api/v1/services', servicesRoutes);
+app.use('/api/v1', membershipsRoutes);
 app.use('/api/v1', emergencyRoutes);
 app.use('/api/v1', bookingsRoutes);
 app.use('/api/v1', insuranceRoutes);
 app.use('/api/v1/insurance/daily-reports', insuranceDailyReportsRoutes);
 app.use('/api/insurance/daily-reports', insuranceDailyReportsRoutes);
 app.use('/api/v1', storeRoutes);
-app.use('/api/v1', membershipsRoutes);
 
 app.use('/api', (err, req, res, next) => {
   if (

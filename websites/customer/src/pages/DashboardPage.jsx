@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
@@ -83,6 +83,60 @@ export default function DashboardPage() {
   });
 
   const [selectedPlan, setSelectedPlan] = useState(null);
+  const [membershipPlans, setMembershipPlans] = useState([]);
+  const [plansLoading, setPlansLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const loadPlans = () => {
+      fetch('/api/v1/membership-plans')
+        .then((r) => r.json())
+        .then((res) => {
+          if (!active) return;
+          const list = Array.isArray(res?.data)
+            ? res.data
+            : Array.isArray(res?.plans)
+            ? res.plans
+            : Array.isArray(res)
+            ? res
+            : [];
+          const activePlans = list
+            .filter((p) => p.isActive !== false)
+            .map((p) => {
+              const ext = Number(p.serviceCredits?.exteriorWash ?? 0);
+              const intl = Number(p.serviceCredits?.interiorCleaning ?? 0);
+              const dur = Number(p.duration || p.durationMonths || 1);
+              return {
+                id: p._id || p.id,
+                name: p.name,
+                price: Number(p.price || 0),
+                durationMonths: dur,
+                durationLabel: `${dur} ${dur === 1 ? 'Month' : 'Months'}`,
+                totalCredits: ext + intl,
+                summary:
+                  p.description ||
+                  [ext ? `${ext} Exterior Washes` : '', intl ? `${intl} Interior Cleaning Sessions` : '']
+                    .filter(Boolean)
+                    .join(' & ') ||
+                  'Car Wash Membership',
+              };
+            });
+          setMembershipPlans(activePlans);
+        })
+        .catch(() => {
+          if (active) setMembershipPlans([]);
+        })
+        .finally(() => {
+          if (active) setPlansLoading(false);
+        });
+    };
+    loadPlans();
+    window.addEventListener('focus', loadPlans);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', loadPlans);
+    };
+  }, []);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -337,9 +391,11 @@ export default function DashboardPage() {
                   </button>
                   <button
                     onClick={() => {
-                      const plan = MEMBERSHIP_PLANS.find((p) => p.id === membership.planId) || MEMBERSHIP_PLANS[0];
-                      setSelectedPlan(plan);
-                      setShowPaymentModal(true);
+                      const plan = membershipPlans.find((p) => p.id === membership.planId) || membershipPlans[0];
+                      if (plan) {
+                        setSelectedPlan(plan);
+                        setShowPaymentModal(true);
+                      }
                     }}
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E5E5E5] bg-white text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
                   >
@@ -349,9 +405,14 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
+          ) : membershipPlans.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E2E8F0] bg-[#FAFAFA] p-8 text-center">
+              <p className="text-sm font-semibold text-[#171717]">No membership plans available right now.</p>
+              <p className="text-xs text-[#666666] mt-1">Check back soon for active Car Wash Membership plans.</p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {MEMBERSHIP_PLANS.map((plan) => (
+              {membershipPlans.map((plan) => (
                 <div
                   key={plan.id}
                   className="border border-[#EBEBEB] rounded-2xl p-5 flex flex-col justify-between hover:border-[#E5091B] transition-colors"
