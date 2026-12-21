@@ -14,6 +14,6 @@ export default {
   },
   server: {
     port: 5177,
-    proxy: { '/api': { target: 'http://localhost:3000', changeOrigin: true } },
+    proxy: { '/api': { target: 'http://localhost:5000', changeOrigin: true } },
   },
 };

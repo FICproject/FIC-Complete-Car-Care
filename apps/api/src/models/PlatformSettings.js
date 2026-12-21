@@ -4,6 +4,8 @@ const platformSettingsSchema = new mongoose.Schema(
   {
     singletonKey: { type: String, default: 'global_config', unique: true },
     settlementHoldDays: { type: Number, min: 2, max: 3, default: 3 },
+    defaultCommissionRate: { type: Number, min: 0, max: 100, default: 10 },
+    autoPayoutEnabled: { type: Boolean, default: false },
     techReferralConfig: {
       isEnabled: { type: Boolean, default: true },
       rewardMode: { type: String, enum: ['fixed', 'tiered_by_policy'], default: 'fixed' },

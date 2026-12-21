@@ -87,6 +87,18 @@ export function AdminPortal() {
   const [pincodes, setPincodes] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [settlements, setSettlements] = useState([]);
+  const [settlementTab, setSettlementTab] = useState('ready');
+  const [expandedGarage, setExpandedGarage] = useState(null);
+  const [autoPayoutEnabled, setAutoPayoutEnabled] = useState(() => localStorage.getItem('fic_cccp_auto_payout') === 'true');
+  const [holdDaysSetting, setHoldDaysSetting] = useState(() => Number(localStorage.getItem('fic_cccp_hold_days')) === 2 ? 2 : 3);
+  const [commissionRate, setCommissionRate] = useState(() => {
+    const saved = Number(localStorage.getItem('fic_cccp_commission_rate'));
+    return Number.isFinite(saved) && saved >= 0 && saved <= 100 ? saved : 15;
+  });
+  const [commissionInput, setCommissionInput] = useState(() => {
+    const saved = Number(localStorage.getItem('fic_cccp_commission_rate'));
+    return Number.isFinite(saved) && saved >= 0 && saved <= 100 ? saved : 15;
+  });
   const [ledgerData, setLedgerData] = useState({ settlementHoldDays: 3, kpis: {}, entries: [] });
   const [ledgerFilter, setLedgerFilter] = useState('all');
   const [ledgerSearch, setLedgerSearch] = useState('');
@@ -1666,6 +1678,7 @@ export function AdminPortal() {
           if (ledgerFilter === 'debit') return e.direction === 'debit';
           if (ledgerFilter === 'holding') return e.settlementStatus === 'holding_window';
           if (ledgerFilter === 'ready') return e.settlementStatus === 'ready_for_dispatch';
+          if (ledgerFilter === 'refunds') return e.category === 'customer_refund' || e.settlementStatus === 'refunded';
           return true;
         });
 
@@ -1745,6 +1758,7 @@ export function AdminPortal() {
                     { id: 'debit', label: 'Debits (Payouts Out)' },
                     { id: 'holding', label: 'In 2–3 Day Hold' },
                     { id: 'ready', label: 'Ready to Dispatch' },
+                    { id: 'refunds', label: 'Refunds' },
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -1834,7 +1848,15 @@ export function AdminPortal() {
                             {e.direction === 'credit' ? 'CREDIT +' : 'DEBIT -'}
                           </span>
                         </td>
-                        <td className="p-3">{e.category.replace('_', ' ')} • <strong>{e.referenceCode}</strong></td>
+                        <td className="p-3">
+                          {e.category.replace('_', ' ')} • <strong>{e.referenceCode}</strong>
+                          {e.paymentStage === 'ADVANCE_25' && (
+                            <span className="ml-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">25% Advance</span>
+                          )}
+                          {e.paymentStage === 'BALANCE_75' && (
+                            <span className="ml-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">75% Balance</span>
+                          )}
+                        </td>
                         <td className="p-3">{e.franchiseId?.garageName || e.userId?.name || 'FIC'}</td>
                         <td className="p-3 font-semibold">{formatInr(e.grossAmount)}</td>
                         <td className="p-3 text-slate-500">{formatInr(e.royaltyAmount)}</td>
@@ -1850,7 +1872,7 @@ export function AdminPortal() {
                             onClick={() => { setLedgerDrawer(e); setDispatchUtr(''); }}
                             className="px-3 py-1 rounded bg-[#0F294A] text-white font-semibold"
                           >
-                            {e.settlementStatus === 'ready_for_dispatch' ? 'Dispatch' : 'Inspect'}
+                            Inspect
                           </button>
                         </td>
                       </tr>
@@ -1864,33 +1886,269 @@ export function AdminPortal() {
         );
       })()}
 
-      {/* 4. ROYALTY & SETTLEMENTS */}
-      {path === '/admin/settlements' && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold text-base text-slate-900">Franchise Settlements & Royalty Deductions</h2>
-            <ViewToggle pageKey="settlements" />
-          </div>
-          <div className={getViewMode('settlements') === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'space-y-3'}>
-            {settlements.map((s, idx) => (
-              <div key={s._id} className={`p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 transition bg-white flex ${getViewMode('settlements') === 'grid' ? 'flex-col justify-between' : 'flex-col sm:flex-row sm:items-center justify-between'} gap-2 text-sm`}>
-                <div>
-                  <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
-                  <span className="font-bold">{s.bookingId?.bookingCode}</span> • {s.franchiseId?.garageName} • Gross: ₹{s.royaltyBreakdown?.grossAmount} • Royalty: ₹{s.royaltyBreakdown?.companyRoyalty} • <strong>Net Payable: ₹{s.royaltyBreakdown?.franchisePayable}</strong>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusBadge status={s.settlementStatus} />
-                  {s.settlementStatus === 'ready_for_payout' && (
-                    <button onClick={() => handleReleaseSettlement(s._id)} className="px-3 py-1.5 rounded bg-[#0F294A] text-white text-xs font-semibold">
-                      Release Payout
-                    </button>
-                  )}
-                </div>
+      {/* 4. ROYALTY & SETTLEMENTS — CONSOLIDATED PAYOUT HUB */}
+      {path === '/admin/settlements' && (() => {
+        const readyItems = settlements.filter((s) => s.settlementStatus === 'ready_for_payout');
+        const pendingItems = settlements.filter((s) => s.settlementStatus !== 'ready_for_payout' && s.settlementStatus !== 'settled');
+
+        // Group eligible payouts by Garage / Franchise Owner using saved DB snapshot amounts
+        const garageMap = new Map();
+        readyItems.forEach((s) => {
+          const gid = s.franchiseId?._id || s.franchiseId || 'unknown';
+          const gname = s.franchiseId?.garageName || 'Unknown Garage';
+          if (!garageMap.has(gid)) {
+            garageMap.set(gid, { id: gid, name: gname, items: [], totalGross: 0, totalRoyalty: 0, totalNet: 0 });
+          }
+          const grp = garageMap.get(gid);
+          const gross = Number(s.royaltyBreakdown?.grossAmount || 0);
+          const royalty = Number(s.royaltyBreakdown?.companyRoyalty ?? Math.round((gross * commissionRate) / 100));
+          const net = Number(s.royaltyBreakdown?.franchisePayable ?? (gross - royalty));
+          grp.items.push({ ...s, _gross: gross, _royalty: royalty, _net: net });
+          grp.totalGross += gross;
+          grp.totalRoyalty += royalty;
+          grp.totalNet += net;
+        });
+        const consolidatedGarages = Array.from(garageMap.values());
+
+        // Overall garage summary (all non-settled settlements grouped by garage)
+        const allGarageMap = new Map();
+        settlements.forEach((s) => {
+          const gid = s.franchiseId?._id || s.franchiseId || 'unknown';
+          const gname = s.franchiseId?.garageName || 'Unknown Garage';
+          if (!allGarageMap.has(gid)) {
+            allGarageMap.set(gid, { id: gid, name: gname, count: 0, readyCount: 0, pendingCount: 0, totalGross: 0, totalRoyalty: 0, totalNet: 0 });
+          }
+          const grp = allGarageMap.get(gid);
+          const gross = Number(s.royaltyBreakdown?.grossAmount || 0);
+          const royalty = Number(s.royaltyBreakdown?.companyRoyalty ?? Math.round((gross * commissionRate) / 100));
+          const net = Number(s.royaltyBreakdown?.franchisePayable ?? (gross - royalty));
+          grp.count += 1;
+          if (s.settlementStatus === 'ready_for_payout') grp.readyCount += 1;
+          else if (s.settlementStatus !== 'settled') grp.pendingCount += 1;
+          grp.totalGross += gross;
+          grp.totalRoyalty += royalty;
+          grp.totalNet += net;
+        });
+        const allGarageSummaries = Array.from(allGarageMap.values());
+
+        return (
+        <div className="space-y-6">
+          {/* Payout Settings Bar */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsed = Number(commissionInput);
+                if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+                  alert('Please enter a valid commission rate between 0% and 100%.');
+                  return;
+                }
+                setCommissionRate(parsed);
+                localStorage.setItem('fic_cccp_commission_rate', String(parsed));
+              }}
+              className="flex flex-wrap items-end gap-3"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Default Commission / Royalty Rate (%)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  value={commissionInput}
+                  onChange={(e) => setCommissionInput(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-sm w-44"
+                />
               </div>
-            ))}
+              <button type="submit" className="px-4 py-2 rounded-lg bg-[#0F294A] text-white text-xs font-semibold hover:bg-[#163b6b] transition">
+                Save Rate
+              </button>
+            </form>
+
+            <div className="flex flex-wrap items-center gap-4">
+              {/* Hold Window Selector */}
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-600">Hold Window:</span>
+                {[2, 3].map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => {
+                      setHoldDaysSetting(days);
+                      localStorage.setItem('fic_cccp_hold_days', String(days));
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      holdDaysSetting === days ? 'bg-[#0F294A] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    T+{days} Days
+                  </button>
+                ))}
+              </div>
+
+              {/* Auto-Payout Toggle */}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !autoPayoutEnabled;
+                  setAutoPayoutEnabled(next);
+                  localStorage.setItem('fic_cccp_auto_payout', String(next));
+                }}
+                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+                  autoPayoutEnabled
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                    : 'bg-slate-50 border-slate-300 text-slate-600'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${autoPayoutEnabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                Auto-Payout: {autoPayoutEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
           </div>
+
+          {/* Per-Garage Revenue & Net Payable Summary */}
+          {allGarageSummaries.length > 0 && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+              <h2 className="font-bold text-base text-slate-900">Per-Garage Payable Summary (After Commission)</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {allGarageSummaries.map((g) => (
+                  <div key={g.id} className="rounded-xl border border-slate-200 p-4 bg-slate-50/50 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-sm text-slate-900">{g.name}</span>
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
+                        {g.count} bookings
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-xs pt-1">
+                      <div>
+                        <div className="text-slate-500">Revenue</div>
+                        <div className="font-bold text-slate-900">₹{g.totalGross}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Commission</div>
+                        <div className="font-bold text-amber-700">₹{g.totalRoyalty}</div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Net Payable</div>
+                        <div className="font-bold text-emerald-700">₹{g.totalNet}</div>
+                      </div>
+                    </div>
+                    <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-200">
+                      Ready: <strong>{g.readyCount}</strong> • Pending / In Hold: <strong>{g.pendingCount}</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Filter Tabs */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setSettlementTab('ready')}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition ${
+                settlementTab === 'ready' ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-200 text-slate-700'
+              }`}
+            >
+              Ready for Payout ({consolidatedGarages.length} Garages • {readyItems.length} Bookings)
+            </button>
+            <button
+              onClick={() => setSettlementTab('pending')}
+              className={`px-4 py-2 rounded-lg text-xs font-bold transition ${
+                settlementTab === 'pending' ? 'bg-[#0F294A] text-white' : 'bg-white border border-slate-200 text-slate-700'
+              }`}
+            >
+              Pending Completion / In Hold ({pendingItems.length})
+            </button>
+          </div>
+
+          {/* Tab 1: Consolidated Garage Payouts */}
+          {settlementTab === 'ready' && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <h2 className="font-bold text-base text-slate-900">Consolidated Ready Payouts by Garage</h2>
+              {consolidatedGarages.length === 0 ? (
+                <div className="text-sm text-slate-500 py-6 text-center">No garages have completed bookings past the T+{holdDaysSetting} hold window.</div>
+              ) : (
+                <div className="space-y-3">
+                  {consolidatedGarages.map((g, idx) => {
+                    const isExpanded = expandedGarage === g.id;
+                    return (
+                      <div key={g.id} className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+                        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {idx + 1}. {g.name} <span className="ml-2 text-xs font-semibold text-sky-700 bg-sky-50 px-2 py-0.5 rounded-full">{g.items.length} ready</span>
+                            </div>
+                            <div className="text-xs text-slate-600 mt-1">
+                              Total Gross: <strong>₹{g.totalGross}</strong> • Total Royalty: <strong>₹{g.totalRoyalty}</strong> • Total Net Payable: <strong className="text-emerald-700">₹{g.totalNet}</strong>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => setExpandedGarage(isExpanded ? null : g.id)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                            >
+                              {isExpanded ? 'Hide Bookings' : 'View Batch'}
+                            </button>
+                            <button
+                              onClick={() => Promise.all(g.items.map((item) => handleReleaseSettlement(item._id)))}
+                              className="px-3.5 py-1.5 rounded-lg bg-[#0F294A] text-white text-xs font-semibold hover:bg-[#163b6b]"
+                            >
+                              Release Payout
+                            </button>
+                          </div>
+                        </div>
+                        {isExpanded && (
+                          <div className="border-t border-slate-100 bg-slate-50 p-3 space-y-2">
+                            {g.items.map((b) => (
+                              <div key={b._id} className="flex flex-wrap items-center justify-between text-xs bg-white p-2.5 rounded-lg border border-slate-200">
+                                <span className="font-semibold text-slate-800">{b.bookingId?.bookingCode || b._id}</span>
+                                <span className="text-slate-600">
+                                  Gross: ₹{b._gross} • Royalty: ₹{b._royalty} • <strong>Net: ₹{b._net}</strong>
+                                </span>
+                                <StatusBadge status={b.settlementStatus} />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab 2: Pending Completion / In Hold */}
+          {settlementTab === 'pending' && (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-bold text-base text-slate-900">Pending Completion / In Hold Bookings</h2>
+                <ViewToggle pageKey="settlements" />
+              </div>
+              <div className={getViewMode('settlements') === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'space-y-3'}>
+                {pendingItems.map((s, idx) => {
+                  const gross = Number(s.royaltyBreakdown?.grossAmount || 0);
+                  const royalty = Number(s.royaltyBreakdown?.companyRoyalty ?? Math.round((gross * commissionRate) / 100));
+                  const netPayable = Number(s.royaltyBreakdown?.franchisePayable ?? (gross - royalty));
+                  return (
+                    <div key={s._id} className={`p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 transition bg-white flex ${getViewMode('settlements') === 'grid' ? 'flex-col justify-between' : 'flex-col sm:flex-row sm:items-center justify-between'} gap-2 text-sm`}>
+                      <div>
+                        <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
+                        <span className="font-bold">{s.bookingId?.bookingCode}</span> • {s.franchiseId?.garageName} • Gross: ₹{gross} • Royalty: ₹{royalty} • <strong>Net Payable: ₹{netPayable}</strong>
+                      </div>
+                      <StatusBadge status={s.settlementStatus} />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* 5. REFERRAL REWARDS */}
       {path === '/admin/referrals' && (
