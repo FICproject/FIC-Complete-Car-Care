@@ -1,21 +1,10 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { CreditCard, Plus, Edit3, CheckCircle2, XCircle, RefreshCw, X } from 'lucide-react';
-import { api } from '@cccp/shared-ui';
 
 function getToken() {
-  for (const store of [sessionStorage, localStorage]) {
-    try {
-      const raw = store.getItem('cccp_admin_session_v2');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.token) return parsed.token;
-      }
-    } catch {}
-  }
   return (
-    sessionStorage.getItem('cccp_admin_token') ||
+    sessionStorage.getItem('cccp_admin_session_v2') ||
     localStorage.getItem('cccp_admin_token') ||
-    sessionStorage.getItem('token') ||
     localStorage.getItem('token') ||
     ''
   );
@@ -51,17 +40,19 @@ export function MembershipAdminPanel({ role = 'admin' }) {
     setLoading(true);
     setErr('');
     try {
+      const token = getToken();
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const [pRes, bRes, mRes, rRes] = await Promise.all([
-        api.get('/admin/membership-plans').catch((e) => ({ data: null, error: e })),
-        api.get('/supervisor/membership-bookings').catch(() => ({ data: null })),
-        api.get('/admin/memberships').catch(() => ({ data: null })),
-        api.get('/admin/membership-redemptions').catch(() => ({ data: null })),
+        fetch('/api/v1/admin/membership-plans', { headers }),
+        fetch('/api/v1/supervisor/membership-bookings', { headers }),
+        fetch('/api/v1/admin/memberships', { headers }),
+        fetch('/api/v1/admin/membership-redemptions', { headers }),
       ]);
-      if (pRes?.data) setPlans(Array.isArray(pRes.data) ? pRes.data : (pRes.data?.data || []));
-      else if (pRes?.error) setErr(pRes.error?.message || 'Failed to load membership plans');
-      if (bRes?.data) setBookings(Array.isArray(bRes.data) ? bRes.data : (bRes.data?.data || []));
-      if (mRes?.data) setMemberships(Array.isArray(mRes.data) ? mRes.data : (mRes.data?.data || []));
-      if (rRes?.data) setRedemptions(Array.isArray(rRes.data) ? rRes.data : (rRes.data?.data || []));
+      const pJson = await pRes.json().catch(() => null);
+      const bJson = await bRes.json().catch(() => null);
+      const mJson = await mRes.json().catch(() => null);
+      const rJson = await rRes.json().catch(() => null);
+      if (pRes.ok && pJson?.success) setPlans(Array.isArray(pJson.data) ? pJson.data : []);
       if (bRes.ok && bJson?.success) setBookings(Array.isArray(bJson.data) ? bJson.data : []);
       if (mRes.ok && mJson?.success) setMemberships(Array.isArray(mJson.data) ? mJson.data : []);
       if (rRes.ok && rJson?.success) setRedemptions(Array.isArray(rJson.data) ? rJson.data : []);
@@ -131,36 +122,57 @@ export function MembershipAdminPanel({ role = 'admin' }) {
         isActive: Boolean(form.isActive),
         termsAndConditions: form.termsAndConditions,
       };
-      const path = editingPlan
-        ? `/admin/membership-plans/${editingPlan._id}`
-        : '/admin/membership-plans';
-      if (editingPlan) {
-        await api.put(path, payload);
-      } else {
-        await api.post(path, payload);
+      const url = editingPlan
+        ? `/api/v1/admin/membership-plans/${editingPlan._id}`
+        : '/api/v1/admin/membership-plans';
+      const res = await fetch(url, {
+        method: editingPlan ? 'PUT' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setErr(json?.message || 'Failed to save plan');
+        return;
       }
       setModalOpen(false);
       setMsg(editingPlan ? 'Membership plan updated.' : 'Membership plan created.');
       await loadAll();
-    } catch (e) {
-      setErr(e?.response?.data?.message || e?.message || 'Failed to save plan');
+    } catch {
+      setErr('Network error while saving plan.');
     } finally {
       setSaving(false);
     }
   };
 
   const togglePlanStatus = async (p) => {
-    await api.patch(`/admin/membership-plans/${p._id}/status`, { isActive: !p.isActive });
+    const token = getToken();
+    await fetch(`/api/v1/admin/membership-plans/${p._id}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ isActive: !p.isActive }),
+    });
     await loadAll();
   };
 
   const approveBooking = async (b) => {
-    try {
-      await api.post(`/membership-bookings/${b._id}/approve`, {});
+    const token = getToken();
+    const res = await fetch(`/api/v1/membership-bookings/${b._id}/approve`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success) {
       setMsg(`Approved ${b.bookingId} and deducted 1 credit.`);
       await loadAll();
-    } catch (e) {
-      setErr(e?.response?.data?.message || e?.message || 'Failed to approve booking.');
+    } else {
+      setErr(json?.message || 'Failed to approve booking.');
     }
   };
 

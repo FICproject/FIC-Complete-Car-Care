@@ -605,18 +605,16 @@ export function TechJobDetailsPage() {
             </div>
             <button
               type="submit"
-              disabled={busyAction === 'qc' || ['qc_pending', 'qc_approved', 'delivered', 'completed'].includes(job.rawStatus)}
-              className="w-full py-2.5 rounded-xl bg-[#109B76] hover:bg-[#0d8565] disabled:opacity-50 text-white font-semibold"
+              disabled={busyAction === 'qc' || ['qc_approved', 'delivered', 'completed'].includes(job.rawStatus)}
+              className="w-full py-3 rounded-xl bg-[#109B76] hover:bg-[#0d8565] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
             >
               {busyAction === 'qc'
-                ? 'Submitting QC...'
-                : job.rawStatus === 'qc_pending'
-                ? 'Submitted — Awaiting Service Supervisor QC'
+                ? 'Completing Job...'
                 : job.rawStatus === 'qc_approved'
                 ? 'QC Approved — Ready for Delivery'
                 : ['delivered', 'completed'].includes(job.rawStatus)
-                ? 'Delivered & Closed'
-                : 'Submit Job for Service Supervisor QC'}
+                ? 'Service Completed'
+                : 'Submit & Complete Job'}
             </button>
           </form>
         </div>

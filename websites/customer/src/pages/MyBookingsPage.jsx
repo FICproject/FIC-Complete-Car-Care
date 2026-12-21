@@ -80,7 +80,7 @@ function getStatusBadgeClass(status) {
 }
 
 export default function MyBookingsPage() {
-  const { bookings, vehicles, updateBooking, deleteBooking } = useCustomer();
+  const { bookings, setBookings, syncCustomerData, emergencyRequests, vehicles, updateBooking, deleteBooking } = useCustomer();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -122,7 +122,9 @@ export default function MyBookingsPage() {
     if (!payRemainingBooking) return;
     setPayingRemaining(true);
     const total = Number(payRemainingBooking.totalAmount || payRemainingBooking.amount || 0);
-    const remaining = Number(payRemainingBooking.balanceDue || 0);
+    const remaining = Number(payRemainingBooking.balanceDue ?? payRemainingBooking.remainingAmount ?? 0);
+    const txnId = `TXN-BAL-${Date.now()}`;
+    const paidAt = new Date().toISOString();
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
     try {
@@ -131,7 +133,7 @@ export default function MyBookingsPage() {
         localStorage.getItem('cccp_customer_token') ||
         localStorage.getItem('cccp_token') ||
         localStorage.getItem('token');
-      await fetch(`/api/v1/bookings/${targetId}`, {
+      const res = await fetch(`/api/v1/bookings/${targetId}`, {
         method: 'PATCH',
         signal: controller.signal,
         headers: {
@@ -140,41 +142,51 @@ export default function MyBookingsPage() {
         },
         body: JSON.stringify({
           advancePaid: total,
+          paidAmount: total,
           balanceDue: 0,
+          remainingAmount: 0,
           paymentMethod: payRemainingMethod,
           paymentStatus: 'Paid',
+          transactionId: txnId,
+          finalPaidAt: paidAt,
         }),
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        console.error('Failed to persist remaining payment:', res.status, errData);
+      } else if (typeof syncCustomerData === 'function') {
+        syncCustomerData();
+      }
     } catch {
       // fallback to local state update (handles timeouts/network errors cleanly)
     } finally {
       clearTimeout(timeoutId);
       setPayingRemaining(false);
     }
+    const paymentPatch = {
+      advancePaid: total,
+      paidAmount: total,
+      balanceDue: 0,
+      remainingAmount: 0,
+      paymentMethod: payRemainingMethod,
+      paymentStatus: 'Paid',
+      transactionId: txnId,
+      finalPaidAt: paidAt,
+    };
     if (typeof updateBooking === 'function') {
-      updateBooking(payRemainingBooking.id, {
-        advancePaid: total,
-        paidAmount: total,
-        balanceDue: 0,
-        remainingAmount: 0,
-        paymentMethod: payRemainingMethod,
-        paymentStatus: 'Paid',
-      });
+      updateBooking(payRemainingBooking.id, paymentPatch);
+    }
+    if (typeof setBookings === 'function') {
+      setBookings((prev) =>
+        prev.map((b) =>
+          b.id === payRemainingBooking.id || b._id === payRemainingBooking._id
+            ? { ...b, ...paymentPatch }
+            : b
+        )
+      );
     }
     if (detailBooking?.id === payRemainingBooking.id) {
-      setDetailBooking((prev) =>
-        prev
-          ? {
-              ...prev,
-              advancePaid: total,
-              paidAmount: total,
-              balanceDue: 0,
-              remainingAmount: 0,
-              paymentMethod: payRemainingMethod,
-              paymentStatus: 'Paid',
-            }
-          : null
-      );
+      setDetailBooking((prev) => (prev ? { ...prev, ...paymentPatch } : null));
     }
     setPayRemainingBooking(null);
     showToast(`Remaining payment of ₹${remaining.toLocaleString('en-IN')} completed!`);
@@ -185,19 +197,55 @@ export default function MyBookingsPage() {
     setTimeout(() => setToast(''), 3500);
   };
 
+  const mergedBookings = useMemo(() => {
+    const regular = (bookings || []).map((b) => ({
+      ...b,
+      bookingType: b.bookingType || 'regular',
+    }));
+    const emergency = (emergencyRequests || []).map((sos) => ({
+      ...sos,
+      id: sos.bookingId || sos.id || sos._id,
+      bookingType: 'emergency',
+      serviceName: sos.serviceType || sos.serviceName || 'Emergency / SOS Assistance',
+      vehicleName: sos.vehicleName || sos.vehicle || 'Vehicle',
+      regNumber: sos.regNumber || sos.vehicleReg || '',
+      date:
+        sos.date ||
+        (sos.createdAt ? new Date(sos.createdAt).toISOString().slice(0, 10) : ''),
+      timeSlot:
+        sos.timeSlot ||
+        (sos.createdAt
+          ? new Date(sos.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : ''),
+      centerName: sos.location || sos.pickupLocation || sos.address || 'Roadside Location',
+      status: sos.status || 'Assistance Requested',
+      totalAmount: Number(sos.totalAmount || sos.amount || 0),
+    }));
+    return [...regular, ...emergency].sort((a, b) => {
+      const ta = new Date(a.createdAt || a.date || 0).getTime();
+      const tb = new Date(b.createdAt || b.date || 0).getTime();
+      return tb - ta;
+    });
+  }, [bookings, emergencyRequests]);
+
   const stats = useMemo(() => {
-    const total = bookings.length;
-    const upcoming = bookings.filter((b) => b.status === 'Pending' || b.status === 'Confirmed').length;
-    const inProgress = bookings.filter(
+    const total = mergedBookings.length;
+    const upcoming = mergedBookings.filter((b) => b.status === 'Pending' || b.status === 'Confirmed').length;
+    const inProgress = mergedBookings.filter(
       (b) => b.status === 'In Progress' || b.status === 'Waiting for Approval'
     ).length;
-    const completed = bookings.filter((b) => b.status === 'Completed').length;
+    const completed = mergedBookings.filter((b) => b.status === 'Completed' || b.status === 'Assistance Completed').length;
     return { total, upcoming, inProgress, completed };
-  }, [bookings]);
+  }, [mergedBookings]);
 
   const filteredBookings = useMemo(() => {
     const q = searchId.trim().toLowerCase();
-    return bookings.filter((b) => {
+    return mergedBookings.filter((b) => {
+      const matchesType =
+        bookingTypeFilter === 'All Bookings' ||
+        (bookingTypeFilter === 'Regular Services'
+          ? b.bookingType !== 'emergency'
+          : b.bookingType === 'emergency');
       const matchesTab =
         activeTab === 'All' ||
         (activeTab === 'Upcoming'
@@ -207,9 +255,9 @@ export default function MyBookingsPage() {
       const matchesVehicle =
         vehicleFilter === 'All' || b.regNumber === vehicleFilter || b.vehicleId === vehicleFilter;
       const matchesDate = !dateFilter || b.date === dateFilter;
-      return matchesTab && matchesSearch && matchesVehicle && matchesDate;
+      return matchesType && matchesTab && matchesSearch && matchesVehicle && matchesDate;
     });
-  }, [bookings, activeTab, searchId, vehicleFilter, dateFilter]);
+  }, [mergedBookings, bookingTypeFilter, activeTab, searchId, vehicleFilter, dateFilter]);
 
   const handleDownloadInvoice = (b) => {
     const content = [
@@ -316,16 +364,26 @@ export default function MyBookingsPage() {
         {/* Summary Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { label: 'Total Bookings', value: stats.total, color: 'text-[#171717]', bg: 'bg-neutral-100' },
-            { label: 'Upcoming Bookings', value: stats.upcoming, color: 'text-blue-600', bg: 'bg-blue-50' },
-            { label: 'In Progress', value: stats.inProgress, color: 'text-purple-600', bg: 'bg-purple-50' },
-            { label: 'Completed', value: stats.completed, color: 'text-emerald-600', bg: 'bg-emerald-50' },
-          ].map((card) => (
-            <div key={card.label} className="bg-white rounded-2xl border border-[#EBEBEB] p-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#888888]">{card.label}</p>
-              <p className={`text-2xl sm:text-3xl font-extrabold mt-1 ${card.color}`}>{card.value}</p>
-            </div>
-          ))}
+            { label: 'Total Bookings', tab: 'All', value: stats.total, color: 'text-[#171717]', bg: 'bg-neutral-100' },
+            { label: 'Upcoming Bookings', tab: 'Upcoming', value: stats.upcoming, color: 'text-blue-600', bg: 'bg-blue-50' },
+            { label: 'In Progress', tab: 'In Progress', value: stats.inProgress, color: 'text-purple-600', bg: 'bg-purple-50' },
+            { label: 'Completed', tab: 'Completed', value: stats.completed, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+          ].map((card) => {
+            const isSelected = activeTab === card.tab;
+            return (
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => setActiveTab(card.tab)}
+                className={`text-left bg-white rounded-2xl border p-5 cursor-pointer transition-all hover:shadow-md ${
+                  isSelected ? 'border-[#E5091B] ring-2 ring-[#E5091B]/15 shadow-sm' : 'border-[#EBEBEB] hover:border-slate-300'
+                }`}
+              >
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#888888]">{card.label}</p>
+                <p className={`text-2xl sm:text-3xl font-extrabold mt-1 ${card.color}`}>{card.value}</p>
+              </button>
+            );
+          })}
         </div>
 
         {/* Filter Tabs & Search */}
@@ -421,14 +479,19 @@ export default function MyBookingsPage() {
                 (v) => v.id === b.vehicleId || v.regNumber === b.regNumber
               );
               const total = Number(b.totalAmount || b.amount || 0);
-              const paid = Number(b.advancePaid ?? b.paidAmount ?? 0);
-              const due = Number(b.balanceDue ?? b.remainingAmount ?? Math.max(0, total - paid));
+              const isPaidInFull = ['paid', 'paid in full', 'fully paid'].includes(
+                String(b.paymentStatus || '').toLowerCase()
+              );
+              const paid = isPaidInFull ? total : Number(b.advancePaid ?? b.paidAmount ?? 0);
+              const due = isPaidInFull
+                ? 0
+                : Number(b.balanceDue ?? b.remainingAmount ?? Math.max(0, total - paid));
               const paymentStatus =
-                paid > 0 && due > 0
+                isPaidInFull || (due === 0 && total > 0)
+                  ? 'Paid in Full'
+                  : paid > 0 && due > 0
                   ? '25% Advance Paid'
-                  : due === 0 && total > 0
-                  ? 'Paid'
-                  : b.paymentStatus || (b.status === 'Completed' ? 'Paid' : 'Pending');
+                  : b.paymentStatus || 'Pending';
 
               return (
                 <div
@@ -452,8 +515,13 @@ export default function MyBookingsPage() {
                     </div>
 
                     <div className="space-y-1.5 min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center gap-2 whitespace-nowrap">
                         <span className="text-xs font-extrabold text-[#171717] tracking-wide">{b.id}</span>
+                        {b.bookingType === 'emergency' && (
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E5091B] text-white">
+                            Emergency / SOS
+                          </span>
+                        )}
                         <span
                           className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${getStatusBadgeClass(
                             b.status
@@ -463,7 +531,7 @@ export default function MyBookingsPage() {
                         </span>
                         <span
                           className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${
-                            paymentStatus === 'Paid'
+                            paymentStatus === 'Paid in Full' || paymentStatus === 'Paid'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : 'bg-[#F5F5F5] text-[#555555]'
                           }`}
@@ -521,18 +589,6 @@ export default function MyBookingsPage() {
                       <Eye className="w-3.5 h-3.5" strokeWidth={1.75} />
                       View Details
                     </button>
-                    <button
-                      type="button"
-                      title="Delete booking"
-                      onClick={() => {
-                        if (window.confirm(`Are you sure you want to delete booking ${b.bookingCode || b.id} from your history?`)) {
-                          deleteBooking(b._id || b.id);
-                        }
-                      }}
-                      className="p-2 rounded-xl border border-[#E5E5E5] text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
-                    </button>
 
                     {(b.status === 'Pending' || b.status === 'Confirmed') && (
                       <>
@@ -584,29 +640,13 @@ export default function MyBookingsPage() {
                     )}
 
                     {b.status === 'Completed' && (
-                      <>
-                        <button
-                          onClick={() => handleDownloadInvoice(b)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E5E5E5] text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
-                        >
-                          <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          Invoice
-                        </button>
-                        <button
-                          onClick={() => setRateBooking(b)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                        >
-                          <Star className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          Rate
-                        </button>
-                        <button
-                          onClick={() => navigate('/book')}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-bold hover:bg-[#B80716]"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          Rebook
-                        </button>
-                      </>
+                      <button
+                        onClick={() => navigate('/book')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#E5091B] text-white text-xs font-bold hover:bg-[#B80716]"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        Rebook
+                      </button>
                     )}
 
                     {b.status === 'Cancelled' && (
@@ -618,6 +658,19 @@ export default function MyBookingsPage() {
                         Rebook
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      title="Delete booking"
+                      onClick={() => {
+                        if (window.confirm(`Are you sure you want to delete booking ${b.bookingCode || b.id} from your history?`)) {
+                          deleteBooking(b._id || b.id);
+                        }
+                      }}
+                      className="p-2 rounded-xl border border-[#E5E5E5] text-slate-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                    </button>
                   </div>
                 </div>
               );
@@ -715,19 +768,49 @@ export default function MyBookingsPage() {
                             </div>
                           </div>
 
-                          <div className="p-4 bg-[#FAFAFA] border border-[#EBEBEB] rounded-xl text-xs space-y-1.5">
-                            <p className="font-bold text-[#171717] uppercase tracking-wider">Assigned Technician</p>
-                            {(hasTech || statusLower.includes('assign')) ? (
-                              <div className="grid sm:grid-cols-2 gap-1.5 text-[#555555]">
-                                <p><strong>Name:</strong> {detailBooking.technicianName || detailBooking.assignedTechnician?.name || detailBooking.assignedTechId?.name || detailBooking.technician?.name || 'Workshop Technician'}</p>
-                                <p><strong>Technician ID:</strong> {detailBooking.technicianCode || detailBooking.assignedTechnician?.techCode || detailBooking.assignedTechnician?.id || detailBooking.assignedTechId?.employeeCode || detailBooking.assignedTechId?.techCode || detailBooking.assignedTechId?._id || detailBooking.technicianId || '—'}</p>
-                                {(detailBooking.technicianPhone || detailBooking.assignedTechnician?.phone || detailBooking.assignedTechId?.phone || detailBooking.technician?.phone) && (
-                                  <p><strong>Contact:</strong> {detailBooking.technicianPhone || detailBooking.assignedTechnician?.phone || detailBooking.assignedTechId?.phone || detailBooking.technician?.phone}</p>
+                          <div className="p-4 bg-[#FAFAFA] border border-[#EBEBEB] rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="space-y-1.5 flex-1">
+                              <p className="font-bold text-[#171717] uppercase tracking-wider">Assigned Technician</p>
+                              {(hasTech || statusLower.includes('assign') || statusLower.includes('progress') || statusLower.includes('complet') || statusLower.includes('qc') || Boolean(detailBooking.technicianName || detailBooking.assignedTechnician?.name || detailBooking.assignedTechId?.name || detailBooking.technician?.fullName || detailBooking.technician?.name || detailBooking.technicianId)) ? (
+                                <div className="grid sm:grid-cols-2 gap-1.5 text-[#555555]">
+                                  <p><strong>Name:</strong> {detailBooking.technicianName || detailBooking.assignedTechnician?.name || detailBooking.assignedTechId?.name || detailBooking.technician?.fullName || detailBooking.technician?.name || 'Workshop Technician'}</p>
+                                  <p><strong>Technician ID:</strong> {detailBooking.technicianCode || detailBooking.assignedTechnician?.techCode || detailBooking.assignedTechnician?.id || detailBooking.assignedTechId?.employeeCode || detailBooking.assignedTechId?.techCode || detailBooking.assignedTechId?._id || detailBooking.technicianId || '—'}</p>
+                                  {(detailBooking.technicianPhone || detailBooking.assignedTechnician?.phone || detailBooking.assignedTechId?.phone || detailBooking.technician?.phone) && (
+                                    <p><strong>Contact:</strong> {detailBooking.technicianPhone || detailBooking.assignedTechnician?.phone || detailBooking.assignedTechId?.phone || detailBooking.technician?.phone}</p>
+                                  )}
+                                  {detailBooking.technicianSpecialization && (
+                                    <p><strong>Specialization:</strong> {detailBooking.technicianSpecialization}</p>
+                                  )}
+                                  <p><strong>Status:</strong> <span className="text-emerald-700 font-semibold">{statusLower.includes('complet') ? 'Service Completed' : 'Technician Assigned'}</span></p>
+                                </div>
+                              ) : (
+                                <p className="text-amber-700 font-medium">Technician Assignment Pending</p>
+                              )}
+                            </div>
+
+                            {statusLower.includes('complet') && (
+                              <div className="shrink-0">
+                                {detailBooking.rating ? (
+                                  <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-right">
+                                    <div className="flex items-center justify-end gap-1 text-amber-600 font-bold">
+                                      {'★'.repeat(Math.round(Number(detailBooking.rating) || 5))}
+                                      <span className="text-amber-900 ml-1">{Number(detailBooking.rating).toFixed(1)}</span>
+                                    </div>
+                                    {detailBooking.feedback && (
+                                      <p className="text-[11px] text-amber-800 mt-0.5 max-w-[200px] truncate">{detailBooking.feedback}</p>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setRateBooking(detailBooking)}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-amber-200 bg-amber-50 text-xs font-bold text-amber-800 hover:bg-amber-100 transition-colors"
+                                  >
+                                    <Star className="w-4 h-4 text-amber-600" strokeWidth={1.75} />
+                                    Rate Service
+                                  </button>
                                 )}
-                                <p><strong>Status:</strong> <span className="text-emerald-700 font-semibold">Technician Assigned</span></p>
                               </div>
-                            ) : (
-                              <p className="text-amber-700 font-medium">Technician Assignment Pending</p>
                             )}
                           </div>
                         </div>
