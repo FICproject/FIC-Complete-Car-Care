@@ -1,7 +1,5 @@
 {
   "installCommand": "npm install",
-  "buildCommand": "npm run build --workspace=websites/customer",
-  "outputDirectory": "websites/customer/dist",
   "framework": "vite",
   "rewrites": [
     {
