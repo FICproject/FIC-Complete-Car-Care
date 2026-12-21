@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Image,
   Modal,
   SafeAreaView,
   ScrollView,
@@ -13,8 +14,29 @@ import {
   View,
 } from 'react-native';
 
+import LoginScreen from './screens/LoginScreen';
+import DashboardScreen from './screens/DashboardScreen';
+import { COLORS } from './theme/tokens';
+import {
+  Calculator,
+  Car,
+  ClipboardList,
+  Clock,
+  FileBarChart2,
+  FileCheck2,
+  Handshake,
+  Home,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  ShieldAlert,
+  Users,
+  X,
+} from 'lucide-react-native';
+
 type TabId =
   | 'dashboard'
+  | 'leads'
   | 'vault'
   | 'renewals'
   | 'claims'
@@ -24,19 +46,26 @@ type TabId =
   | 'advisor'
   | 'reports';
 
-const ALL_TABS: { id: TabId; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'vault', label: 'Policy Vault' },
-  { id: 'renewals', label: 'Renewals' },
-  { id: 'claims', label: 'Claims' },
-  { id: 'referrals', label: 'Referrals' },
-  { id: 'cross_leads', label: 'Cross-Leads' },
-  { id: 'partners', label: 'Partners' },
-  { id: 'advisor', label: 'IDV Tool' },
-  { id: 'reports', label: 'Reports' },
+const ALL_TABS: { id: TabId; label: string; icon: typeof Home; section: string }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'OVERVIEW' },
+  { id: 'leads', label: 'Insurance Leads', icon: ClipboardList, section: 'POLICIES' },
+  { id: 'vault', label: 'Issued Policies', icon: FileCheck2, section: 'POLICIES' },
+  { id: 'renewals', label: 'Renewals', icon: Clock, section: 'POLICIES' },
+  { id: 'claims', label: 'Claims', icon: ShieldAlert, section: 'OPERATIONS' },
+  { id: 'referrals', label: 'Staff Referrals', icon: Users, section: 'OPERATIONS' },
+  { id: 'cross_leads', label: 'Garage Leads', icon: Car, section: 'OPERATIONS' },
+  { id: 'partners', label: 'Partners', icon: Handshake, section: 'OPERATIONS' },
+  { id: 'advisor', label: 'Price Calculator', icon: Calculator, section: 'TOOLS & REPORTS' },
+  { id: 'reports', label: 'Daily Reports', icon: FileBarChart2, section: 'TOOLS & REPORTS' },
 ];
 
-const BOTTOM_TABS: TabId[] = ['dashboard', 'vault', 'claims', 'referrals', 'advisor'];
+const BOTTOM_TABS: { id: TabId; label: string; icon: typeof Home }[] = [
+  { id: 'dashboard', label: 'Home', icon: Home },
+  { id: 'vault', label: 'Vault', icon: FileCheck2 },
+  { id: 'claims', label: 'Claims', icon: ShieldAlert },
+  { id: 'referrals', label: 'Referrals', icon: Users },
+  { id: 'advisor', label: 'IDV Tool', icon: Calculator },
+];
 
 const INITIAL_LEADS = [
   { id: 'INS-490', customer: 'Karthik Subramanian', phone: '9845123409', reg: 'KA-03-MN-4410', car: 'Hyundai Creta SX 1.5 IVT', fuel: 'Petrol', year: 2023, policyType: 'Renewal', ncb: 25, expiry: '14 Dec 2026', stage: 'Call for OTP', app: 'ACKO', plan: 'Zero-Dep', quote: 16480, idv: 1185000, source: 'Technician Referral', tech: 'Rajesh Kumar', garage: 'AutoCare Hub', reward: 500, otpCalls: 1 },
@@ -66,7 +95,9 @@ export default function App() {
   const { width } = useWindowDimensions();
   const isTablet = width >= 768;
 
+  const [authUser, setAuthUser] = useState<{ name: string; email: string; role: string; demo?: boolean } | null>(null);
   const [tab, setTab] = useState<TabId>('dashboard');
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState('All');
   const [leads, setLeads] = useState(INITIAL_LEADS);
@@ -95,46 +126,57 @@ export default function App() {
   const estComp = Math.round(calcIdv * 0.021 * (1 - ncbPct / 100) + 3416);
   const estZeroDep = Math.round(estComp * 1.18);
 
+  if (!authUser) {
+    return <LoginScreen onLoginSuccess={(u) => setAuthUser(u)} />;
+  }
+
   return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#0b2545" />
+    <SafeAreaView style={[styles.root, { backgroundColor: COLORS.bg }]}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.bg} />
 
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.rowBetween}>
-          <View>
-            <Text style={styles.brandTag}>FIC CCCP • INSURANCE SUPERVISOR</Text>
-            <Text style={styles.headerTitle}>{ALL_TABS.find((t) => t.id === tab)?.label}</Text>
-          </View>
-          <View style={styles.rolePill}>
-            <Text style={styles.rolePillText}>Meera D.</Text>
-          </View>
-        </View>
-
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search reg no, customer, car..."
-          placeholderTextColor="#cbd5e1"
-          style={styles.searchInput}
-        />
-
-        {/* Horizontal All-Tabs Strip */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.topTabStrip} contentContainerStyle={{ gap: 8 }}>
-          {ALL_TABS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <TouchableOpacity
-                key={t.id}
-                onPress={() => setTab(t.id)}
-                style={[styles.topTabChip, active && styles.topTabChipActive]}
-              >
-                <Text style={[styles.topTabText, active && styles.topTabTextActive]}>{t.label}</Text>
+      {/* Header (shown on non-dashboard tabs; DashboardScreen has its own reference header) */}
+      {tab !== 'dashboard' && (
+        <View style={styles.header}>
+          <View style={styles.rowBetween}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <TouchableOpacity onPress={() => setDrawerOpen(true)} style={{ padding: 4 }}>
+                <Menu size={22} color={COLORS.textPrimary} strokeWidth={1.75} />
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
+              <View>
+                <Text style={styles.brandTag}>FIC INSURANCE • SUPERVISOR</Text>
+                <Text style={styles.headerTitle}>{ALL_TABS.find((t) => t.id === tab)?.label}</Text>
+              </View>
+            </View>
+            <TouchableOpacity onPress={() => setAuthUser(null)} style={styles.rolePill}>
+              <Text style={styles.rolePillText}>Sign Out</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search reg no, customer, car..."
+            placeholderTextColor={COLORS.textSecondary}
+            style={styles.searchInput}
+          />
+
+          {/* Horizontal All-Tabs Strip */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.topTabStrip} contentContainerStyle={{ gap: 8 }}>
+            {ALL_TABS.map((t) => {
+              const active = tab === t.id;
+              return (
+                <TouchableOpacity
+                  key={t.id}
+                  onPress={() => setTab(t.id)}
+                  style={[styles.topTabChip, active && styles.topTabChipActive]}
+                >
+                  <Text style={[styles.topTabText, active && styles.topTabTextActive]}>{t.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
 
       {/* Main Content */}
       <ScrollView
@@ -145,6 +187,19 @@ export default function App() {
         ]}
       >
         {tab === 'dashboard' && (
+          <DashboardScreen
+            userName={authUser.name}
+            leads={leads}
+            onNavigateTab={(next) => setTab(next)}
+            onSelectLead={(lead) => {
+              const full = leads.find((l) => l.id === lead.id);
+              if (full) setSelectedLead(full);
+            }}
+            onOpenMenu={() => setDrawerOpen(true)}
+            onOpenNotifications={() => setTab('renewals')}
+          />
+        )}
+        {false && tab === 'dashboard' && (
           <>
             {/* KPI Grid */}
             <View style={styles.kpiGrid}>
@@ -204,6 +259,43 @@ export default function App() {
               ))}
             </View>
           </>
+        )}
+
+        {tab === 'leads' && (
+          <View style={styles.stack}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {['All', 'Filling in App', 'Call for OTP', 'Policy Issued'].map((st) => (
+                <TouchableOpacity
+                  key={st}
+                  onPress={() => setStageFilter(st)}
+                  style={[styles.filterChip, stageFilter === st && styles.filterChipActive]}
+                >
+                  <Text style={[styles.filterChipText, stageFilter === st && { color: '#FFFFFF' }]}>{st}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {filteredLeads.map((l) => (
+              <TouchableOpacity
+                key={l.id}
+                style={styles.card}
+                onPress={() => {
+                  setSelectedLead(l);
+                  setDrawerTab('lookup');
+                }}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={styles.codeText}>{l.id} • {l.reg}</Text>
+                  <Text style={[styles.badge, l.stage === 'Policy Issued' ? styles.badgeGreen : styles.badgeAmber]}>{l.stage}</Text>
+                </View>
+                <Text style={styles.boldText}>{l.customer}</Text>
+                <Text style={styles.itemSub}>{l.car} • {l.app} • {l.plan}</Text>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.priceText}>Quote: ₹{l.quote.toLocaleString('en-IN')}</Text>
+                  <Text style={styles.linkText}>Open Workspace →</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
         )}
 
         {tab === 'vault' && (
@@ -378,13 +470,77 @@ export default function App() {
         )}
       </ScrollView>
 
+      {/* Sidebar Drawer Modal */}
+      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
+        <View style={styles.drawerOverlay}>
+          <View style={styles.drawerPanel}>
+            <View>
+              {/* Branded Lavender Drawer Header */}
+              <View style={styles.drawerHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Image source={require('./assets/fic_logo.jpg')} style={styles.drawerLogo} />
+                  <View>
+                    <Text style={styles.drawerBrand}>FIC Insurance</Text>
+                    <Text style={styles.drawerSub}>{authUser.name} • Supervisor</Text>
+                  </View>
+                </View>
+                <TouchableOpacity onPress={() => setDrawerOpen(false)} style={styles.drawerCloseBtn}>
+                  <X size={18} color={COLORS.textPrimary} strokeWidth={1.75} />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 8 }}>
+              {ALL_TABS.map((t, idx) => {
+                const Icon = t.icon;
+                const active = tab === t.id;
+                const showSection = idx === 0 || ALL_TABS[idx - 1].section !== t.section;
+                return (
+                  <View key={t.id}>
+                    {showSection && <Text style={styles.drawerSection}>{t.section}</Text>}
+                    <TouchableOpacity
+                      style={[styles.drawerItem, active && styles.drawerItemActive]}
+                      onPress={() => {
+                        setTab(t.id);
+                        setDrawerOpen(false);
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Icon
+                        size={18}
+                        color={active ? COLORS.primary : COLORS.textSecondary}
+                        strokeWidth={1.75}
+                      />
+                      <Text style={[styles.drawerItemText, active && styles.drawerItemTextActive]}>{t.label}</Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </ScrollView>
+
+            <TouchableOpacity
+              style={styles.logoutBtn}
+              onPress={() => {
+                setDrawerOpen(false);
+                setAuthUser(null);
+              }}
+            >
+              <LogOut size={16} color={COLORS.danger} strokeWidth={1.75} />
+              <Text style={styles.logoutText}>Sign Out</Text>
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setDrawerOpen(false)} />
+        </View>
+      </Modal>
+
       {/* Bottom Tab Bar */}
       <View style={styles.tabBar}>
-        {BOTTOM_TABS.map((id) => {
-          const item = ALL_TABS.find((t) => t.id === id)!;
-          const active = tab === id;
+        {BOTTOM_TABS.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
           return (
-            <TouchableOpacity key={id} onPress={() => setTab(id)} style={styles.tabItem}>
+            <TouchableOpacity key={item.id} onPress={() => setTab(item.id)} style={styles.tabItem}>
+              <Icon size={20} color={active ? COLORS.primary : COLORS.textSecondary} strokeWidth={1.75} />
               <Text style={[styles.tabText, active && styles.tabTextActive]}>{item.label}</Text>
             </TouchableOpacity>
           );
@@ -480,19 +636,19 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#f8fafc' },
-  header: { backgroundColor: '#0b2545', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
+  root: { flex: 1, backgroundColor: '#F7F9FE' },
+  header: { backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#E1E9F5' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brandTag: { color: '#fcd34d', fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  headerTitle: { color: '#ffffff', fontSize: 18, fontWeight: '700', marginTop: 2 },
-  rolePill: { backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  rolePillText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  searchInput: { marginTop: 10, backgroundColor: 'rgba(255,255,255,0.12)', color: '#fff', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 12 },
+  brandTag: { color: '#6944D8', fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  headerTitle: { color: '#101C40', fontSize: 18, fontWeight: '800', marginTop: 2 },
+  rolePill: { backgroundColor: '#FDECEE', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  rolePillText: { color: '#E84C5B', fontSize: 11, fontWeight: '700' },
+  searchInput: { marginTop: 10, backgroundColor: '#F1F4FA', color: '#101C40', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 12, borderWidth: 1, borderColor: '#E1E9F5' },
   topTabStrip: { marginTop: 10 },
-  topTabChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)' },
-  topTabChipActive: { backgroundColor: '#D97706' },
-  topTabText: { color: '#cbd5e1', fontSize: 11, fontWeight: '600' },
-  topTabTextActive: { color: '#ffffff', fontWeight: '700' },
+  topTabChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: '#F1F4FA' },
+  topTabChipActive: { backgroundColor: '#6944D8' },
+  topTabText: { color: '#65738F', fontSize: 11, fontWeight: '600' },
+  topTabTextActive: { color: '#FFFFFF', fontWeight: '700' },
   body: { flex: 1 },
   bodyContent: { padding: 16, paddingBottom: 80, gap: 12 },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
@@ -520,10 +676,24 @@ const styles = StyleSheet.create({
   greenBtn: { marginTop: 6, backgroundColor: '#059669', borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
   btnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   inputBox: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 13, color: '#0f172a', backgroundColor: '#fff' },
-  tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingVertical: 10 },
-  tabItem: { flex: 1, alignItems: 'center' },
-  tabText: { fontSize: 11, fontWeight: '600', color: '#94a3b8' },
-  tabTextActive: { color: '#D97706', fontWeight: '700' },
+  tabBar: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E1E9F5', paddingVertical: 8 },
+  tabItem: { flex: 1, alignItems: 'center', gap: 3 },
+  tabText: { fontSize: 10, fontWeight: '600', color: '#65738F' },
+  tabTextActive: { color: '#6944D8', fontWeight: '700' },
+  drawerOverlay: { flex: 1, backgroundColor: 'rgba(16,28,64,0.35)', flexDirection: 'row' },
+  drawerPanel: { width: '78%', maxWidth: 310, backgroundColor: '#FFFFFF', height: '100%', padding: 16, justifyContent: 'space-between' },
+  drawerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F3F0FF', padding: 12, borderRadius: 16, marginBottom: 6, borderWidth: 1, borderColor: '#E1E9F5' },
+  drawerLogo: { width: 36, height: 36, borderRadius: 10 },
+  drawerBrand: { fontSize: 15, fontWeight: '800', color: '#6944D8' },
+  drawerSub: { fontSize: 11, color: '#65738F', fontWeight: '500' },
+  drawerCloseBtn: { padding: 6, borderRadius: 10, backgroundColor: '#FFFFFF' },
+  drawerSection: { fontSize: 10, fontWeight: '700', color: '#94A3B8', letterSpacing: 1, marginTop: 12, marginBottom: 4, marginLeft: 12 },
+  drawerItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12, marginBottom: 2 },
+  drawerItemActive: { backgroundColor: '#F3F0FF' },
+  drawerItemText: { fontSize: 14, fontWeight: '600', color: '#101C40' },
+  drawerItemTextActive: { color: '#6944D8', fontWeight: '700' },
+  logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#FDECEE', marginTop: 8, borderWidth: 1, borderColor: '#F9C6CB' },
+  logoutText: { fontSize: 14, fontWeight: '700', color: '#E84C5B' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.65)', justifyContent: 'center', padding: 16 },
   modalCard: { backgroundColor: '#fff', borderRadius: 20, overflow: 'hidden', maxWidth: 520, width: '100%', alignSelf: 'center' },
   modalHeader: { backgroundColor: '#0b2545', padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

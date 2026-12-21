@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Modal,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -12,6 +13,11 @@ import {
   View,
 } from 'react-native';
 
+import LoginScreen from './screens/LoginScreen';
+import DashboardScreen from './screens/DashboardScreen';
+import { COLORS } from './theme/tokens';
+import { ArrowLeft, Calendar, CalendarCheck, CheckCircle2, ChevronRight, Clock, FileBarChart2, Home, LayoutGrid, LogOut, MapPin, Menu, Plus, Send, SlidersHorizontal, Star, X } from 'lucide-react-native';
+
 type TabId =
   | 'dashboard'
   | 'bookings'
@@ -21,21 +27,31 @@ type TabId =
   | 'revenue'
   | 'qc'
   | 'scorecard'
-  | 'store';
+  | 'store'
+  | 'sos'
+  | 'dsr';
 
 const ALL_TABS: { id: TabId; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'dashboard', label: 'Home' },
   { id: 'bookings', label: 'Bookings' },
+  { id: 'qc', label: 'QC' },
+  { id: 'sos', label: 'SOS Desk' },
   { id: 'queries', label: 'Queries' },
-  { id: 'franchises', label: 'Franchises' },
+  { id: 'franchises', label: 'Garages' },
   { id: 'services', label: 'Services' },
-  { id: 'revenue', label: 'Revenue' },
-  { id: 'qc', label: 'QC Queue' },
   { id: 'scorecard', label: 'Scorecard' },
-  { id: 'store', label: 'Store' },
+  { id: 'revenue', label: 'Revenue' },
+  { id: 'dsr', label: 'Reports' },
+  { id: 'store', label: 'B2B Store' },
 ];
 
-const BOTTOM_TABS: TabId[] = ['dashboard', 'bookings', 'qc', 'services', 'store'];
+const BOTTOM_TABS: { id: TabId | 'fab'; label: string; icon: typeof Home }[] = [
+  { id: 'dashboard', label: 'Home', icon: Home },
+  { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
+  { id: 'fab', label: '', icon: Plus },
+  { id: 'dsr', label: 'Reports', icon: FileBarChart2 },
+  { id: 'franchises', label: 'More', icon: LayoutGrid },
+];
 
 const INITIAL_BOOKINGS = [
   { id: 'BK-1042', customer: 'Arjun Mehta', vehicle: 'KA-01-MG-4410 • Hyundai Creta', garage: 'AutoCare Hub', mode: 'Garage', status: 'qc_pending', sla: 'On Track', amount: 3899 },
@@ -65,7 +81,15 @@ export default function App() {
   const { width } = useWindowDimensions();
   const isTablet = width >= 768;
 
+  const [authUser, setAuthUser] = useState<{ name: string; email: string; role: string; offline?: boolean } | null>(null);
   const [tab, setTab] = useState<TabId>('dashboard');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sosTickets, setSosTickets] = useState([
+    { id: 'SOS-301', customer: 'Vikram Rao', vehicle: 'KA-01-XY-9012 • Hyundai i20', location: 'Koramangala 4th Block', issue: 'Battery Dead / Jumpstart', status: 'New' as 'New' | 'Accepted' | 'Completed' },
+    { id: 'SOS-302', customer: 'Sneha Nair', vehicle: 'KA-05-MN-3341 • Maruti Swift', location: 'Indiranagar 100ft Rd', issue: 'Flat Tyre', status: 'Accepted' as 'New' | 'Accepted' | 'Completed' },
+  ]);
+  const [dsrSlot, setDsrSlot] = useState<'Morning' | 'Evening' | 'Full Day'>('Morning');
+  const [dsrNotes, setDsrNotes] = useState('');
   const [search, setSearch] = useState('');
   const [bookings, setBookings] = useState(INITIAL_BOOKINGS);
   const [selectedFranchiseId, setSelectedFranchiseId] = useState('fr-01');
@@ -81,42 +105,32 @@ export default function App() {
 
   const qcQueue = bookings.filter((b) => b.status === 'qc_pending');
 
-  return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#0b2545" />
+  if (!authUser) {
+    return <LoginScreen onLoginSuccess={(u) => setAuthUser(u)} />;
+  }
 
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.rowBetween}>
-          <View>
-            <Text style={styles.brandTag}>FIC CCCP • SERVICE SUPERVISOR</Text>
-            <Text style={styles.headerTitle}>{ALL_TABS.find((t) => t.id === tab)?.label}</Text>
-          </View>
-          <View style={styles.rolePill}>
-            <Text style={styles.rolePillText}>Karthik N.</Text>
+  return (
+    <SafeAreaView style={[styles.root, { backgroundColor: COLORS.bg }]}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.bg} />
+
+      {/* Header (Deep Blue #0B4DB8 on non-dashboard tabs, matching Bookings List & Shift Report references) */}
+      {tab !== 'dashboard' && (
+        <View style={styles.blueHeader}>
+          <View style={styles.rowBetween}>
+            <TouchableOpacity onPress={() => setTab('dashboard')} style={{ padding: 4 }}>
+              <ArrowLeft size={22} color="#FFFFFF" strokeWidth={2} />
+            </TouchableOpacity>
+            <Text style={styles.blueHeaderTitle}>{tab === 'dsr' ? 'Shift Report' : tab === 'bookings' ? 'Bookings List' : ALL_TABS.find((t) => t.id === tab)?.label}</Text>
+            <TouchableOpacity onPress={() => setDrawerOpen(true)} style={{ padding: 4 }}>
+              {tab === 'dsr' ? (
+                <Calendar size={20} color="#FFFFFF" strokeWidth={1.75} />
+              ) : (
+                <SlidersHorizontal size={20} color="#FFFFFF" strokeWidth={1.75} />
+              )}
+            </TouchableOpacity>
           </View>
         </View>
-
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search booking, garage, service..."
-          placeholderTextColor="#cbd5e1"
-          style={styles.searchInput}
-        />
-
-        {/* Horizontal All-Tabs Strip */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.topTabStrip} contentContainerStyle={{ gap: 8 }}>
-          {ALL_TABS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <TouchableOpacity key={t.id} onPress={() => setTab(t.id)} style={[styles.topTabChip, active && styles.topTabChipActive]}>
-                <Text style={[styles.topTabText, active && styles.topTabTextActive]}>{t.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
+      )}
 
       {/* Main Content */}
       <ScrollView
@@ -127,6 +141,22 @@ export default function App() {
         ]}
       >
         {tab === 'dashboard' && (
+          <DashboardScreen
+            userName={authUser.name}
+            bookings={bookings}
+            qcCount={qcQueue.length}
+            sosCount={sosTickets.filter((s) => s.status !== 'Completed').length}
+            onNavigateTab={(next) => {
+              if (next === 'services') setTab('sos');
+              else if (next === 'store') setTab('dsr');
+              else setTab(next);
+            }}
+            onSelectBooking={() => setTab('bookings')}
+            onOpenMenu={() => setDrawerOpen(true)}
+            onOpenNotifications={() => setTab('queries')}
+          />
+        )}
+        {false && tab === 'dashboard' && (
           <>
             <View style={styles.kpiGrid}>
               <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
@@ -285,6 +315,103 @@ export default function App() {
           </View>
         )}
 
+        {tab === 'sos' && (
+          <View style={styles.stack}>
+            {sosTickets.map((t) => (
+              <View key={t.id} style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.codeText}>{t.id} • {t.issue}</Text>
+                  <Text style={[styles.badge, t.status === 'Completed' ? styles.badgeGreen : styles.badgeRed]}>{t.status}</Text>
+                </View>
+                <Text style={styles.boldText}>{t.customer}</Text>
+                <Text style={styles.itemSub}>{t.vehicle} • {t.location}</Text>
+                {t.status !== 'Completed' && (
+                  <TouchableOpacity
+                    style={styles.greenBtn}
+                    onPress={() => {
+                      const next = t.status === 'New' ? 'Accepted' : 'Completed';
+                      setSosTickets((prev) => prev.map((x) => (x.id === t.id ? { ...x, status: next } : x)));
+                      Alert.alert('SOS Updated', `${t.id} moved to ${next}.`);
+                    }}
+                  >
+                    <Text style={styles.btnText}>{t.status === 'New' ? 'Accept SOS Dispatch' : 'Mark Completed'}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            ))}
+          </View>
+        )}
+
+        {tab === 'dsr' && (
+          <View style={styles.stack}>
+            {/* Today's Shift Card */}
+            <View style={[styles.card, styles.rowBetween]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: '#E8F1FF', alignItems: 'center', justifyContent: 'center' }}>
+                  <Calendar size={22} color="#0B4DB8" strokeWidth={1.75} />
+                </View>
+                <View>
+                  <Text style={styles.boldText}>Today's Shift</Text>
+                  <Text style={styles.itemSub}>Dec 18, 2026 • {dsrSlot}</Text>
+                  <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 2 }}>09:00 AM - 06:00 PM</Text>
+                </View>
+              </View>
+              <Text style={[styles.badge, styles.badgeGreen]}>Active</Text>
+            </View>
+
+            {/* Daily Summary 4-Col */}
+            <Text style={styles.boldText}>Daily Summary</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={[styles.kpiCard, { alignItems: 'center', padding: 10 }]}>
+                <Text style={styles.kpiValue}>12</Text>
+                <Text style={[styles.kpiLabel, { textAlign: 'center' }]}>Total Visits</Text>
+              </View>
+              <View style={[styles.kpiCard, { alignItems: 'center', padding: 10 }]}>
+                <Text style={[styles.kpiValue, { color: COLORS.success }]}>10</Text>
+                <Text style={[styles.kpiLabel, { textAlign: 'center' }]}>Completed</Text>
+              </View>
+              <View style={[styles.kpiCard, { alignItems: 'center', padding: 10 }]}>
+                <Text style={[styles.kpiValue, { color: COLORS.warning }]}>2</Text>
+                <Text style={[styles.kpiLabel, { textAlign: 'center' }]}>Pending</Text>
+              </View>
+              <View style={[styles.kpiCard, { alignItems: 'center', padding: 10 }]}>
+                <Text style={[styles.kpiValue, { color: '#7C3AED' }]}>95%</Text>
+                <Text style={[styles.kpiLabel, { textAlign: 'center' }]}>Efficiency</Text>
+              </View>
+            </View>
+
+            {/* Report Details Card */}
+            <Text style={styles.boldText}>Report Details</Text>
+            <View style={styles.card}>
+              <Text style={styles.boldText}>Service Operations</Text>
+              <Text style={styles.itemSub}>12 visits • 10 completed</Text>
+              <View style={[styles.rowBetween, { marginTop: 8 }]}>
+                <Text style={styles.boldText}>Customer Feedback</Text>
+                <Text style={[styles.boldText, { color: '#D97706' }]}>4.8 / 5 ★</Text>
+              </View>
+              <TextInput
+                value={dsrNotes}
+                onChangeText={setDsrNotes}
+                placeholder="All operations running smoothly."
+                placeholderTextColor={COLORS.textSecondary}
+                multiline
+                style={[styles.searchInput, { height: 70, textAlignVertical: 'top', marginTop: 10 }]}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.greenBtn, { backgroundColor: '#0B4DB8', flexDirection: 'row', justifyContent: 'center', gap: 8 }]}
+              onPress={() => {
+                Alert.alert('DSR Submitted', `${dsrSlot} shift report submitted to Main Admin.`);
+                setDsrNotes('');
+              }}
+            >
+              <Send size={16} color="#FFFFFF" strokeWidth={2} />
+              <Text style={styles.btnText}>Submit Daily Report</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {tab === 'store' && (
           <View style={isTablet ? styles.tabletGrid : styles.stack}>
             {orders.map((o, idx) => (
@@ -309,13 +436,70 @@ export default function App() {
         )}
       </ScrollView>
 
-      {/* Bottom Tab Bar */}
+      {/* Sidebar Drawer Modal */}
+      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
+        <View style={styles.drawerOverlay}>
+          <View style={styles.drawerPanel}>
+            <View style={[styles.rowBetween, { marginBottom: 14 }]}>
+              <View>
+                <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.primary }}>FIC CCCP</Text>
+                <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>{authUser.name} • Service Supervisor</Text>
+              </View>
+              <TouchableOpacity onPress={() => setDrawerOpen(false)}>
+                <X size={20} color={COLORS.textPrimary} strokeWidth={1.75} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {ALL_TABS.map((t) => {
+                const active = tab === t.id;
+                return (
+                  <TouchableOpacity
+                    key={t.id}
+                    style={[styles.drawerItem, active && styles.drawerItemActive]}
+                    onPress={() => {
+                      setTab(t.id);
+                      setDrawerOpen(false);
+                    }}
+                  >
+                    <Text style={[styles.drawerItemText, active && styles.drawerItemTextActive]}>{t.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <TouchableOpacity
+              style={styles.logoutBtn}
+              onPress={() => {
+                setDrawerOpen(false);
+                setAuthUser(null);
+              }}
+            >
+              <LogOut size={16} color={COLORS.danger} strokeWidth={1.75} />
+              <Text style={styles.logoutText}>Sign Out</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Bottom Tab Bar with Center + FAB */}
       <View style={styles.tabBar}>
-        {BOTTOM_TABS.map((id) => {
-          const item = ALL_TABS.find((t) => t.id === id)!;
-          const active = tab === id;
+        {BOTTOM_TABS.map((item) => {
+          const Icon = item.icon;
+          if (item.id === 'fab') {
+            return (
+              <TouchableOpacity
+                key="fab"
+                onPress={() => setTab('sos')}
+                style={styles.fabBtn}
+                activeOpacity={0.85}
+              >
+                <Plus size={22} color="#FFFFFF" strokeWidth={2.5} />
+              </TouchableOpacity>
+            );
+          }
+          const active = tab === item.id;
           return (
-            <TouchableOpacity key={id} onPress={() => setTab(id)} style={styles.tabItem}>
+            <TouchableOpacity key={item.id} onPress={() => setTab(item.id as TabId)} style={styles.tabItem}>
+              <Icon size={20} color={active ? '#0B4DB8' : COLORS.textSecondary} strokeWidth={1.75} />
               <Text style={[styles.tabText, active && styles.tabTextActive]}>{item.label}</Text>
             </TouchableOpacity>
           );
@@ -326,19 +510,21 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#f8fafc' },
-  header: { backgroundColor: '#0b2545', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
+  root: { flex: 1, backgroundColor: '#F7F9FE' },
+  header: { backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#E1E9F5' },
+  blueHeader: { backgroundColor: '#0B4DB8', paddingHorizontal: 16, paddingVertical: 14 },
+  blueHeaderTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brandTag: { color: '#fcd34d', fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  headerTitle: { color: '#ffffff', fontSize: 18, fontWeight: '700', marginTop: 2 },
-  rolePill: { backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  rolePillText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  searchInput: { marginTop: 10, backgroundColor: 'rgba(255,255,255,0.12)', color: '#fff', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 12 },
+  brandTag: { color: '#0878F9', fontSize: 10, fontWeight: '700', letterSpacing: 1 },
+  headerTitle: { color: '#101C40', fontSize: 18, fontWeight: '800', marginTop: 2 },
+  rolePill: { backgroundColor: '#FDECEE', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  rolePillText: { color: '#E84C5B', fontSize: 11, fontWeight: '700' },
+  searchInput: { marginTop: 10, backgroundColor: '#F1F4FA', color: '#101C40', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 12, borderWidth: 1, borderColor: '#E1E9F5' },
   topTabStrip: { marginTop: 10 },
-  topTabChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)' },
-  topTabChipActive: { backgroundColor: '#D97706' },
-  topTabText: { color: '#cbd5e1', fontSize: 11, fontWeight: '600' },
-  topTabTextActive: { color: '#ffffff', fontWeight: '700' },
+  topTabChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: '#F1F4FA' },
+  topTabChipActive: { backgroundColor: '#0878F9' },
+  topTabText: { color: '#65738F', fontSize: 11, fontWeight: '600' },
+  topTabTextActive: { color: '#FFFFFF', fontWeight: '700' },
   body: { flex: 1 },
   bodyContent: { padding: 16, paddingBottom: 80, gap: 12 },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
@@ -364,8 +550,26 @@ const styles = StyleSheet.create({
   toggleBtn: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   toggleActive: { backgroundColor: '#059669' },
   toggleInactive: { backgroundColor: '#f1f5f9' },
-  tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingVertical: 10 },
-  tabItem: { flex: 1, alignItems: 'center' },
-  tabText: { fontSize: 11, fontWeight: '600', color: '#94a3b8' },
-  tabTextActive: { color: '#D97706', fontWeight: '700' },
+  tabBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E1E9F5', paddingVertical: 8 },
+  tabItem: { flex: 1, alignItems: 'center', gap: 3 },
+  tabText: { fontSize: 10, fontWeight: '600', color: '#65738F' },
+  tabTextActive: { color: '#0B4DB8', fontWeight: '700' },
+  fabBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#0B4DB8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -12,
+    elevation: 4,
+  },
+  drawerOverlay: { flex: 1, backgroundColor: 'rgba(16,28,64,0.35)', flexDirection: 'row' },
+  drawerPanel: { width: '74%', maxWidth: 300, backgroundColor: '#FFFFFF', height: '100%', padding: 18, justifyContent: 'space-between' },
+  drawerItem: { paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12, marginBottom: 4 },
+  drawerItemActive: { backgroundColor: '#EDF6FF' },
+  drawerItemText: { fontSize: 14, fontWeight: '600', color: '#101C40' },
+  drawerItemTextActive: { color: '#0878F9', fontWeight: '700' },
+  logoutBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#FDECEE', marginTop: 12 },
+  logoutText: { fontSize: 14, fontWeight: '700', color: '#E84C5B' },
 });

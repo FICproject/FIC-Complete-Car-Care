@@ -11,6 +11,7 @@ const serviceCatalogSchema = new mongoose.Schema(
       default: 'package',
     },
     basePrice: { type: Number, required: true },
+    commissionRate: { type: Number, min: 0, max: 100, default: null },
     doorstepCharge: { type: Number, default: 199 },
     estimatedDurationMins: { type: Number, default: 90 },
     allowedModes: [{ type: String, enum: ['shop_visit', 'doorstep'] }],

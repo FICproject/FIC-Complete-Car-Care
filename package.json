@@ -16,6 +16,7 @@
     "dev:franchise": "npm run dev --workspace=websites/franchise_owner",
     "dev:technician": "npm run dev --workspace=websites/technician",
     "dev:admin": "npm run dev --workspace=websites/admin",
+    "dev:all": "node scripts/dev-all-websites.js",
     "build": "npm run build --workspace=websites/customer && npm run build --workspace=websites/franchise_owner && npm run build --workspace=websites/technician && npm run build --workspace=websites/admin",
     "seed": "npm run seed --workspace=apps/api"
   },

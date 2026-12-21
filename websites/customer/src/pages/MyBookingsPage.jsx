@@ -122,11 +122,18 @@ export default function MyBookingsPage() {
     if (!payRemainingBooking) return;
     setPayingRemaining(true);
     const total = Number(payRemainingBooking.totalAmount || payRemainingBooking.amount || 0);
+    const remaining = Number(payRemainingBooking.balanceDue || 0);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
     try {
       const targetId = payRemainingBooking._id || payRemainingBooking.id;
-      const token = localStorage.getItem('cccp_token') || localStorage.getItem('token');
+      const token =
+        localStorage.getItem('cccp_customer_token') ||
+        localStorage.getItem('cccp_token') ||
+        localStorage.getItem('token');
       await fetch(`/api/v1/bookings/${targetId}`, {
         method: 'PATCH',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -139,16 +146,21 @@ export default function MyBookingsPage() {
         }),
       });
     } catch {
-      // fallback to local state update
+      // fallback to local state update (handles timeouts/network errors cleanly)
+    } finally {
+      clearTimeout(timeoutId);
+      setPayingRemaining(false);
     }
-    updateBooking(payRemainingBooking.id, {
-      advancePaid: total,
-      paidAmount: total,
-      balanceDue: 0,
-      remainingAmount: 0,
-      paymentMethod: payRemainingMethod,
-      paymentStatus: 'Paid',
-    });
+    if (typeof updateBooking === 'function') {
+      updateBooking(payRemainingBooking.id, {
+        advancePaid: total,
+        paidAmount: total,
+        balanceDue: 0,
+        remainingAmount: 0,
+        paymentMethod: payRemainingMethod,
+        paymentStatus: 'Paid',
+      });
+    }
     if (detailBooking?.id === payRemainingBooking.id) {
       setDetailBooking((prev) =>
         prev
@@ -164,9 +176,8 @@ export default function MyBookingsPage() {
           : null
       );
     }
-    setPayingRemaining(false);
     setPayRemainingBooking(null);
-    showToast(`Remaining payment of ₹${Number(payRemainingBooking.balanceDue || 0).toLocaleString('en-IN')} completed!`);
+    showToast(`Remaining payment of ₹${remaining.toLocaleString('en-IN')} completed!`);
   };
 
   const showToast = (msg) => {

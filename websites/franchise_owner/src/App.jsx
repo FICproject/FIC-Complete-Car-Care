@@ -24,7 +24,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { FranchiseProvider, useFranchise } from './store/franchiseStore';
-import { FranchiseRegisterPage } from './pages/FranchiseRegisterPage';
+import FranchiseRegisterPage from './pages/FranchiseRegisterPage';
 import { ServiceManagementPage } from './pages/ServiceManagementPage';
 import { MembershipPlansPage } from './pages/MembershipPlansPage';
 import FranchiseRegisterPageNew from './pages/FranchiseRegisterPage';
