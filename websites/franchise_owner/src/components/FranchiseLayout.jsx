@@ -123,12 +123,12 @@ export default function FranchiseLayout() {
 
       {/* Fixed/Sticky Full-Height Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-20 h-screen bg-[#EFF6FF] text-slate-700 border-r border-blue-100 flex flex-col shrink-0 transition-all duration-200 lg:sticky lg:top-0 ${
+        className={`fixed inset-y-0 left-0 z-20 h-screen bg-[#EFF6FF] text-slate-700 flex flex-col shrink-0 transition-all duration-200 lg:sticky lg:top-0 ${
           collapsed ? 'lg:w-20' : 'lg:w-64'
         } ${mobileOpen ? 'translate-x-0 w-64' : '-translate-x-full lg:translate-x-0'}`}
       >
         {/* Top Brand */}
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-700 bg-[#1E293B] text-white shrink-0">
+        <div className="h-16 px-4 flex items-center justify-between border-b border-blue-900 bg-[#1E3A8A] text-white shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shrink-0 shadow-sm">
               <Car className="w-5 h-5 text-white" strokeWidth={1.75} />
@@ -150,7 +150,7 @@ export default function FranchiseLayout() {
         </div>
 
         {/* Scrollable Navigation Menu */}
-        <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-3 space-y-4">
+        <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-3 space-y-4 border-r border-blue-100">
           {MENU_GROUPS.map((group) => (
             <div key={group.title} className="space-y-1">
               {group.items.map((item) => {
@@ -186,7 +186,7 @@ export default function FranchiseLayout() {
         </nav>
 
         {/* Fixed Bottom Logout */}
-        <div className="p-3 border-t border-blue-100 shrink-0">
+        <div className="p-3 border-t border-r border-blue-100 shrink-0">
           <button
             onClick={handleLogout}
             title="Logout"
@@ -200,11 +200,11 @@ export default function FranchiseLayout() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors">
+        <header className="h-16 bg-[#1E3A8A] border-b border-blue-900 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors text-white">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+              className="lg:hidden p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white"
               aria-label="Open Menu"
             >
               <Menu className="w-5 h-5" />
@@ -212,24 +212,24 @@ export default function FranchiseLayout() {
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center bg-slate-50 border border-slate-200 rounded-full px-3.5 py-1.5 w-64">
-              <Search className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
+            <div className="hidden md:flex items-center bg-white/10 border border-white/15 rounded-full px-3.5 py-1.5 w-64">
+              <Search className="w-4 h-4 text-blue-200 mr-2 shrink-0" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search bookings, vehicles, parts..."
-                className="bg-transparent text-xs text-slate-800 placeholder-slate-400 focus:outline-none w-full"
+                className="bg-transparent text-xs text-white placeholder-blue-200 focus:outline-none w-full"
               />
             </div>
             <button
               type="button"
               onClick={() => navigate('/franchise/emergency-bookings')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/90 hover:bg-red-500 text-white border border-red-400/50 text-xs font-semibold transition-colors"
             >
               <AlertTriangle className="w-3.5 h-3.5" strokeWidth={2} />
               <span>Emergency</span>
               {emergencyPendingCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold leading-none">
+                <span className="px-1.5 py-0.5 rounded-full bg-white text-red-600 text-[10px] font-bold leading-none">
                   {emergencyPendingCount}
                 </span>
               )}
@@ -237,7 +237,7 @@ export default function FranchiseLayout() {
             <div className="relative" ref={notifRef}>
               <button
                 onClick={() => setNotifOpen((o) => !o)}
-                className="relative p-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-600"
+                className="relative p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white"
                 aria-label="Notifications"
               >
                 <Bell className="w-4 h-4" strokeWidth={1.75} />
@@ -303,11 +303,11 @@ export default function FranchiseLayout() {
             </div>
             <button
               onClick={() => navigate('/franchise/profile')}
-              className="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-xl hover:bg-slate-100 transition-colors text-left"
+              className="flex items-center gap-2.5 pl-2 pr-3 py-1 rounded-xl hover:bg-white/10 transition-colors text-left"
             >
               <div className="hidden sm:block text-right leading-tight">
-                <p className="text-xs font-bold text-slate-900">{data.profile.ownerName}</p>
-                <p className="text-[10px] text-slate-500">Franchise Owner</p>
+                <p className="text-xs font-bold text-white">{data.profile.ownerName}</p>
+                <p className="text-[10px] text-blue-200">Franchise Owner</p>
               </div>
               <div className="w-8 h-8 rounded-full bg-[#2563EB] text-white text-xs font-bold flex items-center justify-center shrink-0">
                 {(data.profile.ownerName || 'FR')

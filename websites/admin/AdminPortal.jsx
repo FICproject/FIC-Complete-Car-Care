@@ -177,6 +177,27 @@ export function AdminPortal() {
   const [msg, setMsg] = useState('');
   const [lastSentEmail, setLastSentEmail] = useState(null);
 
+  useEffect(() => {
+    const onPaymentSync = (e) => {
+      if (e.key === 'cccp_payment_sync_ts') loadAll?.();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && (path === '/admin/ledger' || path === '/admin/payouts')) {
+        loadAll?.();
+      }
+    };
+    window.addEventListener('storage', onPaymentSync);
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = (path === '/admin/ledger' || path === '/admin/payouts')
+      ? setInterval(() => loadAll?.(), 8000)
+      : null;
+    return () => {
+      window.removeEventListener('storage', onPaymentSync);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (timer) clearInterval(timer);
+    };
+  }, [path]);
+
   const [newService, setNewService] = useState({
     categoryName: 'Foam & Interior Detailing',
     serviceName: '',

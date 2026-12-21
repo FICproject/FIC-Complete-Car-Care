@@ -176,6 +176,14 @@ export default function MyBookingsPage() {
     if (typeof updateBooking === 'function') {
       updateBooking(payRemainingBooking.id, paymentPatch);
     }
+    try {
+      const stored = JSON.parse(localStorage.getItem('cccp_paid_bookings_v1') || '{}');
+      stored[payRemainingBooking.id] = paymentPatch;
+      if (payRemainingBooking._id) stored[payRemainingBooking._id] = paymentPatch;
+      localStorage.setItem('cccp_paid_bookings_v1', JSON.stringify(stored));
+    } catch {
+      // ignore storage errors
+    }
     if (typeof setBookings === 'function') {
       setBookings((prev) =>
         prev.map((b) =>
@@ -198,10 +206,20 @@ export default function MyBookingsPage() {
   };
 
   const mergedBookings = useMemo(() => {
-    const regular = (bookings || []).map((b) => ({
-      ...b,
-      bookingType: b.bookingType || 'regular',
-    }));
+    let paidMap = {};
+    try {
+      paidMap = JSON.parse(localStorage.getItem('cccp_paid_bookings_v1') || '{}');
+    } catch {
+      paidMap = {};
+    }
+    const regular = (bookings || []).map((b) => {
+      const override = paidMap[b.id] || paidMap[b._id];
+      return {
+        ...b,
+        ...(override || {}),
+        bookingType: b.bookingType || 'regular',
+      };
+    });
     const emergency = (emergencyRequests || []).map((sos) => ({
       ...sos,
       id: sos.bookingId || sos.id || sos._id,

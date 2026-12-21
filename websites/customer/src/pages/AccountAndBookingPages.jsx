@@ -3339,6 +3339,7 @@ export function BookServicePage() {
                                       });
                                       const verifyJson = await verifyRes.json().catch(() => null);
                                       if (verifyRes.ok && verifyJson?.success) {
+                                        try { localStorage.setItem('cccp_payment_sync_ts', String(Date.now())); } catch {}
                                         bk = {
                                           id: createdBk.bookingCode || createdBk._id,
                                           centerName: selectedWorkshop?.name || 'CCCP Hub',
