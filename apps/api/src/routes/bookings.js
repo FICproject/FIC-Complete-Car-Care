@@ -359,6 +359,22 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
     booking.status = 'booked';
     await booking.save();
 
+    const fr = booking.franchiseId ? await Franchise.findById(booking.franchiseId).lean() : null;
+    const advTxnCode = `TXN-2026-${String(booking.bookingCode || booking._id).replace(/^FIC-/i, '')}-ADV`;
+    await MasterPaymentLedger.create({
+      transactionCode: advTxnCode,
+      direction: 'credit',
+      module: 'service_booking',
+      referenceId: booking._id,
+      referenceCode: `${booking.bookingCode || ''} • 25% Advance`,
+      counterpartyName: fr?.garageName || 'CCCP Hub',
+      franchiseId: booking.franchiseId || null,
+      grossAmount: Number(payment.amount || 0),
+      royaltyAmount: 0,
+      netAmount: Number(payment.amount || 0),
+      status: 'collected_in_fic',
+    }).catch(() => {});
+
     return ok(res, 'Advance payment verified and booking confirmed', {
       booking,
       transactionId: payment.providerRef,
@@ -389,6 +405,23 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
       if (transactionId) payment.providerRef = transactionId;
       await payment.save();
     }
+
+    const fr = booking.franchiseId ? await Franchise.findById(booking.franchiseId).lean() : null;
+    const balTxnCode = `TXN-2026-${String(booking.bookingCode || booking._id).replace(/^FIC-/i, '')}-BAL`;
+    const royaltyAmt = Math.round((remaining * 15) / 100);
+    await MasterPaymentLedger.create({
+      transactionCode: balTxnCode,
+      direction: 'credit',
+      module: 'service_booking',
+      referenceId: booking._id,
+      referenceCode: `${booking.bookingCode || ''} • 75% Balance`,
+      counterpartyName: fr?.garageName || 'CCCP Hub',
+      franchiseId: booking.franchiseId || null,
+      grossAmount: remaining,
+      royaltyAmount: royaltyAmt,
+      netAmount: Math.max(0, remaining - royaltyAmt),
+      status: 'holding_window',
+    }).catch(() => {});
 
     return ok(res, 'Final balance payment verified', {
       booking,

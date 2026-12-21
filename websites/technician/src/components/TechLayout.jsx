@@ -67,24 +67,24 @@ export default function TechLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F7F6] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex transition-colors">
+    <div className="min-h-screen bg-[#F7FAF8] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex transition-colors">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 h-screen bg-white text-[#374151] border-r border-[#E2E8F0] transform transition-transform lg:translate-x-0 lg:sticky lg:top-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-64 h-screen bg-[#E8F5EE] dark:bg-slate-900 text-[#1F2937] dark:text-slate-200 border-r border-[#D1FAE5] dark:border-slate-800 transform transition-transform lg:translate-x-0 lg:sticky lg:top-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         } flex flex-col shrink-0`}
       >
-        <div className="h-16 px-5 flex items-center justify-between border-b border-[#E2E8F0] shrink-0">
+        <div className="h-16 px-5 flex items-center justify-between bg-[#064E3B] border-b border-emerald-900 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#058A5E] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-[#0D9488] flex items-center justify-center">
               <Wrench className="w-4 h-4 text-white" strokeWidth={1.75} />
             </div>
             <div>
-              <p className="font-bold text-sm">CCCP Technician</p>
-              <p className="text-[10px] text-slate-400">{technician.id}</p>
+              <p className="font-bold text-sm text-white">CCCP Technician</p>
+              <p className="text-[10px] text-[#A7F3D0]">{technician.id}</p>
             </div>
           </div>
-          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-400">
+          <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-emerald-200 hover:text-white">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -99,18 +99,24 @@ export default function TechLayout() {
                 onClick={() => setSidebarOpen(false)}
                 className={({ isActive }) =>
                   `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                    isActive ? 'bg-[#058A5E] text-white' : 'text-[#374151] hover:bg-[#F3F7F6]'
+                    isActive
+                      ? 'bg-[#0D9488] text-white'
+                      : 'text-[#1F2937] dark:text-slate-200 hover:bg-[#D1FAE5]/70 dark:hover:bg-slate-800'
                   }`
                 }
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="w-4 h-4" strokeWidth={1.75} />
-                  {item.label}
-                </span>
-                {item.to === '/notifications' && unread > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-white/15 text-white text-[10px] font-bold">
-                    {unread}
-                  </span>
+                {({ isActive }) => (
+                  <>
+                    <span className="flex items-center gap-2.5">
+                      <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#334155] dark:text-slate-400'}`} strokeWidth={1.75} />
+                      {item.label}
+                    </span>
+                    {item.to === '/notifications' && unread > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-white/15 text-white text-[10px] font-bold">
+                        {unread}
+                      </span>
+                    )}
+                  </>
                 )}
               </NavLink>
             );
@@ -132,9 +138,9 @@ export default function TechLayout() {
 
       {/* Main */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white dark:bg-[#0F172A] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors">
+        <header className="h-16 bg-[#064E3B] border-b border-emerald-900 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 transition-colors text-white">
           <div className="flex items-center gap-3">
-            <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100">
+            <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-lg text-[#E2E8F0] hover:bg-white/10">
               <Menu className="w-5 h-5" />
             </button>
           </div>
@@ -145,7 +151,7 @@ export default function TechLayout() {
               <button
                 type="button"
                 onClick={() => setNotifOpen((o) => !o)}
-                className="relative p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors"
+                className="relative p-2 rounded-xl border border-white/15 bg-white/10 hover:bg-white/20 text-[#E2E8F0] transition-colors"
                 aria-label="Notifications"
               >
                 <Bell className={`w-4 h-4 ${unread > 0 ? 'animate-pulse text-[#109B76]' : ''}`} strokeWidth={1.75} />
@@ -216,14 +222,14 @@ export default function TechLayout() {
             <button
               type="button"
               onClick={() => navigate('/profile')}
-              className="flex items-center gap-2.5 pl-2 pr-2 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left cursor-pointer"
+              className="flex items-center gap-2.5 pl-2 pr-2 py-1 rounded-xl hover:bg-white/10 transition-colors text-left cursor-pointer"
               title="Open My Profile"
             >
               <div className="text-right hidden sm:block">
-                <p className="text-sm font-bold text-[#0F172A] dark:text-white">{technician.name}</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">{technician.category}</p>
+                <p className="text-sm font-bold text-white">{technician.name}</p>
+                <p className="text-[11px] text-[#A7F3D0]">{technician.category}</p>
               </div>
-              <div className="w-9 h-9 rounded-full bg-[#109B76] text-white font-bold text-xs flex items-center justify-center">
+              <div className="w-9 h-9 rounded-full bg-[#0D9488] text-white font-bold text-xs flex items-center justify-center">
                 {technician.name.split(' ').map((n) => n[0]).join('').slice(0, 2)}
               </div>
             </button>
