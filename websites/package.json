@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "npm run dev --workspace=websites/customer"
+    "dev": "node ../scripts/dev-all-websites.js"
   }
 }
