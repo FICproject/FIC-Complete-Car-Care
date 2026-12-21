@@ -32,7 +32,7 @@ function RoleHomeRedirect() {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter basename="/admin-portal">
+    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<AuthPages mode="login" />} />

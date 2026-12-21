@@ -704,7 +704,7 @@ function ProtectedFranchiseRoute({ children }) {
 export default function App() {
   return (
     <FranchiseProvider>
-      <BrowserRouter basename="/franchise-portal">
+      <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
         <Routes>
           <Route path="/franchise/login" element={<FranchiseLoginPage />} />
           <Route path="/franchise/forgot-password" element={<FranchiseForgotPasswordPage />} />

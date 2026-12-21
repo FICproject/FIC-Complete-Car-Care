@@ -24,7 +24,7 @@ function ProtectedTech({ children }) {
 export default function App() {
   return (
     <TechProvider>
-      <BrowserRouter basename="/technician-portal">
+      <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
         <Routes>
           <Route path="/login" element={<TechLoginPage />} />
           <Route path="/register" element={<TechRegisterPage />} />
