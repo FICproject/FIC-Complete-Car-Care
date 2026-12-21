@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import { ServiceCatalog } from '../models/ServiceCatalog.js';
 import { Pincode } from '../models/Pincode.js';
 import { Franchise } from '../models/Franchise.js';
@@ -489,14 +490,22 @@ router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
 
 router.patch('/bookings/:id', authorizeRoles('customer'), async (req, res) => {
   try {
-    const booking = await ServiceBooking.findById(req.params.id);
+    const { id } = req.params;
+    const query = mongoose.Types.ObjectId.isValid(id)
+      ? { _id: id }
+      : { $or: [{ bookingCode: id }, { bookingId: id }] };
+    const booking = await ServiceBooking.findOne(query);
     if (!booking) return fail(res, 'Booking not found', 404);
     if (String(booking.customerId) !== String(req.user._id)) return fail(res, 'Unauthorized', 403);
-    const { advancePaid, balanceDue, paymentMethod, paymentStatus } = req.body;
+    const { advancePaid, paidAmount, balanceDue, remainingAmount, paymentMethod, paymentStatus, transactionId, finalPaidAt } = req.body;
     if (advancePaid !== undefined) booking.advancePaid = Number(advancePaid);
+    if (paidAmount !== undefined) booking.paidAmount = Number(paidAmount);
     if (balanceDue !== undefined) booking.balanceDue = Number(balanceDue);
+    if (remainingAmount !== undefined) booking.remainingAmount = Number(remainingAmount);
     if (paymentMethod) booking.paymentMethod = paymentMethod;
     if (paymentStatus) booking.paymentStatus = paymentStatus;
+    if (transactionId) booking.transactionId = transactionId;
+    if (finalPaidAt) booking.finalPaidAt = finalPaidAt;
     await booking.save();
     return ok(res, 'Booking payment updated', booking);
   } catch (err) {
@@ -573,22 +582,18 @@ router.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer
 
 router.patch('/bookings/:id/submit-qc', authorizeRoles('technician'), async (req, res) => {
   try {
-    const { afterPhotoUrl, qcChecklist, qcNotes } = req.body;
+    const { afterPhotoUrl, qcChecklist } = req.body;
     const booking = await ServiceBooking.findOneAndUpdate(
       { _id: req.params.id, assignedTechId: req.user._id },
       {
         afterPhotoUrl: afterPhotoUrl || 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=600&q=80',
         qcChecklist: qcChecklist || { exteriorWash: true, interiorVac: true, glassMirrors: true, tyresWheels: true, zeroScratches: true },
-        qcNotes: qcNotes || '',
-        qcStatus: 'approved',
         status: 'completed',
-        completedAt: new Date(),
       },
       { new: true }
     );
     if (!booking) return fail(res, 'Booking not found', 404);
-    await notify(booking.customerId, 'Service Completed', `Your service for booking ${booking.bookingCode} is completed!`, 'booking', booking._id);
-    return ok(res, 'Service completed and QC submitted', booking);
+    return ok(res, 'Submitted for Service Supervisor QC', booking);
   } catch (err) {
     return fail(res, err.message, 500);
   }

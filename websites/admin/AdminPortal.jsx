@@ -161,56 +161,6 @@ export function AdminPortal() {
   const [staff, setStaff] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [supWork, setSupWork] = useState({ qcBookings: [], escalations: [], insuranceLeads: [] });
-  const [supRoleTab, setSupRoleTab] = useState('service'); // 'service' | 'insurance'
-  const [supSubFilter, setSupSubFilter] = useState('all'); // 'all' | 'work' | 'reports'
-  const [insDailyReports, setInsDailyReports] = useState(() => {
-    try {
-      const raw = localStorage.getItem('fic_cccp_ops_store_v1');
-      const parsed = raw ? JSON.parse(raw) : null;
-      return Array.isArray(parsed?.dailyReports) ? parsed.dailyReports : [];
-    } catch {
-      return [];
-    }
-  });
-  const [svcDailyReports, setSvcDailyReports] = useState(() => {
-    try {
-      const raw = localStorage.getItem('fic_cccp_service_sup_reports_v1');
-      const parsed = raw ? JSON.parse(raw) : null;
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
-  const [adminReportNote, setAdminReportNote] = useState('');
-
-  const syncInsDailyReports = () => {
-    try {
-      const raw = localStorage.getItem('fic_cccp_ops_store_v1');
-      const parsed = raw ? JSON.parse(raw) : null;
-      if (Array.isArray(parsed?.dailyReports)) {
-        setInsDailyReports(parsed.dailyReports);
-      }
-      const svcRaw = localStorage.getItem('fic_cccp_service_sup_reports_v1');
-      const svcParsed = svcRaw ? JSON.parse(svcRaw) : null;
-      if (Array.isArray(svcParsed)) {
-        setSvcDailyReports(svcParsed);
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  useEffect(() => {
-    const onFocusOrStorage = () => syncInsDailyReports();
-    window.addEventListener('storage', onFocusOrStorage);
-    window.addEventListener('focus', onFocusOrStorage);
-    const timer = setInterval(syncInsDailyReports, 10000);
-    return () => {
-      window.removeEventListener('storage', onFocusOrStorage);
-      window.removeEventListener('focus', onFocusOrStorage);
-      clearInterval(timer);
-    };
-  }, []);
   const [auditLogs, setAuditLogs] = useState([]);
   const [refConfig, setRefConfig] = useState({ isEnabled: true, rewardMode: 'fixed', fixedAmount: 300 });
 
@@ -1417,8 +1367,92 @@ export function AdminPortal() {
                   Reset Filters
                 </button>
               </div>
+            ) : getViewMode('franchises') === 'list' ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="p-3">S.NO.</th>
+                      <th className="p-3">GARAGE &amp; ID</th>
+                      <th className="p-3">OWNER &amp; CITY</th>
+                      <th className="p-3">APPROVED PINS</th>
+                      <th className="p-3">SERVICE MODES</th>
+                      <th className="p-3">STATUS</th>
+                      <th className="p-3 text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredFranchises.map((f, idx) => (
+                      <tr key={f._id} className="hover:bg-slate-50">
+                        <td className="p-3 font-sans font-extrabold text-black tabular-nums">{idx + 1}.</td>
+                        <td className="p-3">
+                          <span className="font-bold text-slate-900">{f.garageName}</span>
+                          <span className="ml-2 font-mono text-[11px] text-slate-500">{f.franchiseCode || 'Pending ID'}</span>
+                        </td>
+                        <td className="p-3 text-slate-700">
+                          {f.ownerId?.name || 'Owner'} • {f.city || '—'}
+                        </td>
+                        <td className="p-3 font-mono text-slate-600">
+                          {(f.approvedPincodes || []).join(', ') || f.pincode || '—'}
+                        </td>
+                        <td className="p-3 text-slate-600">
+                          {(f.supportedModes || []).map((m) => (m === 'shop_visit' ? 'Shop Visit' : m === 'doorstep' ? 'Doorstep' : m)).join(', ') || 'Shop Visit'}
+                        </td>
+                        <td className="p-3">
+                          <StatusBadge status={f.kycStatus} />
+                        </td>
+                        <td className="p-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {f.kycStatus === 'verified' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openGovernanceModal({
+                                      entityType: 'franchise',
+                                      id: f._id,
+                                      name: `${f.garageName} (${f.ownerId?.name || 'Owner'})`,
+                                      subtitle: 'Franchise Owner & Workshop Hub',
+                                      action: 'suspend',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Ban size={12} strokeWidth={1.75} /> Suspend
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openGovernanceModal({
+                                      entityType: 'franchise',
+                                      id: f._id,
+                                      name: `${f.garageName} (${f.ownerId?.name || 'Owner'})`,
+                                      subtitle: 'Franchise Owner & Workshop Hub',
+                                      action: 'dismiss',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  <UserX size={12} strokeWidth={1.75} /> Dismiss
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setDrawerItem({ type: 'franchise', data: f })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                            >
+                              <Eye size={12} strokeWidth={1.75} /> Inspect
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
-            <div className={getViewMode('franchises') === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'space-y-3'}>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredFranchises.map((f, idx) => (
                 <div key={f._id} className={`p-4 rounded-xl border border-slate-200 hover:border-slate-300 hover:shadow-xs transition bg-white flex ${getViewMode('franchises') === 'grid' ? 'flex-col justify-between h-[185px]' : 'flex-col sm:flex-row sm:items-center justify-between'} gap-3`}>
                   <div className="min-w-0 space-y-1.5">
@@ -1836,17 +1870,29 @@ export function AdminPortal() {
               {getViewMode('ledger') === 'grid' ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {filteredEntries.map((entry, idx) => (
-                    <div key={entry.id} className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs transition flex flex-col justify-between gap-3">
+                    <div key={entry._id || entry.txnCode || idx} className="p-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-xs transition flex flex-col justify-between gap-3">
                       <div className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                          <StatusBadge status={entry.status} />
+                          <span className="font-sans text-xs font-extrabold text-black tabular-nums">
+                            {idx + 1}. <span className="text-[#0F294A]">{entry.txnCode}</span>
+                          </span>
+                          <StatusBadge status={entry.settlementStatus || entry.status} />
                         </div>
-                        <div>
-                          <div className="font-sans text-xs font-bold text-slate-900">{entry.id}</div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">{entry.module} • {entry.refCode}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${entry.direction === 'credit' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                            {entry.direction === 'credit' ? 'CREDIT +' : 'DEBIT -'}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {(entry.category || '').replace('_', ' ')} • <strong className="text-slate-700">{entry.referenceCode}</strong>
+                          </span>
+                          {entry.paymentStage === 'ADVANCE_25' && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">25% Advance</span>
+                          )}
+                          {entry.paymentStage === 'BALANCE_75' && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">75% Balance</span>
+                          )}
                         </div>
-                        <div className="text-xs font-medium text-slate-700">{entry.counterparty}</div>
+                        <div className="text-xs font-medium text-slate-700">{entry.franchiseId?.garageName || entry.userId?.name || 'FIC'}</div>
                         <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-100 text-xs">
                           <div>
                             <div className="text-[10px] text-slate-400">Gross</div>
@@ -2748,104 +2794,17 @@ export function AdminPortal() {
       })()}
 
       {/* 6C. SUPERVISOR WORK & REPORTS */}
-      {path === '/admin/supervisor-work' && (() => {
-        const apiInsReports = supWork.escalations.filter((e) => e.role === 'insurance_supervisor' || e.category === 'insurance_daily_report');
-        const insuranceReports = [...insDailyReports, ...apiInsReports];
-        const apiServiceReports = supWork.escalations.filter((e) => e.role !== 'insurance_supervisor' && e.category !== 'insurance_daily_report');
-        const serviceReports = [...svcDailyReports, ...apiServiceReports];
-        const serviceCount = supWork.qcBookings.length + serviceReports.length;
-        const insuranceCount = supWork.insuranceLeads.length + insuranceReports.length;
-
-        const showQc = supRoleTab === 'service' && (supSubFilter === 'all' || supSubFilter === 'work');
-        const showServiceReports = supRoleTab === 'service' && (supSubFilter === 'all' || supSubFilter === 'reports');
-        const showInsLeads = supRoleTab === 'insurance' && (supSubFilter === 'all' || supSubFilter === 'work');
-        const showInsReports = supRoleTab === 'insurance' && (supSubFilter === 'all' || supSubFilter === 'reports');
-
-        return (
-        <div className="space-y-5">
-          {/* Role Selector Tabs + Grid/List Toggle */}
-          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setSupRoleTab('service'); setSupSubFilter('all'); }}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                    supRoleTab === 'service'
-                      ? 'bg-[#132238] text-white shadow-sm'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  <span>Service Supervisor</span>
-                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    supRoleTab === 'service' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-                  }`}>
-                    {serviceCount}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setSupRoleTab('insurance'); setSupSubFilter('all'); }}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                    supRoleTab === 'insurance'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  <span>Insurance Supervisor</span>
-                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    supRoleTab === 'insurance' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-                  }`}>
-                    {insuranceCount}
-                  </span>
-                </button>
-              </div>
+      {path === '/admin/supervisor-work' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-base text-slate-900">
+                Service Supervisor — QC Reviews & Escalation Reports ({supWork.qcBookings.length} QC / {supWork.escalations.length} Reports)
+              </h2>
               <ViewToggle pageKey="supervisor" />
             </div>
-
-            {/* Sub-Filters */}
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setSupSubFilter('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  supSubFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => setSupSubFilter('work')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  supSubFilter === 'work' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {supRoleTab === 'service' ? 'QC Reviews & Escalations' : 'Handled Leads & Issued Policies'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSupSubFilter('reports')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  supSubFilter === 'reports' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                Submitted Daily Reports
-              </button>
-            </div>
-          </div>
-
-          {supRoleTab === 'service' && (
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-            <h2 className="font-bold text-base text-slate-900">
-              Service Supervisor — QC Reviews &amp; Daily Reports ({supWork.qcBookings.length} QC / {serviceReports.length} Reports)
-            </h2>
-            {((showQc && supWork.qcBookings.length === 0) && (!showServiceReports || serviceReports.length === 0)) ||
-             (!showQc && showServiceReports && serviceReports.length === 0) ? (
-              <p className="text-xs text-slate-500 py-8 text-center">No Service Supervisor records found for this filter.</p>
-            ) : (
             <div className={getViewMode('supervisor') === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'space-y-2.5'}>
-              {showQc && supWork.qcBookings.map((b, idx) => {
+              {supWork.qcBookings.map((b, idx) => {
                 const techName = b.assignedTechId?.name || b.technicianId?.name || 'Unassigned';
                 const qcRemark = b.serviceSupRemarks || b.qcNotes || 'QC Reviewed';
                 const customerName = b.customerId?.name || b.customerName || 'Customer';
@@ -2875,50 +2834,20 @@ export function AdminPortal() {
                   </div>
                 );
               })}
-              {showServiceReports && serviceReports.map((r, idx) => {
-                const title = [r.reportCode || r.code, r.reportDate, r.shiftSlot || r.shift].filter(Boolean).join(' • ') || 'Daily Report';
-                const supName = r.supervisorName || r.supervisorId?.name || 'Karthik';
-                const garage = r.garageName || r.garage || r.franchiseName || '';
-                return (
-                <div key={r._id || r.id || idx} className={`p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition bg-white flex ${getViewMode('supervisor') === 'grid' ? 'flex-col justify-between gap-3' : 'flex-wrap items-center justify-between gap-3'} text-xs`}>
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                      <span className="font-sans font-bold text-[#0F294A]">{title}</span>
-                      {r.urgentAdminReview && (
-                        <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-[10px] font-semibold">URGENT ADMIN REVIEW</span>
-                      )}
-                    </div>
-                    <div className="text-slate-500 truncate">
-                      Supervisor: <span className="text-slate-700 font-medium">{supName}</span>{garage ? ` • Garage: ${garage}` : ''} • {r.summary || r.dailySummary || r.highlights || 'Submitted report'}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <StatusBadge status={r.status || 'Submitted'} />
-                    <button onClick={() => setDrawerItem({ type: 'sup_report', data: { ...r, role: r.role || 'service_supervisor' } })} className="px-3 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#1E3A5F] text-white font-semibold transition-colors">
-                      View Details
-                    </button>
-                  </div>
-                </div>
-                );
-              })}
             </div>
-            )}
           </div>
-          )}
 
-          {supRoleTab === 'insurance' && (
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
             <h2 className="font-bold text-base text-slate-900">
-              Insurance Supervisor — Handled Leads &amp; Daily Reports ({supWork.insuranceLeads.length} Leads / {insuranceReports.length} Reports)
+              Insurance Supervisor — Handled Leads & Issued Policies ({supWork.insuranceLeads.length})
             </h2>
-            <div className={getViewMode('supervisor') === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'space-y-2.5'}>
-              {showInsLeads && supWork.insuranceLeads.map((l, idx) => {
+            <div className="space-y-2.5">
+              {supWork.insuranceLeads.map((l, idx) => {
                 const regNo = l.vehicleReg || l.vehicleRegNo || 'N/A';
                 const insurer = l.insurerName || l.policyDetails?.insurerPartner || 'Pending';
                 const rewardAmt = Number(l.lockedRewardAmount || 0);
                 return (
-                  <div key={l._id} className={`p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition flex ${getViewMode('supervisor') === 'grid' ? 'flex-col justify-between gap-3' : 'flex-wrap items-center justify-between gap-3'} text-xs bg-white`}>
+                  <div key={l._id} className="p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition flex flex-wrap items-center justify-between gap-3 text-xs bg-white">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
@@ -2942,32 +2871,10 @@ export function AdminPortal() {
                   </div>
                 );
               })}
-              {showInsReports && insuranceReports.map((r, idx) => (
-                <div key={r._id || idx} className={`p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition flex ${getViewMode('supervisor') === 'grid' ? 'flex-col justify-between gap-3' : 'flex-wrap items-center justify-between gap-3'} text-xs bg-white`}>
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-sans text-xs font-extrabold text-black tabular-nums">{idx + 1}.</span>
-                      <span className="font-sans font-bold text-[#0F294A]">{r.reportDate || 'Daily Report'}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-semibold">Daily Report</span>
-                    </div>
-                    <div className="text-slate-500 truncate">
-                      Supervisor: <span className="text-slate-700 font-medium">{r.supervisorId?.name || r.supervisorName || 'Insurance Supervisor'}</span> • {r.summary || r.dailySummary || 'Submitted report'}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <StatusBadge status={r.status || 'Submitted'} />
-                    <button onClick={() => setDrawerItem({ type: 'sup_report', data: r })} className="px-3 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#1E3A5F] text-white font-semibold transition-colors">
-                      View Details
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
-          )}
         </div>
-        );
-      })()}
+      )}
 
       {/* 7. PROCUREMENT STORE */}
       {path === '/admin/store' && (() => {
@@ -5064,108 +4971,6 @@ export function AdminPortal() {
                         {b.serviceSupRemarks || b.qcNotes || 'QC reviewed and approved by Service Supervisor.'}
                       </p>
                     </div>
-                  </>
-                );
-              })()}
-
-              {drawerItem.type === 'sup_report' && (() => {
-                const r = drawerItem.data;
-                const isReviewed = r.status === 'Reviewed';
-                const handleMarkReviewed = () => {
-                  try {
-                    const raw = localStorage.getItem('fic_cccp_ops_store_v1');
-                    const parsed = raw ? JSON.parse(raw) : null;
-                    if (Array.isArray(parsed?.dailyReports)) {
-                      parsed.dailyReports = parsed.dailyReports.map((rep) =>
-                        rep.id === r.id
-                          ? { ...rep, status: 'Reviewed', adminRemarks: adminReportNote.trim() || rep.adminRemarks || '', reviewedAt: new Date().toISOString() }
-                          : rep
-                      );
-                      localStorage.setItem('fic_cccp_ops_store_v1', JSON.stringify(parsed));
-                      setInsDailyReports(parsed.dailyReports);
-                      setDrawerItem({
-                        type: 'sup_report',
-                        data: { ...r, status: 'Reviewed', adminRemarks: adminReportNote.trim() || r.adminRemarks || '' },
-                      });
-                    }
-                  } catch {
-                    // ignore
-                  }
-                };
-                return (
-                  <>
-                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-[#0F294A]">{r.reportDate || 'Daily Report'}</span>
-                        <StatusBadge status={r.status || 'Submitted'} />
-                      </div>
-                      <p className="text-slate-600">
-                        Supervisor: <strong className="text-slate-900">{r.supervisorName || r.supervisorId?.name || 'Meera Deshmukh'}</strong> • Role: <strong className="text-slate-900">Insurance Supervisor</strong>
-                      </p>
-                      <p className="text-slate-500">
-                        Desk Status: <strong className="text-slate-700">{r.deskStatus || 'On Track'}</strong> • Submitted At: <strong className="text-slate-700">{r.submittedAt ? new Date(r.submittedAt).toLocaleString('en-IN') : r.reportDate || '—'}</strong>
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <p className="text-slate-500">Leads Handled</p>
-                        <p className="text-base font-bold text-slate-900 mt-0.5">{r.leadsHandled ?? 0}</p>
-                      </div>
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <p className="text-slate-500">Policies Issued</p>
-                        <p className="text-base font-bold text-slate-900 mt-0.5">{r.policiesIssued ?? 0}</p>
-                      </div>
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <p className="text-slate-500">Claims Assisted</p>
-                        <p className="text-base font-bold text-slate-900 mt-0.5">{r.claimsAssisted ?? 0}</p>
-                      </div>
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <p className="text-slate-500">Total Premium</p>
-                        <p className="text-base font-bold text-slate-900 mt-0.5">₹{Number(r.totalPremium || 0).toLocaleString('en-IN')}</p>
-                      </div>
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <p className="text-slate-500">Gross FIC Earnings</p>
-                        <p className="text-base font-bold text-slate-900 mt-0.5">₹{Number(r.grossEarnings || 0).toLocaleString('en-IN')}</p>
-                      </div>
-                      <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                        <p className="text-slate-500">Net FIC Earnings</p>
-                        <p className="text-base font-bold text-emerald-700 mt-0.5">₹{Number(r.netEarnings || 0).toLocaleString('en-IN')}</p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-3 text-xs">
-                      <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                        <p className="font-semibold text-slate-700 mb-1">Daily Summary</p>
-                        <p className="text-slate-600 whitespace-pre-wrap">{r.summary || r.dailySummary || 'No summary recorded.'}</p>
-                      </div>
-                      <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                        <p className="font-semibold text-slate-700 mb-1">Issues / Admin Action Needed</p>
-                        <p className="text-slate-600 whitespace-pre-wrap">{r.issues || r.issuesNeeded || 'No immediate Admin action needed.'}</p>
-                      </div>
-                    </div>
-
-                    {!isReviewed && (
-                      <div className="pt-2 border-t border-slate-200 space-y-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">Admin Review Note (Optional)</label>
-                          <textarea
-                            rows={2}
-                            value={adminReportNote}
-                            onChange={(e) => setAdminReportNote(e.target.value)}
-                            placeholder="Add remarks for the supervisor..."
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleMarkReviewed}
-                          className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
-                        >
-                          Mark as Reviewed
-                        </button>
-                      </div>
-                    )}
                   </>
                 );
               })()}

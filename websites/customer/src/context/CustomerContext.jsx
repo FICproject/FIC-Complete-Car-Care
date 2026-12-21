@@ -257,7 +257,7 @@ export function CustomerProvider({ children }) {
             localSaved = [];
           }
           const seenIds = new Set(backendMapped.map((b) => b.id));
-          const merged = [...backendMapped, ...localSaved.filter((b) => b && !seenIds.has(b.id) && b.id !== 'BK-2026-2484')];
+          const merged = [...backendMapped, ...localSaved.filter((b) => b && !seenIds.has(b.id))];
           setBookings(merged);
         }
         if (sosRes?.success && Array.isArray(sosRes.data)) {
@@ -883,6 +883,7 @@ export function CustomerProvider({ children }) {
         customer,
         vehicles,
         bookings,
+        setBookings,
         invoices,
         notifications,
         reviews,

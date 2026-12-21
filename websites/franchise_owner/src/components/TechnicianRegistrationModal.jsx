@@ -322,6 +322,7 @@ export default function TechnicianRegistrationModal({ onClose, onSuccess }) {
               <div>
                 <label className="font-medium text-slate-700 block mb-1">Full Name *</label>
                 <input
+                  placeholder="Enter technician's full name"
                   value={form.fullName}
                   onChange={(e) => {
                     const cleaned = e.target.value
@@ -411,6 +412,7 @@ export default function TechnicianRegistrationModal({ onClose, onSuccess }) {
                 <label className="font-medium text-slate-700 block mb-1">Email Address *</label>
                 <input
                   type="email"
+                  placeholder="technician@example.com"
                   value={form.email}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -461,6 +463,7 @@ export default function TechnicianRegistrationModal({ onClose, onSuccess }) {
               <div>
                 <label className="font-medium text-slate-700 block mb-1">City *</label>
                 <input
+                  placeholder="Enter city (e.g., Bengaluru)"
                   value={form.city}
                   onChange={(e) => {
                     const cleaned = e.target.value.replace(/[^a-zA-Z\s]/g, '');
@@ -474,6 +477,7 @@ export default function TechnicianRegistrationModal({ onClose, onSuccess }) {
               <div>
                 <label className="font-medium text-slate-700 block mb-1">District *</label>
                 <input
+                  placeholder="Enter district"
                   value={form.district}
                   onChange={(e) => {
                     const cleaned = e.target.value.replace(/[^a-zA-Z\s]/g, '');
@@ -487,6 +491,7 @@ export default function TechnicianRegistrationModal({ onClose, onSuccess }) {
               <div>
                 <label className="font-medium text-slate-700 block mb-1">State *</label>
                 <input
+                  placeholder="Enter state (e.g., Karnataka)"
                   value={form.state}
                   onChange={(e) => {
                     const cleaned = e.target.value.replace(/[^a-zA-Z\s]/g, '');
