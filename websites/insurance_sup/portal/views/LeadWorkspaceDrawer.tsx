@@ -275,8 +275,10 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
         linkedReferral?.id
       );
       setFeedback(
-        targetStage
-          ? `Stage updated to ${LEAD_STAGE_META[targetStage].label}.`
+        targetStage === 'quote_shared'
+          ? 'Quote updated and sent to customer.'
+          : targetStage
+          ? `Stage updated to ${LEAD_STAGE_META[targetStage]?.label || targetStage}.`
           : 'App lookup & quote details saved.'
       );
     } finally {
@@ -396,7 +398,7 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                 <span>{lead.source}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-semibold text-amber-300">
-                  {LEAD_STAGE_META[lead.stage].label}
+                  {LEAD_STAGE_META[lead.stage]?.label || lead.stage || 'Unknown'}
                 </span>
               </div>
               <h2
@@ -843,6 +845,12 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                 />
               </div>
 
+              {feedback && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                  {feedback}
+                </div>
+              )}
+
               {!isIssued && (
                 <div className="flex flex-wrap items-center gap-2.5 pt-2">
                   <button
@@ -984,6 +992,12 @@ export const LeadWorkspaceDrawer: React.FC<LeadWorkspaceDrawerProps> = ({
                   className="w-full px-3 py-2 rounded-lg text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
               </div>
+
+              {feedback && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
+                  {feedback}
+                </div>
+              )}
 
               {!isIssued && (
                 <div className="flex flex-wrap items-center gap-2.5 pt-2">

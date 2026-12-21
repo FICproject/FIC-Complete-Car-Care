@@ -92,6 +92,12 @@ export const LEAD_STAGE_META: Record<
   LeadStage,
   { label: string; shortLabel: string; step: number; textClass: string }
 > = {
+  payment_completed: {
+    label: 'Payment Completed',
+    shortLabel: 'Paid',
+    step: 4,
+    textClass: 'text-emerald-700 dark:text-emerald-400',
+  },
   new_details: {
     label: 'New Details',
     shortLabel: 'New Details',

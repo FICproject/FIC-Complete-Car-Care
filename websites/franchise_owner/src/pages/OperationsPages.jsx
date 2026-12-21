@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, Search, CheckCircle2, XCircle, Wrench, Car, Users, Package, Eye, X, Phone, Mail, Ban, UserX, RotateCcw, AlertTriangle } from 'lucide-react';
 import { useFranchise } from '../store/franchiseStore';
 import TechnicianRegistrationModal from '../components/TechnicianRegistrationModal';
@@ -10,6 +11,7 @@ export function TechnicianManagementPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [feedback, setFeedback] = useState({ type: '', text: '' });
   const [govModal, setGovModal] = useState(null); // { tech, action: 'suspend' | 'reactivate' | 'dismiss' }
+  const [detailTech, setDetailTech] = useState(null);
   const [govReason, setGovReason] = useState('');
   const [govError, setGovError] = useState('');
   const [govSubmitting, setGovSubmitting] = useState(false);
@@ -108,6 +110,103 @@ export function TechnicianManagementPage() {
           }}
         />
       )}
+
+      {detailTech &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200">
+              <div className="sticky top-0 bg-white px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h3 className="text-lg font-bold text-[#0F172A]">{detailTech.name}</h3>
+                  <span className="font-mono text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md">
+                    {detailTech.code || String(detailTech.id).slice(-6).toUpperCase()}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-lg border text-[11px] font-semibold ${
+                      String(detailTech.status || 'Active').toLowerCase() === 'active'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : String(detailTech.status || '').toLowerCase() === 'dismissed'
+                        ? 'bg-rose-50 border-rose-200 text-rose-700'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                    }`}
+                  >
+                    {detailTech.status || 'Active'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailTech(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-5 text-xs">
+                <div>
+                  <h4 className="font-bold text-slate-400 uppercase tracking-wider mb-2">Personal &amp; Address Details</h4>
+                  <div className="grid sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
+                    <div><span className="text-slate-500">Full Name:</span> <strong className="text-[#0F172A]">{detailTech.name || '—'}</strong></div>
+                    <div><span className="text-slate-500">Date of Birth:</span> <strong className="text-[#0F172A]">{detailTech.dob || '—'}</strong></div>
+                    <div><span className="text-slate-500">Mobile:</span> <strong className="text-[#0F172A]">{detailTech.mobile || '—'}</strong></div>
+                    <div><span className="text-slate-500">Alt Mobile:</span> <strong className="text-[#0F172A]">{detailTech.altMobile || '—'}</strong></div>
+                    <div className="sm:col-span-2"><span className="text-slate-500">Email:</span> <strong className="text-[#0F172A]">{detailTech.email || '—'}</strong></div>
+                    <div className="sm:col-span-2">
+                      <span className="text-slate-500">Address:</span>{' '}
+                      <strong className="text-[#0F172A]">
+                        {[detailTech.address, detailTech.city, detailTech.district, detailTech.state, detailTech.pincode].filter(Boolean).join(', ') || '—'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <h4 className="font-bold text-slate-400 uppercase tracking-wider mb-2">Professional &amp; Shift Details</h4>
+                  <div className="grid sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
+                    <div><span className="text-slate-500">Specialization:</span> <strong className="text-[#0F172A]">{detailTech.specialization || '—'}</strong></div>
+                    <div><span className="text-slate-500">Experience:</span> <strong className="text-[#0F172A]">{detailTech.experience || '0 yrs'}</strong></div>
+                    <div><span className="text-slate-500">Rating:</span> <strong className="text-[#0F172A]">{detailTech.rating ?? '4.8'}</strong></div>
+                    <div><span className="text-slate-500">Shift Timing:</span> <strong className="text-[#0F172A]">{detailTech.workShift || 'General (9 AM - 6 PM)'}</strong></div>
+                    <div><span className="text-slate-500">Availability:</span> <strong className="text-[#0F172A]">{detailTech.availability || 'Available'}</strong></div>
+                    <div><span className="text-slate-500">Assigned Jobs:</span> <strong className="text-[#0F172A]">{detailTech.assignedJobs ?? 0}</strong></div>
+                  </div>
+                </div>
+
+                {(Array.isArray(detailTech.skills) && detailTech.skills.length > 0) && (
+                  <div>
+                    <h4 className="font-bold text-slate-400 uppercase tracking-wider mb-2">Skills &amp; Certifications</h4>
+                    <div className="flex flex-wrap gap-1.5">
+                      {detailTech.skills.map((sk) => (
+                        <span key={sk} className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#2563EB] font-medium">{sk}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <h4 className="font-bold text-slate-400 uppercase tracking-wider mb-2">Emergency Contact &amp; Account Info</h4>
+                  <div className="grid sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
+                    <div><span className="text-slate-500">Emergency Contact:</span> <strong className="text-[#0F172A]">{detailTech.emergencyName || '—'}</strong></div>
+                    <div><span className="text-slate-500">Relationship:</span> <strong className="text-[#0F172A]">{detailTech.emergencyRelation || '—'}</strong></div>
+                    <div><span className="text-slate-500">Emergency Phone:</span> <strong className="text-[#0F172A]">{detailTech.emergencyPhone || '—'}</strong></div>
+                    <div><span className="text-slate-500">Login Email:</span> <strong className="text-[#0F172A]">{detailTech.email || '—'}</strong></div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-100 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDetailTech(null)}
+                  className="px-4 py-2 rounded-xl bg-[#0F172A] text-white text-xs font-semibold hover:bg-slate-800"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Filter & Search Bar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -225,10 +324,36 @@ export function TechnicianManagementPage() {
 
                 {/* Action Footer */}
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDetailTech(t)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-[#2563EB] transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#2563EB]" strokeWidth={1.75} />
+                    View Details
+                  </button>
                   {st === 'dismissed' ? (
-                    <span className="text-[11px] font-medium text-rose-600">
-                      Permanently dismissed — portal login and job assignment disabled
-                    </span>
+                    <div className="w-full flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-rose-600">
+                        Permanently dismissed — portal login and job assignment disabled
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Remove ${t.name} permanently?`)) return;
+                          const token = sessionStorage.getItem('cccp_franchise_session_v2') || '';
+                          await fetch(`/api/v1/admin/technicians/${t.id}`, {
+                            method: 'DELETE',
+                            headers: token ? { Authorization: `Bearer ${token}` } : {},
+                          }).catch(() => {});
+                          window.location.reload();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition cursor-pointer shrink-0"
+                      >
+                        <UserX className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <span>Remove</span>
+                      </button>
+                    </div>
                   ) : (
                     <>
                       {st === 'active' ? (

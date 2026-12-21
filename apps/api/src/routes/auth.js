@@ -419,7 +419,7 @@ router.post('/register/customer', async (req, res) => {
 router.post('/register/franchise', async (req, res) => {
   try {
     const {
-      partnerProfile, name, phone, email, password, panNumber, aadhaarNumber,
+      partnerProfile, name, phone, alternateMobile, gender, dob, email, password, panNumber, aadhaarNumber,
       garageName, address, state, district, city, pincode, bayCount, premisesType, techCount,
       supportedModes, authorizedServices, gstin, tradeLicenseNo, bankDetails, kycDocs, mouSigned,
     } = req.body || {};
@@ -453,6 +453,13 @@ router.post('/register/franchise', async (req, res) => {
         _id: ownerId,
         name: name.trim(),
         phone: cleanPhone,
+        alternateMobile: String(alternateMobile || '').trim(),
+        gender: String(gender || '').trim(),
+        dob: String(dob || '').trim(),
+        address: String(address || '').trim(),
+        city: String(city || '').trim(),
+        state: String(state || '').trim(),
+        pincode: String(pincode || '').trim(),
         email: cleanEmail,
         role: 'franchise_owner',
         franchiseId,
@@ -522,6 +529,13 @@ router.post('/register/franchise', async (req, res) => {
     const owner = await User.create({
       name: name.trim(),
       phone: cleanPhone,
+      alternateMobile: String(alternateMobile || '').trim(),
+      gender: String(gender || '').trim(),
+      dob: String(dob || '').trim(),
+      address: String(address || '').trim(),
+      city: String(city || '').trim(),
+      state: String(state || '').trim(),
+      pincode: String(pincode || '').trim(),
       email: cleanEmail,
       passwordHash,
       role: 'franchise_owner',

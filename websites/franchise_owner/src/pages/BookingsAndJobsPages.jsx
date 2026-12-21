@@ -20,6 +20,7 @@ const STATUS_BADGE = {
   Pending: 'bg-amber-50 text-amber-700 border-amber-200',
   Confirmed: 'bg-blue-50 text-blue-700 border-blue-200',
   Assigned: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  'Customer Cancelled': 'bg-red-50 text-red-700 border-red-200',
   'In Progress': 'bg-sky-50 text-sky-700 border-sky-200',
   'QC Pending': 'bg-purple-50 text-purple-700 border-purple-200',
   'QC Approved': 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -111,129 +112,166 @@ export function ServiceBookingsPage() {
         </select>
       </div>
 
-      {filtered.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
-          No service bookings match your current filter.
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filtered.map((b) => {
-            const assignedTech = data.technicians.find((t) => t.id === b.technicianId);
-            const techName = assignedTech?.name || b.technicianName;
-            const pendingEstCount = (b.estimates || []).filter((e) => e.status === 'pending').length;
-
-            return (
-              <div key={b.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                {/* Header bar */}
-                <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="font-mono text-xs font-bold text-[#0F172A]">{b.id}</span>
-                    <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${STATUS_BADGE[b.status] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
-                      {b.status}
-                    </span>
-                    <span className="text-[11px] font-medium text-slate-500">
-                      {b.deliveryMode === 'doorstep' ? 'Doorstep / Pickup' : 'In-Bay Shop Visit'}
-                    </span>
-                    {pendingEstCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-700">
-                        {pendingEstCount} Extra-Work Estimate Pending
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-[#0F172A] tabular-nums">
-                      ₹{b.amount.toLocaleString('en-IN')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setViewBooking(b)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F172A]"
-                    >
-                      <Eye className="w-3.5 h-3.5" strokeWidth={1.75} /> Details
-                    </button>
-                  </div>
-                </div>
-
-                {/* Structured 4-column summary */}
-                <div className="px-5 py-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Customer</p>
-                    <p className="font-semibold text-[#0F172A] mt-0.5">{b.customerName}</p>
-                    <p className="text-slate-500">{b.mobile}</p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Vehicle</p>
-                    <p className="font-semibold text-[#0F172A] mt-0.5">{b.vehicleBrand} {b.vehicleModel}</p>
-                    <p className="font-mono text-slate-500">{b.regNumber} • {b.fuelType}</p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Service & Slot</p>
-                    <p className="font-semibold text-[#0F172A] mt-0.5">{b.serviceCategory}</p>
-                    <p className="text-slate-500">{b.date} • {b.time}</p>
-                  </div>
-                  <div>
-                    <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Technician & Actions</p>
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
-                      {techName ? (
-                        <>
-                          <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-100 text-xs font-semibold text-[#0F172A]">
-                            {techName}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500 font-semibold">
+                <tr>
+                  <th className="px-4 py-3">S.NO</th>
+                  <th className="px-4 py-3">BOOKING ID &amp; MODE</th>
+                  <th className="px-4 py-3">CUSTOMER</th>
+                  <th className="px-4 py-3">VEHICLE</th>
+                  <th className="px-4 py-3">SERVICE &amp; SLOT</th>
+                  <th className="px-4 py-3">AMOUNT</th>
+                  <th className="px-4 py-3">PAYMENT STATUS</th>
+                  <th className="px-4 py-3">STATUS</th>
+                  <th className="px-4 py-3 text-right">TECHNICIAN &amp; ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-10 text-center text-sm text-slate-500">
+                      No service bookings found
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((b, idx) => {
+                    const assignedTech = data.technicians.find((t) => (t.id && t.id === b.technicianId) || (t._id && t._id === b.technicianId) || (t.techCode && t.techCode === b.technicianCode));
+                    const techName = b.technicianName || b.assignedTechnician?.name || b.assignedTechId?.name || b.technician?.name || assignedTech?.name || '';
+                    const techCode = b.technicianCode || b.assignedTechnician?.techCode || b.assignedTechId?.employeeCode || b.assignedTechId?.techCode || assignedTech?.techCode || '';
+                    return (
+                      <tr key={b.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3.5 font-semibold text-slate-500 tabular-nums">{idx + 1}</td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-mono font-bold text-[#0F172A]">{b.id}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {b.deliveryMode === 'doorstep' ? 'Doorstep Pickup' : 'In-Bay Shop Visit'}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-semibold text-[#0F172A]">{b.customerName}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">{b.mobile}</p>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="font-semibold text-[#0F172A]">{b.vehicleBrand} {b.vehicleModel}</p>
+                          <p className="font-mono text-[11px] text-slate-500 mt-0.5">{b.regNumber} • {b.fuelType}</p>
+                        </td>
+                        <td className="px-4 py-3.5 max-w-[240px]">
+                          <p className="font-semibold text-[#0F172A] line-clamp-2">{b.serviceCategory}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">{b.date} • {b.time}</p>
+                        </td>
+                        <td className="px-4 py-3.5 tabular-nums whitespace-nowrap">
+                          {(() => {
+                            const total = Number(b.totalAmount || b.amount || 0);
+                            const paid = Number(b.advancePaid ?? b.paidAmount ?? 0);
+                            const due = Number(b.balanceDue ?? b.remainingAmount ?? Math.max(0, total - paid));
+                            return (
+                              <div className="space-y-0.5">
+                                <p className="font-bold text-[#0F172A]">Total: ₹{total.toLocaleString('en-IN')}</p>
+                                <p className="text-[11px] font-semibold text-emerald-700">Paid: ₹{paid.toLocaleString('en-IN')}</p>
+                                <p className="text-[11px] text-slate-500">Due: ₹{due.toLocaleString('en-IN')}</p>
+                              </div>
+                            );
+                          })()}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          {(() => {
+                            const total = Number(b.totalAmount || b.amount || 0);
+                            const paid = Number(b.advancePaid ?? b.paidAmount ?? 0);
+                            const due = Number(b.balanceDue ?? b.remainingAmount ?? Math.max(0, total - paid));
+                            const pStatus = String(b.paymentStatus || '');
+                            const isFullPaid = (due === 0 && total > 0) || pStatus.toLowerCase() === 'paid';
+                            const isAdvance = !isFullPaid && ((paid > 0 && due > 0) || pStatus.toLowerCase().includes('advance'));
+                            return (
+                              <span
+                                className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${
+                                  isFullPaid
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : isAdvance
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {isFullPaid ? 'Paid' : isAdvance ? '25% Advance Paid' : 'Pending'}
+                              </span>
+                            );
+                          })()}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${STATUS_BADGE[b.status] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                            {b.status}
                           </span>
-                          {!['Completed', 'Cancelled', 'QC Approved'].includes(b.status) && (
+                        </td>
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {(techName || b.status === 'Assigned' || b.status === 'Technician Assigned') ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700 truncate max-w-[160px]">
+                                  {techName || b.assignedTechId?.name || 'Technician'}{techCode ? ` (${techCode})` : ''}
+                                </span>
+                                {!['Completed', 'Cancelled', 'Customer Cancelled'].includes(b.status) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAssignBooking(b);
+                                    setSelectedTechId(b.assignedTechId?._id || b.assignedTechId || '');
+                                    setTechSearch('');
+                                    setConfirmStep(false);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[11px] font-semibold text-[#2563EB] cursor-pointer"
+                                >
+                                  <UserPlus className="w-3 h-3" strokeWidth={1.75} />
+                                  Reassign
+                                </button>
+                                )}
+                              </div>
+                            ) : !['Completed', 'Cancelled', 'Customer Cancelled'].includes(b.status) ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAssignBooking(b);
+                                  setSelectedTechId('');
+                                  setTechSearch('');
+                                  setConfirmStep(false);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} /> Assign Technician
+                              </button>
+                            ) : null}
+                            {b.rawStatus === 'qc_approved' && (
+                              <button
+                                type="button"
+                                disabled={busyId === b.id}
+                                onClick={() => handleDeliver(b)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                <Truck className="w-3.5 h-3.5" strokeWidth={1.75} />
+                                {busyId === b.id ? 'Delivering...' : 'Mark Delivered'}
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => {
-                                setAssignBooking(b);
-                                setSelectedTechId(b.technicianId || '');
-                                setTechSearch('');
-                                setConfirmStep(false);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-700"
+                              onClick={() => setViewBooking(b)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-[#0F172A] cursor-pointer"
                             >
-                              <RefreshCw className="w-3 h-3" strokeWidth={1.75} /> Reassign
+                              <Eye className="w-3.5 h-3.5" strokeWidth={1.75} /> Details
                             </button>
-                          )}
-                        </>
-                      ) : !['Completed', 'Cancelled'].includes(b.status) ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAssignBooking(b);
-                            setSelectedTechId('');
-                            setTechSearch('');
-                            setConfirmStep(false);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
-                        >
-                          <UserPlus className="w-3.5 h-3.5" strokeWidth={1.75} /> Assign Technician
-                        </button>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-
-                      {b.rawStatus === 'qc_approved' && (
-                        <button
-                          type="button"
-                          disabled={busyId === b.id}
-                          onClick={() => handleDeliver(b)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold"
-                        >
-                          <Truck className="w-3.5 h-3.5" strokeWidth={1.75} />
-                          {busyId === b.id ? 'Delivering...' : 'Mark Delivered'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      )}
 
       {/* Booking Details Modal */}
       {viewBooking && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[9999] !mt-0 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>
@@ -252,7 +290,10 @@ export function ServiceBookingsPage() {
                 <div>
                   <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Customer</p>
                   <p className="text-sm font-semibold text-[#0F172A] mt-0.5">{viewBooking.customerName}</p>
-                  <p className="text-slate-600 mt-0.5">{viewBooking.mobile} • {viewBooking.email}</p>
+                  <p className="text-slate-600 mt-0.5">
+                    {viewBooking.mobile}
+                    {viewBooking.email && viewBooking.email !== '—' ? ` • ${viewBooking.email}` : ''}
+                  </p>
                 </div>
                 <div>
                   <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Vehicle</p>
@@ -276,9 +317,42 @@ export function ServiceBookingsPage() {
                 </div>
                 <div>
                   <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Total Estimate</p>
-                  <p className="font-bold text-[#0F172A] mt-0.5 tabular-nums">₹{viewBooking.amount.toLocaleString('en-IN')}</p>
+                  <p className="font-bold text-[#0F172A] mt-0.5 tabular-nums">₹{Number(viewBooking.amount || 0).toLocaleString('en-IN')}</p>
+                  {(() => {
+                    const total = Number(viewBooking.amount || 0);
+                    const paid = Number(viewBooking.advancePaid ?? viewBooking.paidAmount ?? (String(viewBooking.paymentStatus || '').toLowerCase() === 'paid' ? total : 0));
+                    const bal = Number(viewBooking.balanceDue ?? Math.max(0, total - paid));
+                    return (
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Paid: ₹{paid.toLocaleString('en-IN')} · Bal: ₹{bal.toLocaleString('en-IN')}
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
+
+              {(() => {
+                const tech = data.technicians.find((t) => (t.id && t.id === viewBooking.technicianId) || (t._id && t._id === viewBooking.technicianId) || (t.techCode && t.techCode === viewBooking.technicianCode));
+                const tName = viewBooking.technicianName || viewBooking.assignedTechnician?.name || viewBooking.assignedTechId?.name || viewBooking.technician?.name || tech?.name;
+                const tCode = viewBooking.technicianCode || viewBooking.assignedTechnician?.techCode || viewBooking.assignedTechId?.employeeCode || viewBooking.assignedTechId?.techCode || tech?.techCode || viewBooking.technicianId;
+                const tPhone = viewBooking.technicianPhone || viewBooking.assignedTechnician?.phone || viewBooking.assignedTechId?.phone || tech?.phone;
+                const tSpec = viewBooking.technicianSpecialization || viewBooking.assignedTechnician?.specialization || tech?.specialization;
+                return (
+                  <div className="pt-4 space-y-1.5">
+                    <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Assigned Technician</p>
+                    {(tName || viewBooking.status === 'Assigned' || viewBooking.status === 'Technician Assigned') ? (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700">
+                        <span><strong>Name:</strong> {tName || 'Assigned Technician'}</span>
+                        {tCode && <span><strong>ID:</strong> {tCode}</span>}
+                        {tPhone && <span><strong>Contact:</strong> {tPhone}</span>}
+                        {tSpec && <span><strong>Specialization:</strong> {tSpec}</span>}
+                      </div>
+                    ) : (
+                      <p className="text-slate-500">Not Assigned</p>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="pt-4 space-y-2">
                 <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Customer Complaint / Notes</p>
@@ -348,7 +422,7 @@ export function ServiceBookingsPage() {
       )}
 
       {rejectId && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 !mt-0 bg-black/50 flex items-center justify-center p-4">
           <form onSubmit={handleReject} className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
             <h3 className="font-medium text-[#0F172A]">Reject Booking {rejectId}</h3>
             <textarea
@@ -368,7 +442,7 @@ export function ServiceBookingsPage() {
       )}
 
       {assignBooking && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 !mt-0 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -681,7 +755,7 @@ export function JobManagementPage() {
       </div>
 
       {viewJob && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 !mt-0 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden text-xs">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>

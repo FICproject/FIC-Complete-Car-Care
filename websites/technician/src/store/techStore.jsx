@@ -209,7 +209,12 @@ export function TechProvider({ children }) {
           authFetch('/api/v1/insurance/leads', {}, token).catch(() => []),
         ]);
 
-        const jobs = (Array.isArray(bookingsRaw) ? bookingsRaw : []).map(normalizeServerJob);
+        const bookingsArr = Array.isArray(bookingsRaw)
+          ? bookingsRaw
+          : Array.isArray(bookingsRaw?.bookings)
+          ? bookingsRaw.bookings
+          : [];
+        const jobs = bookingsArr.map(normalizeServerJob);
         const requests = jobs.map((j) => ({
           id: j.id,
           backendId: j.backendId,

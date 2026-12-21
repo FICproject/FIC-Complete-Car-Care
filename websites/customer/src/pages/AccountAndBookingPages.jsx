@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import {
   Car,
+  Search,
   Eye,
   EyeOff,
   CheckCircle2,
@@ -40,6 +42,7 @@ import {
 } from 'lucide-react';
 import { useCustomer } from '../context/CustomerContext';
 import InsuranceApplicationForm from '../components/InsuranceApplicationForm';
+import MyVehiclesPage from './MyVehiclesPage';
 import { SERVICES_CATALOG, SERVICE_CENTERS, TRACKING_STAGES, INITIAL_CUSTOMER_POLICIES, INSURANCE_CATALOG } from '../data/mockData';
 
 export function LoginPage() {
@@ -71,16 +74,6 @@ export function LoginPage() {
     setForgotLoading(false);
     setForgotSent(true);
   };
-
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -147,7 +140,20 @@ export function LoginPage() {
 
       {/* Right Existing Login Form */}
       <div className="flex flex-col items-center justify-center p-6 sm:p-12">
-        <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 p-8 shadow-xl space-y-4 animate-dropdown">
+        <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 px-8 py-10 shadow-xl space-y-5 animate-dropdown">
+          <div className="flex items-center justify-center pb-2">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="w-9 h-9 rounded-full bg-[#E5091B] flex items-center justify-center shadow-sm">
+                <Car className="w-5 h-5 text-white" strokeWidth={1.75} />
+              </div>
+              <div className="leading-tight">
+                <span className="font-extrabold text-lg tracking-tight text-[#E5091B]">CCCP</span>
+                <span className="block text-[10px] uppercase tracking-wider text-neutral-500">
+                  Complete Car Care
+                </span>
+              </div>
+            </div>
+          </div>
           {showForgot ? (
             <div className="space-y-4">
               <div className="text-center">
@@ -351,16 +357,6 @@ export function RegisterPage() {
   const inputBase =
     'w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#171717] placeholder:text-slate-400 focus:outline-none focus:border-[#E5091B] focus:ring-2 focus:ring-[#E5091B]/10 transition-colors';
 
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
-
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
     const reg = quickVeh.regNumber.trim().toUpperCase();
@@ -478,7 +474,21 @@ export function RegisterPage() {
                     type="text"
                     autoComplete="name"
                     value={form.name}
-                    onChange={(e) => updateField('name', e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\b\w/g, (c) => c.toUpperCase());
+                      updateField('name', val);
+                      if (!val) {
+                        setErrors((p) => ({ ...p, name: 'Please enter your full name.' }));
+                      } else if (!val.trim()) {
+                        setErrors((p) => ({ ...p, name: 'Please enter a valid name.' }));
+                      } else if (/\d/.test(val)) {
+                        setErrors((p) => ({ ...p, name: 'Name must contain only letters.' }));
+                      } else if (/[^A-Za-z\s]/.test(val)) {
+                        setErrors((p) => ({ ...p, name: 'Special characters are not allowed in the name.' }));
+                      } else {
+                        setErrors((p) => ({ ...p, name: '' }));
+                      }
+                    }}
                     placeholder="e.g., Aarav Sharma"
                     className={`${inputBase} pl-10`}
                   />
@@ -500,7 +510,20 @@ export function RegisterPage() {
                     autoComplete="tel-national"
                     maxLength={10}
                     value={form.mobile}
-                    onChange={(e) => updateField('mobile', e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      const digits = raw.replace(/\D/g, '').slice(0, 10);
+                      updateField('mobile', digits);
+                      if (/[^\d]/.test(raw)) {
+                        setErrors((p) => ({ ...p, mobile: 'Please enter numbers only.' }));
+                      } else if (digits.length > 0 && !/^[6-9]/.test(digits)) {
+                        setErrors((p) => ({ ...p, mobile: 'Mobile number must start with 6, 7, 8, or 9.' }));
+                      } else if (digits.length > 0 && digits.length < 10) {
+                        setErrors((p) => ({ ...p, mobile: 'Mobile number must contain exactly 10 digits.' }));
+                      } else {
+                        setErrors((p) => ({ ...p, mobile: '' }));
+                      }
+                    }}
                     placeholder="9845012345"
                     className="w-full px-3 py-2.5 text-sm font-mono tabular-nums text-[#171717] placeholder:text-slate-400 focus:outline-none"
                   />
@@ -528,41 +551,147 @@ export function RegisterPage() {
               {errors.email && <p className="text-xs text-[#E5091B] mt-1">{errors.email}</p>}
             </div>
 
-            {/* City & Service Pincode */}
-            <div className="grid sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  City *
-                </label>
-                <input
-                  type="text"
-                  autoComplete="address-level2"
-                  value={form.city}
-                  onChange={(e) => updateField('city', e.target.value)}
-                  placeholder="e.g., Bengaluru"
-                  className={inputBase}
-                />
-                {errors.city && <p className="text-xs text-[#E5091B] mt-1">{errors.city}</p>}
+            {/* Location Details with Detect Live Location */}
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Location Details</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!navigator.geolocation) {
+                      updateField('exactLocation', form.exactLocation || '');
+                      return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      async (pos) => {
+                        try {
+                          const { latitude, longitude } = pos.coords;
+                          const r = await fetch(
+                            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+                          );
+                          const d = await r.json();
+                          const addr = d?.address || {};
+                          const street = [addr.house_number, addr.road, addr.suburb, addr.neighbourhood]
+                            .filter(Boolean)
+                            .join(', ');
+                          updateField('exactLocation', street || d?.display_name || '');
+                          updateField('city', addr.city || addr.town || addr.village || '');
+                          updateField('district', addr.state_district || addr.county || '');
+                          updateField('state', addr.state || '');
+                          const pin = String(addr.postcode || '').replace(/\D/g, '').slice(0, 6);
+                          if (pin.length === 6) updateField('pincode', pin);
+                        } catch {
+                          // Allow manual entry
+                        }
+                      },
+                      () => {
+                        // Permission denied - allow manual entry
+                      },
+                      { enableHighAccuracy: true, timeout: 8000 }
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-[#E5091B] text-xs font-semibold transition-colors"
+                >
+                  <MapPin className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  Detect Live Location
+                </button>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Service Pincode *
+                  Exact Location / Street / Area *
                 </label>
-                <div className="relative">
-                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                <input
+                  type="text"
+                  value={form.exactLocation || ''}
+                  onChange={(e) => updateField('exactLocation', e.target.value)}
+                  placeholder="Flat no, street, locality, landmark"
+                  className={inputBase}
+                />
+                {errors.exactLocation && <p className="text-xs text-[#E5091B] mt-1">{errors.exactLocation}</p>}
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    City *
+                  </label>
                   <input
                     type="text"
-                    inputMode="numeric"
-                    autoComplete="postal-code"
-                    maxLength={6}
-                    value={form.pincode}
-                    onChange={(e) => updateField('pincode', e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="560038"
-                    className={`${inputBase} pl-10 font-mono tabular-nums`}
+                    autoComplete="address-level2"
+                    value={form.city}
+                    onChange={(e) => updateField('city', e.target.value)}
+                    placeholder="e.g., Bengaluru"
+                    className={inputBase}
                   />
+                  {errors.city && <p className="text-xs text-[#E5091B] mt-1">{errors.city}</p>}
                 </div>
-                {errors.pincode && <p className="text-xs text-[#E5091B] mt-1">{errors.pincode}</p>}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    District *
+                  </label>
+                  <input
+                    type="text"
+                    value={form.district || ''}
+                    onChange={(e) => updateField('district', e.target.value)}
+                    placeholder="e.g., Bengaluru Urban"
+                    className={inputBase}
+                  />
+                  {errors.district && <p className="text-xs text-[#E5091B] mt-1">{errors.district}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    State *
+                  </label>
+                  <input
+                    type="text"
+                    value={form.state || ''}
+                    onChange={(e) => updateField('state', e.target.value)}
+                    placeholder="e.g., Karnataka"
+                    className={inputBase}
+                  />
+                  {errors.state && <p className="text-xs text-[#E5091B] mt-1">{errors.state}</p>}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Service Pincode *
+                  </label>
+                  <div className="relative">
+                    <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="postal-code"
+                      maxLength={6}
+                      value={form.pincode}
+                      onChange={async (e) => {
+                        const pin = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        updateField('pincode', pin);
+                        if (pin.length === 6) {
+                          try {
+                            const r = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
+                            const d = await r.json();
+                            const first = Array.isArray(d) ? d[0] : null;
+                            if (first?.Status === 'Success' && first.PostOffice?.length > 0) {
+                              const po = first.PostOffice[0];
+                              updateField('state', po.State || form.state || '');
+                              updateField('district', po.District || form.district || '');
+                              updateField('city', (po.Block && po.Block !== 'NA' ? po.Block : po.Division || po.District) || form.city || '');
+                            }
+                          } catch {
+                            // Allow manual entry
+                          }
+                        }
+                      }}
+                      placeholder="560038"
+                      className={`${inputBase} pl-10 font-mono tabular-nums`}
+                    />
+                  </div>
+                  {errors.pincode && <p className="text-xs text-[#E5091B] mt-1">{errors.pincode}</p>}
+                </div>
               </div>
             </div>
 
@@ -603,81 +732,39 @@ export function RegisterPage() {
               {errors.password && <p className="text-xs text-[#E5091B] mt-1">{errors.password}</p>}
             </div>
 
-            {/* Optional Quick Details Toggle (Zero clutter by default) */}
-            <div className="pt-1 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowOptional((v) => !v)}
-                className="w-full flex items-center justify-between py-2 text-xs font-semibold text-slate-600 hover:text-[#171717] transition-colors cursor-pointer"
-              >
-                <span>Add Car Number or Referral Code (Optional)</span>
-                <ChevronDown
-                  className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${showOptional ? 'rotate-180' : ''}`}
-                  strokeWidth={1.75}
+            {/* Confirm Password */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Confirm Password *
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={form.confirmPassword || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateField('confirmPassword', val);
+                    if (val && val !== form.password) {
+                      setErrors((p) => ({ ...p, confirmPassword: 'Passwords do not match' }));
+                    } else {
+                      setErrors((p) => ({ ...p, confirmPassword: '' }));
+                    }
+                  }}
+                  placeholder="Re-enter your password"
+                  className={`${inputBase} pl-10 pr-10 ${errors.confirmPassword ? 'border-red-500' : ''}`}
                 />
-              </button>
-
-              {showOptional && (
-                <div className="pt-2 pb-1 space-y-3">
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Vehicle Reg. Number
-                      </label>
-                      <div className="relative">
-                        <Car className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
-                        <input
-                          type="text"
-                          maxLength={15}
-                          value={form.vehicleRegNo}
-                          onChange={(e) => updateField('vehicleRegNo', e.target.value.toUpperCase())}
-                          placeholder="KA 03 MN 4821"
-                          className={`${inputBase} pl-10 font-mono uppercase`}
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Fuel Type
-                      </label>
-                      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F5F5F5]">
-                        {['Petrol', 'Diesel', 'EV', 'CNG'].map((fuel) => (
-                          <button
-                            key={fuel}
-                            type="button"
-                            onClick={() => updateField('fuelType', fuel)}
-                            className={`py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                              form.fuelType === fuel
-                                ? 'bg-[#171717] text-white'
-                                : 'text-slate-600 hover:text-[#171717]'
-                            }`}
-                          >
-                            {fuel}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Referral Code
-                    </label>
-                    <div className="relative">
-                      <Tag className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
-                      <input
-                        type="text"
-                        maxLength={24}
-                        value={form.referralCode}
-                        onChange={(e) => updateField('referralCode', e.target.value.toUpperCase())}
-                        placeholder="e.g., FIC-CUST-1021"
-                        className={`${inputBase} pl-10 font-mono uppercase`}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" strokeWidth={1.75} /> : <Eye className="w-4 h-4" strokeWidth={1.75} />}
+                </button>
+              </div>
+              {errors.confirmPassword && <p className="text-xs text-[#E5091B] mt-1">{errors.confirmPassword}</p>}
             </div>
 
             {/* Terms */}
@@ -734,15 +821,6 @@ export function RegisterPage() {
 
 export function ForgotPasswordPage() {
   const [done, setDone] = useState(false);
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -807,15 +885,6 @@ export function ForgotPasswordPage() {
 
 export function DashboardPage() {
   const { customer, vehicles, bookings, notifications } = useCustomer();
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -880,57 +949,48 @@ export function DashboardPage() {
             { label: 'Pending Payments', value: bookings.filter((b) => b.paymentStatus === 'Pending').length, icon: CreditCard },
           ].map((s) => {
             const Icon = s.icon;
-            const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
-  const handleQuickAddSubmit = async (e) => {
-    e.preventDefault();
-    const reg = quickVeh.regNumber.trim().toUpperCase();
-    const brand = quickVeh.brand.trim();
-    const model = quickVeh.model.trim();
-    if (!reg || reg.length < 4) {
-      setQuickError('Please enter a valid Registration Number.');
-      return;
-    }
-    if (!brand) {
-      setQuickError('Vehicle Brand is required.');
-      return;
-    }
-    if (!model) {
-      setQuickError('Vehicle Model is required.');
-      return;
-    }
-    setQuickSaving(true);
-    setQuickError('');
-    try {
-      const created = await addVehicle({
-        regNumber: reg,
-        brand,
-        model,
-        fuelType: quickVeh.fuelType,
-        transmission: 'Manual',
-        year: new Date().getFullYear(),
-      });
-      if (created?.id) {
-        setVehId(created.id);
-      }
-      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
-      setQuickAddOpen(false);
-    } catch (err) {
-      setQuickError(err?.message || 'Failed to save vehicle.');
-    } finally {
-      setQuickSaving(false);
-    }
-  };
+            const handleQuickAddSubmit = async (e) => {
+              e.preventDefault();
+              const reg = quickVeh.regNumber.trim().toUpperCase();
+              const brand = quickVeh.brand.trim();
+              const model = quickVeh.model.trim();
+              if (!reg || reg.length < 4) {
+                setQuickError('Please enter a valid Registration Number.');
+                return;
+              }
+              if (!brand) {
+                setQuickError('Vehicle Brand is required.');
+                return;
+              }
+              if (!model) {
+                setQuickError('Vehicle Model is required.');
+                return;
+              }
+              setQuickSaving(true);
+              setQuickError('');
+              try {
+                const created = await addVehicle({
+                  regNumber: reg,
+                  brand,
+                  model,
+                  fuelType: quickVeh.fuelType,
+                  transmission: 'Manual',
+                  year: new Date().getFullYear(),
+                });
+                if (created?.id) {
+                  setVehId(created.id);
+                }
+                setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+                setQuickAddOpen(false);
+              } catch (err) {
+                setQuickError(err?.message || 'Failed to save vehicle.');
+              } finally {
+                setQuickSaving(false);
+              }
+            };
 
-  return (
+            return (
               <div key={s.label} className="bg-white rounded-2xl border p-5">
                 <Icon className="w-5 h-5 text-[#E5091B] mb-2" />
                 <p className="text-2xl font-extrabold text-[#171717]">{s.value}</p>
@@ -1090,15 +1150,119 @@ export function ProfilePage() {
 
   const inputCls = 'w-full px-4 py-2.5 rounded-xl border border-[#E5E5E5] bg-white text-[15px] text-[#171717] focus:outline-none focus:ring-2 focus:ring-[#E5091B]/20 focus:border-[#E5091B]';
 
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
+  const addrStorageKey = `cccp_delivery_addresses_${customer?._id || customer?.email || 'guest'}`;
+  const [deliveryAddresses, setDeliveryAddresses] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(addrStorageKey) || '[]');
+      if (Array.isArray(saved) && saved.length > 0) return saved;
+    } catch {}
+    if (customer?.address || customer?.city || customer?.pincode) {
+      return [{
+        id: 'default-1',
+        label: 'Home',
+        street: customer.address || '',
+        landmark: '',
+        city: customer.city || '',
+        district: '',
+        state: customer.state || '',
+        pincode: customer.pincode || '',
+        isDefault: true,
+      }];
+    }
+    return [];
   });
+  const [addrModalOpen, setAddrModalOpen] = useState(false);
+  const [editingAddrId, setEditingAddrId] = useState(null);
+  const [addrForm, setAddrForm] = useState({ label: 'Home', street: '', landmark: '', city: '', district: '', state: '', pincode: '', isDefault: true });
+  const [detectingAddrLoc, setDetectingAddrLoc] = useState(false);
+
+  useEffect(() => {
+    if (!addrModalOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [addrModalOpen]);
+
+  const persistDeliveryAddresses = (next) => {
+    setDeliveryAddresses(next);
+    try {
+      localStorage.setItem(addrStorageKey, JSON.stringify(next));
+    } catch {}
+  };
+
+  const openAddAddrModal = () => {
+    setEditingAddrId(null);
+    setAddrForm({ label: 'Home', street: '', landmark: '', city: '', district: '', state: '', pincode: '', isDefault: deliveryAddresses.length === 0 });
+    setAddrModalOpen(true);
+  };
+
+  const openEditAddrModal = (addr) => {
+    setEditingAddrId(addr.id);
+    setAddrForm({ ...addr });
+    setAddrModalOpen(true);
+  };
+
+  const handleSaveAddress = (e) => {
+    e.preventDefault();
+    if (!addrForm.street.trim() || !addrForm.city.trim() || !addrForm.district.trim() || !addrForm.state.trim() || !/^\d{6}$/.test(addrForm.pincode.trim())) {
+      return;
+    }
+    let next = [...deliveryAddresses];
+    if (addrForm.isDefault) {
+      next = next.map((a) => ({ ...a, isDefault: false }));
+    }
+    if (editingAddrId) {
+      next = next.map((a) => (a.id === editingAddrId ? { ...addrForm, id: editingAddrId } : a));
+    } else {
+      next.push({ ...addrForm, id: `addr-${Date.now()}` });
+    }
+    if (!next.some((a) => a.isDefault) && next.length > 0) {
+      next[0].isDefault = true;
+    }
+    persistDeliveryAddresses(next);
+    setAddrModalOpen(false);
+  };
+
+  const handleDeleteAddress = (id) => {
+    let next = deliveryAddresses.filter((a) => a.id !== id);
+    if (!next.some((a) => a.isDefault) && next.length > 0) {
+      next[0].isDefault = true;
+    }
+    persistDeliveryAddresses(next);
+  };
+
+  const handleSetDefaultAddress = (id) => {
+    const next = deliveryAddresses.map((a) => ({ ...a, isDefault: a.id === id }));
+    persistDeliveryAddresses(next);
+  };
+
+  const handleDetectAddrLocation = () => {
+    if (!navigator.geolocation) return;
+    setDetectingAddrLoc(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`);
+          const data = await res.json();
+          const a = data?.address || {};
+          setAddrForm((prev) => ({
+            ...prev,
+            street: [a.house_number, a.road, a.suburb || a.neighbourhood].filter(Boolean).join(', ') || prev.street,
+            city: a.city || a.town || a.village || prev.city,
+            district: a.state_district || a.county || prev.district,
+            state: a.state || prev.state,
+            pincode: (a.postcode || '').replace(/\D/g, '').slice(0, 6) || prev.pincode,
+          }));
+        } catch {}
+        setDetectingAddrLoc(false);
+      },
+      () => setDetectingAddrLoc(false),
+      { timeout: 8000 }
+    );
+  };
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -1201,9 +1365,8 @@ export function ProfilePage() {
             <button
               type="button"
               onClick={() => setActiveTab('details')}
-              className={`flex-1 lg:flex-none flex items-center gap-2.5 px-3.5 py-3 rounded-xl text-sm font-semibold transition cursor-pointer ${
-                activeTab === 'details' ? 'bg-[#FFF0F1] text-[#E5091B]' : 'text-[#555555] hover:bg-[#F5F5F5]'
-              }`}
+              className={`flex-1 lg:flex-none flex items-center gap-2.5 px-3.5 py-3 rounded-xl text-sm font-semibold transition cursor-pointer ${activeTab === 'details' ? 'bg-[#FFF0F1] text-[#E5091B]' : 'text-[#555555] hover:bg-[#F5F5F5]'
+                }`}
             >
               <User className="w-4 h-4" strokeWidth={1.75} />
               <span>Profile Details</span>
@@ -1214,9 +1377,8 @@ export function ProfilePage() {
                 setIsEditing(false);
                 setActiveTab('security');
               }}
-              className={`flex-1 lg:flex-none flex items-center gap-2.5 px-3.5 py-3 rounded-xl text-sm font-semibold transition cursor-pointer ${
-                activeTab === 'security' ? 'bg-[#FFF0F1] text-[#E5091B]' : 'text-[#555555] hover:bg-[#F5F5F5]'
-              }`}
+              className={`flex-1 lg:flex-none flex items-center gap-2.5 px-3.5 py-3 rounded-xl text-sm font-semibold transition cursor-pointer ${activeTab === 'security' ? 'bg-[#FFF0F1] text-[#E5091B]' : 'text-[#555555] hover:bg-[#F5F5F5]'
+                }`}
             >
               <Lock className="w-4 h-4" strokeWidth={1.75} />
               <span>Password &amp; Security</span>
@@ -1240,11 +1402,10 @@ export function ProfilePage() {
 
                 {profileNotice && (
                   <div
-                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold ${
-                      profileNotice.type === 'error'
-                        ? 'bg-rose-50 border-rose-200 text-rose-700'
-                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                    }`}
+                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold ${profileNotice.type === 'error'
+                      ? 'bg-rose-50 border-rose-200 text-rose-700'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      }`}
                   >
                     {profileNotice.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
                     <span>{profileNotice.text}</span>
@@ -1310,40 +1471,154 @@ export function ProfilePage() {
                       <p className="text-base font-semibold text-[#171717]">{customer.gender || 'Not provided'}</p>
                     )}
                   </div>
-
-                  <div className="sm:col-span-2 lg:col-span-3">
-                    <label className="block text-sm font-medium text-[#666666] mb-1">Pickup / Street Address</label>
-                    {isEditing ? (
-                      <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={inputCls} />
-                    ) : (
-                      <p className="text-base font-semibold text-[#171717]">{customer.address || 'Not provided'}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-[#666666] mb-1">City &amp; State</label>
-                    {isEditing ? (
-                      <div className="grid grid-cols-2 gap-2">
-                        <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="City" className={inputCls} />
-                        <input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} placeholder="State" className={inputCls} />
-                      </div>
-                    ) : (
-                      <p className="text-base font-semibold text-[#171717]">
-                        {[customer.city, customer.state].filter(Boolean).join(', ') || 'Not provided'}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-[#666666] mb-1">Service PIN Code</label>
-                    {isEditing ? (
-                      <input maxLength={6} value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })} placeholder="6-digit PIN" className={`${inputCls} font-mono`} />
-                    ) : (
-                      <p className="text-base font-mono font-semibold text-[#171717]">{customer.pincode || 'Not provided'}</p>
-                    )}
-                  </div>
                 </div>
               </form>
+            )}
+
+            {activeTab === 'details' && (
+              <div className="bg-white rounded-2xl border border-[#EBEBEB] p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-[#171717]">Delivery Addresses</h2>
+                    <p className="text-xs text-[#666666] mt-0.5">Saved pickup and doorstep service addresses</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openAddAddrModal}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    + Add Address
+                  </button>
+                </div>
+
+                {deliveryAddresses.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center space-y-3">
+                    <p className="text-sm text-slate-500">No delivery addresses saved yet</p>
+                    <button
+                      type="button"
+                      onClick={openAddAddrModal}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      + Add Your First Address
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {deliveryAddresses.map((addr) => (
+                      <div key={addr.id} className={`rounded-xl border p-4 space-y-2 ${addr.isDefault ? 'border-[#E5091B]/40 bg-[#FFF8F8]' : 'border-slate-200 bg-white'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 text-xs font-bold">{addr.label}</span>
+                            {addr.isDefault && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-semibold">Default</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3 shrink-0 text-xs">
+                            {!addr.isDefault && (
+                              <button type="button" onClick={() => handleSetDefaultAddress(addr.id)} className="text-slate-500 hover:text-slate-900 font-medium cursor-pointer">
+                                Set Default
+                              </button>
+                            )}
+                            <button type="button" onClick={() => openEditAddrModal(addr)} className="text-[#E5091B] font-semibold hover:underline cursor-pointer">
+                              Edit
+                            </button>
+                            <button type="button" onClick={() => handleDeleteAddress(addr.id)} className="text-slate-400 hover:text-red-600 font-medium cursor-pointer">
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-sm font-medium text-slate-800">
+                          {[addr.street, addr.landmark].filter(Boolean).join(', ')}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {[addr.city, addr.district, addr.state].filter(Boolean).join(', ')} {addr.pincode ? `- ${addr.pincode}` : ''}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {addrModalOpen && createPortal(
+              <div onClick={() => setAddrModalOpen(false)} className="fixed inset-0 z-[9999] bg-black/50 flex items-center justify-center p-4">
+                <form
+                  onClick={(e) => e.stopPropagation()}
+                  onSubmit={handleSaveAddress}
+                  className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 shadow-xl"
+                >
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                    <h3 className="text-lg font-bold text-[#171717]">{editingAddrId ? 'Edit Delivery Address' : 'Add Delivery Address'}</h3>
+                    <button type="button" onClick={() => setAddrModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-lg font-bold cursor-pointer">×</button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      {['Home', 'Work', 'Other'].map((lbl) => (
+                        <button
+                          key={lbl}
+                          type="button"
+                          onClick={() => setAddrForm((prev) => ({ ...prev, label: lbl }))}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${
+                            addrForm.label === lbl ? 'bg-[#E5091B] border-[#E5091B] text-white' : 'bg-white border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDetectAddrLocation}
+                      disabled={detectingAddrLoc}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 text-[#E5091B] text-xs font-semibold hover:bg-red-100 cursor-pointer"
+                    >
+                      <MapPin className="w-3.5 h-3.5" />
+                      {detectingAddrLoc ? 'Detecting...' : 'Detect Live Location'}
+                    </button>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Street / Area *</label>
+                      <input required value={addrForm.street} onChange={(e) => setAddrForm({ ...addrForm, street: e.target.value })} placeholder="Flat, House No., Street" className={inputCls} />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Building / Landmark</label>
+                      <input value={addrForm.landmark} onChange={(e) => setAddrForm({ ...addrForm, landmark: e.target.value })} placeholder="Apartment, Nearby Landmark" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">City *</label>
+                      <input required value={addrForm.city} onChange={(e) => setAddrForm({ ...addrForm, city: e.target.value })} placeholder="City" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">District *</label>
+                      <input required value={addrForm.district} onChange={(e) => setAddrForm({ ...addrForm, district: e.target.value })} placeholder="District" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">State *</label>
+                      <input required value={addrForm.state} onChange={(e) => setAddrForm({ ...addrForm, state: e.target.value })} placeholder="State" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">PIN Code *</label>
+                      <input required maxLength={6} pattern="\d{6}" value={addrForm.pincode} onChange={(e) => setAddrForm({ ...addrForm, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })} placeholder="6-digit PIN" className={`${inputCls} font-mono`} />
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input type="checkbox" checked={addrForm.isDefault} onChange={(e) => setAddrForm({ ...addrForm, isDefault: e.target.checked })} className="rounded border-slate-300 text-[#E5091B]" />
+                    Set as Default Address
+                  </label>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button type="button" onClick={() => setAddrModalOpen(false)} className="px-4 py-2 rounded-full border text-xs font-semibold text-slate-700 cursor-pointer">Cancel</button>
+                    <button type="submit" className="px-5 py-2 rounded-full bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-semibold cursor-pointer">
+                      {editingAddrId ? 'Update Address' : 'Save Address'}
+                    </button>
+                  </div>
+                </form>
+              </div>,
+              document.body
             )}
 
             {activeTab === 'security' && (
@@ -1355,11 +1630,10 @@ export function ProfilePage() {
 
                 {pwNotice && (
                   <div
-                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold ${
-                      pwNotice.type === 'error'
-                        ? 'bg-rose-50 border-rose-200 text-rose-700'
-                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                    }`}
+                    className={`flex items-center gap-2 px-4 py-3 rounded-xl border text-sm font-semibold ${pwNotice.type === 'error'
+                      ? 'bg-rose-50 border-rose-200 text-rose-700'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      }`}
                   >
                     {pwNotice.type === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
                     <span>{pwNotice.text}</span>
@@ -1505,15 +1779,6 @@ export function VehiclesPage() {
   const [searchParams] = useSearchParams();
   const [showAdd, setShowAdd] = useState(searchParams.get('add') === 'true');
   const [form, setForm] = useState({ regNumber: '', brand: '', model: '', year: 2023, fuelType: 'Petrol', transmission: 'Manual' });
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -1625,41 +1890,90 @@ export function BookServicePage() {
 
   const catalogList = liveCatalog.length > 0
     ? liveCatalog.map((c) => ({
-        id: c._id,
-        name: c.name,
-        category: c.category || 'Car Care',
-        price: Number(c.basePrice || c.price || 1999),
-        duration: c.estimatedMinutes ? `${c.estimatedMinutes} mins` : '90 mins',
-      }))
+      id: c._id || c.id || c.masterServiceId,
+      name: c.name,
+      category: c.category || 'Car Care',
+      price: Number(c.basePrice || c.price || 1999),
+      duration: c.estimatedMinutes ? `${c.estimatedMinutes} mins` : '90 mins',
+      image: c.image || '/images/service-center.jpg',
+    }))
     : SERVICES_CATALOG;
 
   const workshopList = liveFranchises.length > 0
     ? liveFranchises.map((f) => ({
-        id: f._id,
-        name: f.garageName,
-        code: f.franchiseCode || '',
-        city: f.city || '',
-        pincode: f.pincode || '',
-        address: f.address || `${f.city}, ${f.state}`,
-        modes: f.supportedModes || ['shop_visit'],
-      }))
+      id: f._id,
+      name: f.garageName,
+      code: f.franchiseCode || '',
+      city: f.city || '',
+      pincode: f.pincode || '',
+      address: f.address || `${f.city}, ${f.state}`,
+      modes: f.supportedModes || ['shop_visit'],
+    }))
     : SERVICE_CENTERS.map((c) => ({
-        id: c.id,
-        name: c.name,
-        code: '',
-        city: c.city,
-        pincode: c.pincode,
-        address: c.address || `${c.city} — ${c.pincode}`,
-        modes: ['shop_visit', 'doorstep'],
-      }));
+      id: c.id,
+      name: c.name,
+      code: '',
+      city: c.city,
+      pincode: c.pincode,
+      address: c.address || `${c.city} — ${c.pincode}`,
+      modes: ['shop_visit', 'doorstep'],
+    }));
 
   const [step, setStep] = useState(1);
   const [vehId, setVehId] = useState(vehicles[0]?.id || '');
   const [srvIds, setSrvIds] = useState([]);
+  const [workshopServices, setWorkshopServices] = useState([]);
+  const [loadingWorkshopServices, setLoadingWorkshopServices] = useState(false);
+  const [showNewDoorstepForm, setShowNewDoorstepForm] = useState(false);
+  const [centerSearch, setCenterSearch] = useState('');
+  const [doorstepAddr, setDoorstepAddr] = useState({
+    street: '',
+    landmark: '',
+    city: '',
+    district: '',
+    state: '',
+    pincode: '',
+  });
   const [serviceMode, setServiceMode] = useState('shop_visit');
   const [servicePincode, setServicePincode] = useState(customer?.pincode || '560038');
   const [serviceAddress, setServiceAddress] = useState(customer?.address || '');
   const [ctrId, setCtrId] = useState(selectedCenterId || '');
+
+  useEffect(() => {
+    if (!ctrId) {
+      setWorkshopServices([]);
+      return;
+    }
+    let active = true;
+    setLoadingWorkshopServices(true);
+    fetch(`/api/v1/services/center/${ctrId}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (!active) return;
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        const mapped = rows
+          .filter((r) => r.approvalStatus === 'Approved' && r.isActive !== false && r.availability !== false)
+          .map((r) => ({
+            id: r._id || r.id,
+            name: r.serviceName || r.name,
+            category: r.category || 'Car Care',
+            price: Number(r.price || 0),
+            duration: r.estimatedDuration || `${r.estimatedDurationMins || 90} mins`,
+            image: r.serviceImage || '/images/service-center.jpg',
+          }));
+        setWorkshopServices(mapped);
+        setSrvIds((prev) => prev.filter((id) => mapped.some((m) => m.id === id)));
+      })
+      .catch(() => {
+        if (active) setWorkshopServices([]);
+      })
+      .finally(() => {
+        if (active) setLoadingWorkshopServices(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [ctrId]);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [slot, setSlot] = useState('10:00 AM - 12:00 PM');
   const [notes, setNotes] = useState('');
@@ -1671,31 +1985,34 @@ export function BookServicePage() {
   }, [vehicles, vehId]);
 
   useEffect(() => {
-    if (srvIds.length === 0 && catalogList[0]?.id) setSrvIds([catalogList[0].id]);
-  }, [catalogList, srvIds.length]);
-
-  useEffect(() => {
     if (!ctrId && workshopList[0]?.id) setCtrId(workshopList[0].id);
   }, [workshopList, ctrId]);
 
-  const selectedServices = catalogList.filter((s) => srvIds.includes(s.id));
+  const selectedServices = (workshopServices.length > 0 ? workshopServices : catalogList).filter((s) => srvIds.includes(s.id));
   const selectedVehicle = vehicles.find((x) => x.id === vehId) || vehicles[0];
   const selectedWorkshop = workshopList.find((x) => x.id === ctrId) || workshopList[0];
   const charges = selectedServices.reduce((s, x) => s + Number(x.price || 0), 0);
   const taxes = Math.round(charges * 0.18);
   const totalAmount = charges + taxes;
 
-  const stepLabels = ['Vehicle', 'Services', 'Workshop', 'Schedule', 'Notes', 'Summary', 'Done'];
-
+  const [viewingVehicle, setViewingVehicle] = useState(null);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickSaving, setQuickSaving] = useState(false);
   const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
+  const [quickVeh, setQuickVeh] = useState({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+  const [payMethod, setPayMethod] = useState('upi');
+  const [upiId, setUpiId] = useState('');
+  const [upiVerified, setUpiVerified] = useState(false);
+  const [upiApp, setUpiApp] = useState('Google Pay');
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardName, setCardName] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+  const [netBank, setNetBank] = useState('HDFC Bank');
+  const [walletApp, setWalletApp] = useState('Paytm Wallet');
+  const [payError, setPayError] = useState('');
+  const [txnId, setTxnId] = useState('');
+  const stepLabels = ['Vehicle', 'Workshop', 'Services', 'Schedule', 'Notes', 'Summary', 'Payment'];
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -1738,16 +2055,16 @@ export function BookServicePage() {
   };
 
   return (
-    <div className="bg-[#F5F5F5] min-h-screen py-8 px-4 flex justify-center">
-      <div className="w-full max-w-[820px] min-h-[680px] flex flex-col items-center">
-        <div className="w-full max-w-[760px] flex-1 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col justify-between gap-6">
+    <div className="bg-[#F8FAFC] min-h-screen py-8 px-4 flex justify-center">
+      <div className="w-full max-w-4xl min-h-[680px] flex flex-col items-center">
+        <div className="w-full flex-1 bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 flex flex-col justify-between gap-6 animate-page-enter">
           <div className="space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div className="flex items-center justify-between bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#991B1B] text-white -mx-6 -mt-6 sm:-mx-8 sm:-mt-8 px-6 sm:px-8 py-5 rounded-t-2xl">
               <div>
-                <h1 className="text-2xl font-extrabold text-[#171717]">Book a Car Service</h1>
-                <p className="text-xs text-slate-500 mt-0.5">Step {step} of 7 — {stepLabels[step - 1]}</p>
+                <h1 className="text-2xl font-extrabold text-white">Book a Car Service</h1>
+                <p className="text-xs text-slate-200 mt-0.5">Step {step} of 7 — {stepLabels[step - 1]}</p>
               </div>
-              <span className="text-xs font-mono font-bold text-[#E5091B] bg-red-50 px-3 py-1 rounded-full tabular-nums">
+              <span className="text-xs font-mono font-bold text-white bg-white/15 border border-white/20 px-3 py-1 rounded-full tabular-nums">
                 {Math.round((step / 7) * 100)}%
               </span>
             </div>
@@ -1757,57 +2074,60 @@ export function BookServicePage() {
                 const num = idx + 1;
                 const active = step === num;
                 const done = step > num;
+                const [gatewayModal, setGatewayModal] = useState(null);
+                const [gatewayMethod, setGatewayMethod] = useState('UPI');
+                const [gatewayUpi, setGatewayUpi] = useState('success@upi');
                 const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
+                const [quickSaving, setQuickSaving] = useState(false);
+                const [quickError, setQuickError] = useState('');
+                const [quickVeh, setQuickVeh] = useState({
+                  regNumber: '',
+                  brand: '',
+                  model: '',
+                  fuelType: 'Petrol',
+                });
 
-  const handleQuickAddSubmit = async (e) => {
-    e.preventDefault();
-    const reg = quickVeh.regNumber.trim().toUpperCase();
-    const brand = quickVeh.brand.trim();
-    const model = quickVeh.model.trim();
-    if (!reg || reg.length < 4) {
-      setQuickError('Please enter a valid Registration Number.');
-      return;
-    }
-    if (!brand) {
-      setQuickError('Vehicle Brand is required.');
-      return;
-    }
-    if (!model) {
-      setQuickError('Vehicle Model is required.');
-      return;
-    }
-    setQuickSaving(true);
-    setQuickError('');
-    try {
-      const created = await addVehicle({
-        regNumber: reg,
-        brand,
-        model,
-        fuelType: quickVeh.fuelType,
-        transmission: 'Manual',
-        year: new Date().getFullYear(),
-      });
-      if (created?.id) {
-        setVehId(created.id);
-      }
-      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
-      setQuickAddOpen(false);
-    } catch (err) {
-      setQuickError(err?.message || 'Failed to save vehicle.');
-    } finally {
-      setQuickSaving(false);
-    }
-  };
+                const handleQuickAddSubmit = async (e) => {
+                  e.preventDefault();
+                  const reg = quickVeh.regNumber.trim().toUpperCase();
+                  const brand = quickVeh.brand.trim();
+                  const model = quickVeh.model.trim();
+                  if (!reg || reg.length < 4) {
+                    setQuickError('Please enter a valid Registration Number.');
+                    return;
+                  }
+                  if (!brand) {
+                    setQuickError('Vehicle Brand is required.');
+                    return;
+                  }
+                  if (!model) {
+                    setQuickError('Vehicle Model is required.');
+                    return;
+                  }
+                  setQuickSaving(true);
+                  setQuickError('');
+                  try {
+                    const created = await addVehicle({
+                      regNumber: reg,
+                      brand,
+                      model,
+                      fuelType: quickVeh.fuelType,
+                      transmission: 'Manual',
+                      year: new Date().getFullYear(),
+                    });
+                    if (created?.id) {
+                      setVehId(created.id);
+                    }
+                    setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+                    setQuickAddOpen(false);
+                  } catch (err) {
+                    setQuickError(err?.message || 'Failed to save vehicle.');
+                  } finally {
+                    setQuickSaving(false);
+                  }
+                };
 
-  return (
+                return (
                   <div key={label} className="text-center">
                     <div className={`h-1.5 rounded-full mb-1.5 ${done ? 'bg-emerald-500' : active ? 'bg-[#E5091B]' : 'bg-slate-200'}`} />
                     <span className={`text-[11px] font-semibold hidden sm:block ${active ? 'text-[#171717]' : 'text-slate-400'}`}>
@@ -1829,24 +2149,22 @@ export function BookServicePage() {
                     <p className="text-sm text-slate-500 max-w-sm mt-1.5">
                       Add your vehicle details to continue booking a car service.
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/vehicles?add=true')}
-                      className="mt-5 px-6 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium text-sm transition-colors"
+                    <Link
+                      to="/vehicles?add=true"
+                      className="inline-block mt-5 px-6 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium text-sm transition-colors"
                     >
                       + Add Vehicle
-                    </button>
+                    </Link>
                   </div>
                 ) : (
                   <>
                     <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => navigate('/vehicles?add=true')}
+                      <Link
+                        to="/vehicles?add=true"
                         className="px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-medium text-xs transition-colors"
                       >
                         + Add Vehicle
-                      </button>
+                      </Link>
                     </div>
                     <div className="grid sm:grid-cols-2 gap-4">
                       {vehicles.map((v) => (
@@ -1854,14 +2172,159 @@ export function BookServicePage() {
                           key={v.id}
                           type="button"
                           onClick={() => setVehId(v.id)}
-                          className={`p-4 rounded-xl border text-left transition-all ${vehId === v.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
+                          className={`p-4 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${vehId === v.id ? 'border-[#DC2626] bg-[#FEF2F2]/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
                         >
-                          <p className="font-bold text-base text-[#171717]">{v.brand} {v.model}</p>
-                          <p className="text-xs font-mono text-slate-600 mt-1">{v.regNumber}</p>
-                          <p className="text-xs text-slate-400 mt-1">{v.fuelType} · {v.year}</p>
+                          <div>
+                            <p className="font-bold text-base text-[#171717]">{v.brand} {v.model}</p>
+                            <p className="text-xs font-mono text-slate-600 mt-1">{v.regNumber}</p>
+                            <p className="text-xs text-slate-400 mt-1">{v.fuelType} · {v.year}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setViewingVehicle(v);
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#171717] shrink-0"
+                          >
+                            View Details
+                          </button>
                         </button>
                       ))}
                     </div>
+                    {viewingVehicle && (() => {
+                      const odo = Number(viewingVehicle.odometer || 0);
+                      const intervalKm = 10000;
+                      const nextServiceOdo = (Math.floor(odo / intervalKm) + 1) * intervalKm;
+                      const kmRemaining = Math.max(0, nextServiceOdo - odo);
+                      const monthly = Number(viewingVehicle.avgMonthlyRunning || 0);
+                      const monthsRemaining = monthly > 0 ? (kmRemaining / monthly).toFixed(1) : '13.3';
+                      const vBookings = (typeof bookings !== 'undefined' && Array.isArray(bookings) ? bookings : []).filter(
+                        (b) => String(b.vehicleId) === String(viewingVehicle.id)
+                      );
+
+                      return (
+                        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
+                          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+                            <div className="sticky top-0 bg-white border-b border-[#EBEBEB] px-6 py-4 flex items-center justify-between">
+                              <div>
+                                <h2 className="text-xl font-extrabold text-[#171717]">
+                                  {viewingVehicle.brand} {viewingVehicle.model} ({viewingVehicle.regNumber})
+                                </h2>
+                                <p className="text-xs text-[#666666]">
+                                  {viewingVehicle.vehicleType || 'Car'} • {viewingVehicle.year} • {viewingVehicle.fuelType}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setViewingVehicle(null)}
+                                className="p-2 rounded-xl hover:bg-[#F5F5F5] text-[#666666]"
+                              >
+                                <X className="w-5 h-5" strokeWidth={1.75} />
+                              </button>
+                            </div>
+
+                            <div className="p-6 space-y-6">
+                              {/* Smart Maintenance Reminders */}
+                              <div className="bg-[#FAFAFA] border border-[#EBEBEB] rounded-2xl p-4 space-y-3">
+                                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#E5091B] flex items-center gap-1.5">
+                                  <Wrench className="w-4 h-4" strokeWidth={1.75} />
+                                  Smart Maintenance &amp; Reminders
+                                </h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                  <div className="bg-white p-3 rounded-xl border border-[#EBEBEB]">
+                                    <p className="text-[#888888] font-semibold">Recommended Interval</p>
+                                    <p className="text-sm font-bold text-[#171717] mt-0.5">
+                                      Every {intervalKm.toLocaleString('en-IN')} KM
+                                    </p>
+                                  </div>
+                                  <div className="bg-white p-3 rounded-xl border border-[#EBEBEB]">
+                                    <p className="text-[#888888] font-semibold">Next Service Due</p>
+                                    <p className="text-sm font-bold text-[#171717] mt-0.5">
+                                      At {nextServiceOdo.toLocaleString('en-IN')} KM ({kmRemaining.toLocaleString('en-IN')} KM left • ~{monthsRemaining} mo)
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Technical & Usage Specs */}
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                                <div className="p-3 bg-[#FAFAFA] rounded-xl">
+                                  <p className="text-[#888888]">Odometer</p>
+                                  <p className="font-bold text-[#171717] mt-0.5">
+                                    {odo.toLocaleString('en-IN')} KM
+                                  </p>
+                                </div>
+                                <div className="p-3 bg-[#FAFAFA] rounded-xl">
+                                  <p className="text-[#888888]">Usage Type</p>
+                                  <p className="font-bold text-[#171717] mt-0.5">{viewingVehicle.usageType || 'Personal Use'}</p>
+                                </div>
+                                <div className="p-3 bg-[#FAFAFA] rounded-xl">
+                                  <p className="text-[#888888]">Monthly Running</p>
+                                  <p className="font-bold text-[#171717] mt-0.5">
+                                    {monthly.toLocaleString('en-IN')} KM/mo
+                                  </p>
+                                </div>
+                                <div className="p-3 bg-[#FAFAFA] rounded-xl">
+                                  <p className="text-[#888888]">Usage Frequency</p>
+                                  <p className="font-bold text-[#171717] mt-0.5">{viewingVehicle.usageFrequency || 'Daily'}</p>
+                                </div>
+                                <div className="p-3 bg-[#FAFAFA] rounded-xl">
+                                  <p className="text-[#888888]">Transmission</p>
+                                  <p className="font-bold text-[#171717] mt-0.5">{viewingVehicle.transmission || 'Manual'}</p>
+                                </div>
+                                <div className="p-3 bg-[#FAFAFA] rounded-xl">
+                                  <p className="text-[#888888]">Owner</p>
+                                  <p className="font-bold text-[#171717] mt-0.5">{viewingVehicle.ownerName || '—'}</p>
+                                </div>
+                              </div>
+
+                              {/* Service History */}
+                              <div>
+                                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#171717] mb-2">
+                                  Previous Service History ({vBookings.length})
+                                </h3>
+                                {vBookings.length === 0 ? (
+                                  <p className="text-xs text-[#666666] bg-[#FAFAFA] p-4 rounded-xl">
+                                    No service records found for this vehicle yet.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    {vBookings.map((b) => (
+                                      <div
+                                        key={b.id}
+                                        className="flex items-center justify-between p-3 border border-[#EBEBEB] rounded-xl text-xs"
+                                      >
+                                        <div>
+                                          <p className="font-bold text-[#171717]">{b.serviceName || 'Vehicle Service'}</p>
+                                          <p className="text-[#666666]">{b.date || b.createdAt}</p>
+                                        </div>
+                                        <span className="font-mono font-bold text-[#171717]">
+                                          ₹{Number(b.totalAmount || b.price || 0).toLocaleString('en-IN')}
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex justify-end pt-3 border-t border-[#EBEBEB]">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setVehId(viewingVehicle.id);
+                                    setViewingVehicle(null);
+                                  }}
+                                  className="px-5 py-2.5 rounded-xl bg-[#E5091B] hover:bg-[#B91C1C] text-white text-xs font-bold transition-colors"
+                                >
+                                  Select This Vehicle
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </>
                 )}
               </div>
@@ -1951,9 +2414,26 @@ export function BookServicePage() {
               </div>
             )}
 
-            {step === 2 && (
+            {step === 3 && (
+              loadingWorkshopServices ? (
+                <div className="py-10 text-center text-sm text-slate-500">Loading approved services for this workshop...</div>
+              ) : workshopServices.length === 0 ? (
+                <div className="bg-slate-50 rounded-2xl border border-slate-200 p-8 text-center space-y-3 mt-2">
+                  <p className="text-sm font-semibold text-[#171717]">No approved services available for this service center yet</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSrvIds([]);
+                      setStep(2);
+                    }}
+                    className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#171717]"
+                  >
+                    &larr; Choose Another Workshop
+                  </button>
+                </div>
+              ) : (
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-2">
-                {catalogList.map((s) => (
+                {workshopServices.map((s) => (
                   <button
                     key={s.id}
                     type="button"
@@ -1961,6 +2441,11 @@ export function BookServicePage() {
                     className={`p-4 rounded-xl border flex flex-col justify-between text-left transition-all ${srvIds.includes(s.id) ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
                   >
                     <div>
+                      <img
+                        src={s.image || '/images/service-center.jpg'}
+                        alt={s.name}
+                        className="w-full h-28 object-cover rounded-lg mb-3 border border-slate-100"
+                      />
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{s.category || 'Car Care'}</span>
                       <p className="font-semibold text-sm text-[#171717] mt-0.5">{s.name}</p>
                     </div>
@@ -1968,9 +2453,10 @@ export function BookServicePage() {
                   </button>
                 ))}
               </div>
+              )
             )}
 
-            {step === 3 && (
+            {step === 2 && (
               <div className="space-y-4 pt-2">
                 <div className="grid sm:grid-cols-2 gap-3 p-4 rounded-xl bg-[#FAFAFA] border border-slate-200">
                   <div>
@@ -2016,6 +2502,78 @@ export function BookServicePage() {
                   </div>
                   {serviceMode === 'doorstep' && (
                     <div className="sm:col-span-2 space-y-3 pt-1">
+                      {(() => {
+                        let savedAddrs = [];
+                        try {
+                          const key = `cccp_delivery_addresses_${customer?._id || customer?.email || 'guest'}`;
+                          const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+                          if (Array.isArray(parsed)) savedAddrs = parsed;
+                        } catch {}
+                        if (savedAddrs.length === 0) return null;
+                        return (
+                          <div className="space-y-2 pb-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-semibold text-slate-700">Saved Delivery Addresses</p>
+                              <button
+                                type="button"
+                                onClick={() => setShowNewDoorstepForm((v) => !v)}
+                                className="text-xs font-semibold text-[#E5091B] hover:underline"
+                              >
+                                {showNewDoorstepForm ? 'Use Saved Address' : '+ New Address'}
+                              </button>
+                            </div>
+                            <div className="grid sm:grid-cols-2 gap-2.5">
+                              {savedAddrs.map((addr) => {
+                                const isSelected =
+                                  doorstepAddr.street === addr.street &&
+                                  doorstepAddr.pincode === addr.pincode;
+                                return (
+                                  <button
+                                    key={addr.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setDoorstepAddr({
+                                        street: addr.street || '',
+                                        landmark: addr.landmark || '',
+                                        city: addr.city || '',
+                                        district: addr.district || '',
+                                        state: addr.state || '',
+                                        pincode: addr.pincode || '',
+                                      });
+                                      if (addr.pincode) {
+                                        setServicePincode(addr.pincode);
+                                        fetchFranchisesByPincode(addr.pincode, 'doorstep');
+                                      }
+                                    }}
+                                    className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                                      isSelected
+                                        ? 'border-[#E5091B] bg-[#FFF8F8] ring-1 ring-[#E5091B]/30'
+                                        : 'border-slate-200 bg-white hover:border-slate-300'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-xs font-bold text-slate-900">{addr.label}</span>
+                                      {addr.isDefault && (
+                                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-semibold">
+                                          Default
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-xs text-slate-600 truncate mt-1">
+                                      {[addr.street, addr.city, addr.state].filter(Boolean).join(', ')}
+                                    </p>
+                                    <p className="text-[11px] font-mono font-semibold text-slate-500 mt-0.5">
+                                      PIN: {addr.pincode}
+                                    </p>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      {showNewDoorstepForm && (
+                      <>
                       <div className="flex items-center justify-between gap-2">
                         <label className="block text-xs font-semibold text-slate-700">Doorstep / Pickup Address</label>
                         <button
@@ -2087,27 +2645,107 @@ export function BookServicePage() {
                           />
                         ))}
                       </div>
+                      </>
+                      )}
                     </div>
                   )}
                 </div>
 
-                <div className="grid sm:grid-cols-2 gap-4">
-                  {workshopList.map((c) => (
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={centerSearch}
+                    onChange={(e) => setCenterSearch(e.target.value)}
+                    placeholder="Search service centers by garage name, area, city, or PIN..."
+                    className="w-full pl-10 pr-8 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#E5091B]"
+                  />
+                  {centerSearch && (
                     <button
-                      key={c.id}
                       type="button"
-                      onClick={() => setCtrId(c.id)}
-                      className={`p-4 rounded-xl border text-left transition-all ${ctrId === c.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
+                      onClick={() => setCenterSearch('')}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-bold text-sm text-[#171717]">{c.name}</p>
-                        {c.code && <span className="font-mono text-[11px] text-slate-500">{c.code}</span>}
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1">{c.address}</p>
-                      <p className="text-[11px] text-slate-400 mt-1 font-mono">PIN {c.pincode} · Verified CCCP Hub</p>
+                      ✕
                     </button>
-                  ))}
+                  )}
                 </div>
+
+                {workshopList.length === 0 ? (
+                  <div className="bg-slate-50 rounded-2xl border border-slate-200 p-6 text-center space-y-3">
+                    <h3 className="text-base font-bold text-[#171717]">Service Currently Unavailable</h3>
+                    <p className="text-xs text-slate-600 max-w-md mx-auto">
+                      Sorry! This service is currently unavailable at service centers near your location.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/services')}
+                        className="px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold"
+                      >
+                        Explore Other Services
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const token = localStorage.getItem('cccp_customer_token');
+                          if (!token) return;
+                          await fetch('/api/v1/services/notify-availability', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                            body: JSON.stringify({
+                              serviceId: selectedServices[0]?.id,
+                              serviceName: selectedServices[0]?.name,
+                              pincode: servicePincode,
+                              address: serviceAddress,
+                            }),
+                          }).catch(() => { });
+                          alert('You will be notified when this service is available in your area.');
+                        }}
+                        className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#171717]"
+                      >
+                        Notify Me When Available
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/support')}
+                        className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#171717]"
+                      >
+                        Contact CCCP Support
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    {workshopList
+                      .filter((c) => {
+                        const q = centerSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          (c.name || '').toLowerCase().includes(q) ||
+                          (c.code || '').toLowerCase().includes(q) ||
+                          (c.address || '').toLowerCase().includes(q) ||
+                          (c.city || '').toLowerCase().includes(q) ||
+                          (c.pincode || '').includes(q)
+                        );
+                      })
+                      .map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setCtrId(c.id)}
+                        className={`p-4 rounded-xl border text-left transition-all ${ctrId === c.id ? 'border-[#E5091B] bg-red-50/60 ring-1 ring-red-200' : 'border-slate-200 hover:border-slate-300'}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-bold text-sm text-[#171717]">{c.name}</p>
+                          {c.code && <span className="font-mono text-[11px] text-slate-500">{c.code}</span>}
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1">{c.address}</p>
+                        <p className="text-[11px] text-slate-400 mt-1 font-mono">PIN {c.pincode} · Verified CCCP Hub</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -2115,11 +2753,30 @@ export function BookServicePage() {
               <div className="grid sm:grid-cols-2 gap-4 pt-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">Appointment Date</label>
-                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm" />
+                  {(() => {
+                    const now = new Date();
+                    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                    const invalidDate = !date || date < todayStr;
+                    return (
+                      <>
+                        <input
+                          type="date"
+                          min={todayStr}
+                          value={date}
+                          onChange={(e) => setDate(e.target.value)}
+                          className={`w-full px-4 py-3 rounded-xl border text-sm ${invalidDate ? 'border-red-500' : ''}`}
+                        />
+                        {invalidDate && (
+                          <p className="text-xs text-[#E5091B] mt-1">Please select today or a future appointment date.</p>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">Time Slot</label>
                   <select value={slot} onChange={(e) => setSlot(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm bg-white">
+                    <option value="Any Time">Any Time (Flexible)</option>
                     <option>09:00 AM - 11:00 AM</option>
                     <option>10:00 AM - 12:00 PM</option>
                     <option>02:00 PM - 04:00 PM</option>
@@ -2161,19 +2818,26 @@ export function BookServicePage() {
                     <p className="font-semibold text-[#171717] mt-0.5">{selectedServices.map((s) => s.name).join(', ')}</p>
                   </div>
                 </div>
-                <div className="p-4 bg-[#FAFAFA] space-y-1.5">
+                <div className="p-4 bg-[#FAFAFA] space-y-2 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-600 font-medium">Total Payable (incl. 18% GST)</span>
-                    <span className="text-lg font-extrabold font-mono text-[#171717] tabular-nums">₹{totalAmount.toLocaleString('en-IN')}</span>
+                    <span className="text-slate-600 font-medium">Total Service Amount (incl. 18% GST)</span>
+                    <span className="font-bold font-mono text-[#171717] tabular-nums">₹{totalAmount.toLocaleString('en-IN')}</span>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500">Mandatory Advance Payment (25%)</span>
-                    <span className="font-bold font-mono text-[#E5091B] tabular-nums">₹{Math.max(100, Math.round(totalAmount * 0.25)).toLocaleString('en-IN')}</span>
+                  <div className="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-red-50/70 border border-red-200">
+                    <span className="font-bold text-[#DC2626]">Advance Payable Now (25%)</span>
+                    <span className="text-base font-extrabold font-mono text-[#DC2626] tabular-nums">
+                      ₹{Math.round(totalAmount * 0.25).toLocaleString('en-IN')}
+                    </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500">Remaining Balance (payable after service)</span>
-                    <span className="font-semibold font-mono text-slate-700 tabular-nums">₹{Math.max(0, totalAmount - Math.max(100, Math.round(totalAmount * 0.25))).toLocaleString('en-IN')}</span>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-500">Remaining Balance (75% — Pay After Work Completion)</span>
+                    <span className="font-semibold font-mono text-slate-700 tabular-nums">
+                      ₹{(totalAmount - Math.round(totalAmount * 0.25)).toLocaleString('en-IN')}
+                    </span>
                   </div>
+                  <p className="text-[11px] text-slate-500 pt-1">
+                    Pay 25% now to confirm your booking. The remaining 75% is payable only after the service work is completed.
+                  </p>
                 </div>
               </div>
             )}
@@ -2181,22 +2845,204 @@ export function BookServicePage() {
             {step === 7 && !confirmed && (
               <div className="space-y-4">
                 <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                  <strong>Mandatory Advance Payment:</strong> Complete the advance payment below to confirm your booking. Bookings cannot be confirmed without verified advance payment.
+                  <strong>Complete 25% Booking Advance:</strong> Pay 25% now to confirm your booking. The remaining 75% is payable after work completion.
                 </div>
 
                 <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 text-xs">
                   <div className="p-3 flex justify-between">
-                    <span className="text-slate-500">Total Service Amount (incl. GST)</span>
+                    <span className="text-slate-500">Total Service Amount (incl. 18% GST)</span>
                     <span className="font-bold font-mono">₹{totalAmount.toLocaleString('en-IN')}</span>
                   </div>
                   <div className="p-3 flex justify-between">
-                    <span className="text-slate-500">Remaining Balance (after service)</span>
-                    <span className="font-semibold font-mono">₹{Math.max(0, totalAmount - Math.max(100, Math.round(totalAmount * 0.25))).toLocaleString('en-IN')}</span>
+                    <span className="text-slate-500">Remaining Balance (75% — Pay After Work Completion)</span>
+                    <span className="font-semibold font-mono text-slate-700">₹{(totalAmount - Math.round(totalAmount * 0.25)).toLocaleString('en-IN')}</span>
                   </div>
                   <div className="p-3 bg-[#FAFAFA] flex justify-between items-center">
-                    <span className="font-semibold text-[#171717]">Final Amount Payable Now</span>
-                    <span className="text-lg font-extrabold font-mono text-[#E5091B]">₹{Math.max(100, Math.round(totalAmount * 0.25)).toLocaleString('en-IN')}</span>
+                    <span className="font-semibold text-[#171717]">Advance Payable Now (25%)</span>
+                    <span className="text-lg font-extrabold font-mono text-[#E5091B]">₹{Math.round(totalAmount * 0.25).toLocaleString('en-IN')}</span>
                   </div>
+                </div>
+
+                {/* Payment Method Selector */}
+                <div className="rounded-xl border border-slate-200 p-4 space-y-4 bg-white">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-[#171717]">Select Payment Method</h3>
+                    <span className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full font-medium">
+                      256-bit SSL Encrypted
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[
+                      { id: 'upi', label: 'UPI' },
+                      { id: 'card', label: 'Credit / Debit Card' },
+                      { id: 'netbanking', label: 'Net Banking' },
+                      { id: 'wallet', label: 'Wallets' },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setPayMethod(m.id);
+                          setPayError('');
+                        }}
+                        className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-all ${payMethod === m.id
+                          ? 'border-[#E5091B] bg-red-50 text-[#E5091B] shadow-sm'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {payError && (
+                    <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                      {payError}
+                    </div>
+                  )}
+
+                  {payMethod === 'upi' && (
+                    <div className="space-y-3 pt-1">
+                      <div className="flex flex-wrap gap-2">
+                        {['Google Pay', 'PhonePe', 'Paytm'].map((app) => (
+                          <button
+                            key={app}
+                            type="button"
+                            onClick={() => setUpiApp(app)}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-medium ${upiApp === app ? 'border-[#E5091B] bg-red-50 text-[#E5091B]' : 'border-slate-200 text-slate-600'
+                              }`}
+                          >
+                            {app}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          value={upiId}
+                          onChange={(e) => {
+                            setUpiId(e.target.value);
+                            setUpiVerified(false);
+                            setPayError('');
+                          }}
+                          placeholder="Enter UPI ID (e.g. yourname@okicici)"
+                          className="flex-1 px-3 py-2 border border-slate-200 rounded-xl text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (/^[\w.-]+@[\w.-]+$/.test(upiId.trim())) {
+                              setUpiVerified(true);
+                              setPayError('');
+                            } else {
+                              setUpiVerified(false);
+                              setPayError('Enter a valid UPI ID (e.g. name@okicici).');
+                            }
+                          }}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-semibold border ${upiVerified
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : 'bg-slate-900 border-slate-900 text-white'
+                            }`}
+                        >
+                          {upiVerified ? '✓ Verified' : 'Verify'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {payMethod === 'card' && (
+                    <div className="space-y-3 pt-1">
+                      <div>
+                        <div className="flex justify-between text-[11px] text-slate-500 mb-1">
+                          <span>Card Number</span>
+                          <span className="font-semibold text-slate-700">
+                            {cardNumber.startsWith('4') ? 'Visa' : cardNumber.startsWith('5') ? 'Mastercard' : cardNumber.startsWith('6') ? 'RuPay' : ''}
+                          </span>
+                        </div>
+                        <input
+                          value={cardNumber}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, '').slice(0, 16);
+                            setCardNumber(digits.replace(/(.{4})/g, '$1 ').trim());
+                            setPayError('');
+                          }}
+                          placeholder="XXXX XXXX XXXX XXXX"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm font-mono"
+                        />
+                      </div>
+                      <input
+                        value={cardName}
+                        onChange={(e) => setCardName(e.target.value)}
+                        placeholder="Cardholder Name"
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm"
+                      />
+                      <div className="grid grid-cols-2 gap-3">
+                        <input
+                          value={cardExpiry}
+                          onChange={(e) => {
+                            const v = e.target.value.replace(/\D/g, '').slice(0, 4);
+                            setCardExpiry(v.length > 2 ? `${v.slice(0, 2)}/${v.slice(2)}` : v);
+                          }}
+                          placeholder="MM/YY"
+                          className="px-3 py-2 border border-slate-200 rounded-xl text-sm font-mono"
+                        />
+                        <input
+                          type="password"
+                          value={cardCvv}
+                          onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder="CVV"
+                          className="px-3 py-2 border border-slate-200 rounded-xl text-sm font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {payMethod === 'netbanking' && (
+                    <div className="space-y-3 pt-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {['HDFC Bank', 'ICICI Bank', 'SBI', 'Axis Bank', 'Kotak Mahindra'].map((b) => (
+                          <button
+                            key={b}
+                            type="button"
+                            onClick={() => setNetBank(b)}
+                            className={`py-2 px-3 rounded-xl border text-xs font-medium ${netBank === b ? 'border-[#E5091B] bg-red-50 text-[#E5091B]' : 'border-slate-200 text-slate-700'
+                              }`}
+                          >
+                            {b}
+                          </button>
+                        ))}
+                      </div>
+                      <select
+                        value={netBank}
+                        onChange={(e) => setNetBank(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white"
+                      >
+                        <option value="HDFC Bank">HDFC Bank</option>
+                        <option value="ICICI Bank">ICICI Bank</option>
+                        <option value="SBI">State Bank of India (SBI)</option>
+                        <option value="Axis Bank">Axis Bank</option>
+                        <option value="Kotak Mahindra">Kotak Mahindra Bank</option>
+                        <option value="Yes Bank">Yes Bank</option>
+                        <option value="Punjab National Bank">Punjab National Bank</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {payMethod === 'wallet' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                      {['Paytm Wallet', 'Amazon Pay', 'PhonePe Wallet'].map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => setWalletApp(w)}
+                          className={`py-2.5 px-3 rounded-xl border text-xs font-semibold ${walletApp === w ? 'border-[#E5091B] bg-red-50 text-[#E5091B]' : 'border-slate-200 text-slate-700'
+                            }`}
+                        >
+                          {w}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex justify-between pt-2">
@@ -2212,8 +3058,22 @@ export function BookServicePage() {
                     type="button"
                     disabled={submitting}
                     onClick={async () => {
+                      if (payMethod === 'upi' && !/^[\w.-]+@[\w.-]+$/.test(upiId.trim())) {
+                        setPayError('Please enter a valid UPI ID (e.g. yourname@okicici).');
+                        return;
+                      }
+                      if (payMethod === 'card') {
+                        const digits = cardNumber.replace(/\s/g, '');
+                        if (digits.length < 16 || !cardName.trim() || cardExpiry.length < 5 || cardCvv.length < 3) {
+                          setPayError('Please enter valid 16-digit card number, cardholder name, expiry (MM/YY), and CVV.');
+                          return;
+                        }
+                      }
+                      setPayError('');
                       setSubmitting(true);
-                      const advanceAmount = Math.max(100, Math.round(totalAmount * 0.25));
+                      await new Promise((r) => setTimeout(r, 1500));
+                      setTxnId(`TXN-${Date.now().toString(36).toUpperCase()}`);
+                      const advanceAmount = Math.round(totalAmount * 0.25);
                       const token = localStorage.getItem('cccp_customer_token');
                       let bk = null;
                       if (token && selectedVehicle?.id && selectedWorkshop?.id && selectedServices[0]?.id) {
@@ -2234,27 +3094,96 @@ export function BookServicePage() {
                           });
                           const orderJson = await orderRes.json().catch(() => null);
                           if (orderRes.ok && orderJson?.success && orderJson?.data?.booking) {
-                            const txId = `TXN_${Date.now()}`;
-                            const verifyRes = await fetch(`/api/v1/bookings/${orderJson.data.booking._id}/verify-advance-payment`, {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                              body: JSON.stringify({
-                                orderId: orderJson.data.orderId,
-                                transactionId: txId,
-                                paidAmount: orderJson.data.advanceAmount || advanceAmount,
-                              }),
-                            });
-                            const verifyJson = await verifyRes.json().catch(() => null);
-                            if (verifyRes.ok && verifyJson?.success) {
-                              bk = {
-                                id: orderJson.data.booking.bookingCode || orderJson.data.booking._id,
-                                centerName: selectedWorkshop?.name || 'CCCP Hub',
-                                date,
-                                timeSlot: slot,
-                                transactionId: txId,
-                                advancePaid: advanceAmount,
-                                remainingBalance: Math.max(0, totalAmount - advanceAmount),
-                              };
+                            const { booking: createdBk, orderId, razorpayOrderId, razorpayKeyId, amountPaise, advanceAmount: srvAdv } = orderJson.data;
+                            if (razorpayKeyId && razorpayOrderId && window.Razorpay) {
+                              await new Promise((resolve) => {
+                                const rzp = new window.Razorpay({
+                                  key: razorpayKeyId,
+                                  amount: amountPaise || (srvAdv || advanceAmount) * 100,
+                                  currency: 'INR',
+                                  name: 'CCCP Complete Car Care',
+                                  description: `Service Booking ${createdBk.bookingCode || ''}`,
+                                  order_id: razorpayOrderId,
+                                  prefill: {
+                                    name: customer?.name || '',
+                                    email: customer?.email || '',
+                                    contact: customer?.mobile || customer?.phone || '',
+                                  },
+                                  theme: { color: '#E5091B' },
+                                  handler: async (rzpResp) => {
+                                    try {
+                                      const verifyRes = await fetch(`/api/v1/bookings/${createdBk._id}/verify-advance-payment`, {
+                                        method: 'POST',
+                                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                        body: JSON.stringify({
+                                          orderId,
+                                          razorpay_order_id: rzpResp.razorpay_order_id,
+                                          razorpay_payment_id: rzpResp.razorpay_payment_id,
+                                          razorpay_signature: rzpResp.razorpay_signature,
+                                          paidAmount: srvAdv || advanceAmount,
+                                        }),
+                                      });
+                                      const verifyJson = await verifyRes.json().catch(() => null);
+                                      if (verifyRes.ok && verifyJson?.success) {
+                                        bk = {
+                                          id: createdBk.bookingCode || createdBk._id,
+                                          centerName: selectedWorkshop?.name || 'CCCP Hub',
+                                          date,
+                                          timeSlot: slot,
+                                          transactionId: rzpResp.razorpay_payment_id,
+                                          advancePaid: srvAdv || advanceAmount,
+                                          remainingBalance: Math.max(0, totalAmount - (srvAdv || advanceAmount)),
+                                        };
+                                      }
+                                    } finally {
+                                      resolve();
+                                    }
+                                  },
+                                  modal: {
+                                    ondismiss: () => resolve(),
+                                  },
+                                });
+                                rzp.on('payment.failed', () => resolve());
+                                rzp.open();
+                              });
+                            } else {
+                              await new Promise((resolve) => {
+                                setGatewayModal({
+                                  booking: createdBk,
+                                  orderId,
+                                  amount: srvAdv || advanceAmount,
+                                  onSuccess: async () => {
+                                    const txId = `TXN_${Date.now()}`;
+                                    const verifyRes = await fetch(`/api/v1/bookings/${createdBk._id}/verify-advance-payment`, {
+                                      method: 'POST',
+                                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                      body: JSON.stringify({
+                                        orderId,
+                                        transactionId: txId,
+                                        paidAmount: srvAdv || advanceAmount,
+                                      }),
+                                    });
+                                    const verifyJson = await verifyRes.json().catch(() => null);
+                                    if (verifyRes.ok && verifyJson?.success) {
+                                      bk = {
+                                        id: createdBk.bookingCode || createdBk._id,
+                                        centerName: selectedWorkshop?.name || 'CCCP Hub',
+                                        date,
+                                        timeSlot: slot,
+                                        transactionId: txId,
+                                        advancePaid: srvAdv || advanceAmount,
+                                        remainingBalance: Math.max(0, totalAmount - (srvAdv || advanceAmount)),
+                                      };
+                                    }
+                                    setGatewayModal(null);
+                                    resolve();
+                                  },
+                                  onCancel: () => {
+                                    setGatewayModal(null);
+                                    resolve();
+                                  },
+                                });
+                              });
                             }
                           }
                         } catch {
@@ -2262,6 +3191,7 @@ export function BookServicePage() {
                         }
                       }
                       if (!bk) {
+                        const advAmt = Math.max(100, Math.round(totalAmount * 0.25));
                         bk = await createBooking({
                           vehicleId: selectedVehicle?.id,
                           vehicleRegNo: selectedVehicle?.regNumber,
@@ -2269,7 +3199,14 @@ export function BookServicePage() {
                           vehicleModel: selectedVehicle?.model,
                           vehicleLabel: selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model} (${selectedVehicle.regNumber})` : 'Vehicle',
                           serviceId: selectedServices[0]?.id,
-                          services: selectedServices.map((s) => s.name),
+                          serviceName: selectedServices.map((s) => s.name || s.title).join(', '),
+                          services: selectedServices.map((s) => ({
+                            serviceId: s.id || s._id,
+                            name: s.name || s.title,
+                            price: Number(s.price || s.basePrice || 0),
+                            image: s.image || s.imageUrl || '',
+                          })),
+                          serviceImage: selectedServices[0]?.image || selectedServices[0]?.imageUrl || selectedVehicle?.image || '',
                           centerId: selectedWorkshop?.id,
                           centerName: selectedWorkshop?.name || 'CCCP Hub',
                           serviceMode,
@@ -2279,9 +3216,16 @@ export function BookServicePage() {
                           timeSlot: slot,
                           notes,
                           charges,
+                          serviceEstimate: charges,
                           discount: 0,
                           taxes,
+                          gstAmount: taxes,
                           totalAmount,
+                          amount: totalAmount,
+                          advancePaid: advAmt,
+                          balanceDue: Math.max(0, totalAmount - advAmt),
+                          paymentMethod: payMethod || 'UPI',
+                          paymentStatus: 'Partially Paid (25% Advance)',
                         });
                       }
                       setSubmitting(false);
@@ -2290,7 +3234,7 @@ export function BookServicePage() {
                     className="px-5 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold disabled:opacity-60 inline-flex items-center gap-1.5"
                   >
                     {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    {submitting ? 'Verifying Payment...' : `Pay Advance ₹${Math.max(100, Math.round(totalAmount * 0.25)).toLocaleString('en-IN')} Now`}
+                    {submitting ? 'Verifying Payment...' : `Pay ₹${Math.max(100, Math.round(totalAmount * 0.25)).toLocaleString('en-IN')} Now`}
                   </button>
                 </div>
               </div>
@@ -2304,8 +3248,13 @@ export function BookServicePage() {
                   Locked with <strong>{confirmed.centerName}</strong> for {confirmed.date} ({confirmed.timeSlot}). Advance payment verified — the workshop owner has received your booking.
                 </p>
                 <div className="flex justify-center gap-3 pt-2">
-                  <Link to={`/bookings/${confirmed.id}`} className="px-5 py-2.5 rounded-xl bg-[#171717] text-white text-xs font-semibold">View Booking Details</Link>
-                  <Link to={`/track?booking=${confirmed.id}`} className="px-5 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">Track Service</Link>
+                  <Link
+                    to="/bookings"
+                    className="px-5 py-2.5 rounded-xl bg-[#171717] text-white text-xs font-semibold"
+                  >
+                    View Booking Details
+                  </Link>
+                  <Link to={`/bookings?bookingId=${confirmed.id || confirmed._id}`} className="px-5 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold">Track Service</Link>
                 </div>
               </div>
             )}
@@ -2314,15 +3263,19 @@ export function BookServicePage() {
           {step < 7 && (
             <div className="flex justify-between pt-3 border-t border-slate-100">
               <button disabled={step === 1} onClick={() => setStep((s) => s - 1)} className="px-4 py-2 rounded-xl border text-xs font-semibold disabled:opacity-40"><ArrowLeft className="w-3.5 h-3.5 inline mr-1" /> Back</button>
-              {step < 6 ? (
+              {step < 6 && !(step === 2 && !ctrId) && !(step === 3 && (workshopServices.length === 0 || srvIds.length === 0)) ? (
                 <button
-                  disabled={step === 2 && srvIds.length === 0}
-                  onClick={() => setStep((s) => s + 1)}
+                  disabled={(step === 2 && !ctrId) || (step === 3 && (workshopServices.length === 0 || srvIds.length === 0))}
+                  onClick={() => {
+                    if (step === 2 && !ctrId) return;
+                    if (step === 3 && (workshopServices.length === 0 || srvIds.length === 0)) return;
+                    setStep((s) => s + 1);
+                  }}
                   className="px-5 py-2 rounded-xl bg-[#171717] text-white text-xs font-semibold disabled:opacity-40"
                 >
                   Continue <ArrowRight className="w-3.5 h-3.5 inline ml-1" />
                 </button>
-              ) : (
+              ) : step < 6 ? null : (
                 <button
                   type="button"
                   onClick={() => setStep(7)}
@@ -2341,15 +3294,14 @@ export function BookServicePage() {
 
 export function MyBookingsPage() {
   const { bookings } = useCustomer();
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const [autoOpenBookingId, setAutoOpenBookingId] = useState(() => searchParams.get('bookingId') || location.state?.openBookingId || null);
+
+  useEffect(() => {
+    const qId = searchParams.get('bookingId') || location.state?.openBookingId;
+    if (qId) setAutoOpenBookingId(qId);
+  }, [searchParams, location.state]);
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -2440,15 +3392,6 @@ export function BookingDetailsPage() {
   const { bookings, cancelBooking, handleAdditionalRepair } = useCustomer();
   const b = bookings.find((x) => x.id === id || x._id === id) || bookings[0];
   if (!b) return null;
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -2583,15 +3526,6 @@ export function TrackServicePage() {
   const [searchParams] = useSearchParams();
   const b = bookings.find((x) => x.id === searchParams.get('booking')) || bookings[0];
   if (!b) return null;
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -2663,15 +3597,6 @@ export function PaymentPage() {
   const { bookings, markBookingPaid } = useCustomer();
   const b = bookings.find((x) => x.id === bookingId) || bookings[0];
   const [res, setRes] = useState(null);
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -2745,15 +3670,6 @@ export function PaymentPage() {
 
 export function ServiceHistoryPage() {
   const { bookings } = useCustomer();
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -2816,15 +3732,6 @@ export function ServiceHistoryPage() {
 
 export function InvoicesPage() {
   const { invoices } = useCustomer();
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -2890,15 +3797,6 @@ export function InvoicesPage() {
 
 export function NotificationsPage() {
   const { notifications, markAllNotificationsRead, clearNotifications } = useCustomer();
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -2964,15 +3862,6 @@ export function NotificationsPage() {
 export function ReviewsPage() {
   const { reviews, addReview } = useCustomer();
   const [comment, setComment] = useState('');
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -3037,15 +3926,6 @@ export function SupportPage() {
   const { tickets, addTicket } = useCustomer();
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -3111,15 +3991,6 @@ export function SupportPage() {
 export function SettingsPage() {
   const { logout } = useCustomer();
   const navigate = useNavigate();
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
@@ -3232,8 +4103,8 @@ export function InsuranceDetailsPage() {
   const {
     isAuthenticated,
     customer,
-    vehicles,
-    insuranceLeads,
+    vehicles = [],
+    insuranceLeads = [],
     syncInsuranceLeads,
     submitInsuranceLead,
     payInsuranceLead,
@@ -3264,10 +4135,22 @@ export function InsuranceDetailsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [formError, setFormError] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
+  const [showApplyForm, setShowApplyForm] = useState(false);
 
   // Payment Gateway Modal & Policy Download state
   const [payModalLead, setPayModalLead] = useState(null);
+
+  useEffect(() => {
+    if (!payModalLead) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [payModalLead]);
   const [payMethod, setPayMethod] = useState('UPI');
   const [upiId, setUpiId] = useState('arjun@okhdfcbank');
   const [cardNumber, setCardNumber] = useState('');
@@ -3288,7 +4171,7 @@ export function InsuranceDetailsPage() {
     if (cleanPhone && !customerPhone) {
       setCustomerPhone(cleanPhone);
     }
-  }, [customer?.name, customer?.mobile, customer?.phone, customerName, customerPhone]);
+  }, [customer?.name, customer?.mobile, customer?.phone]);
 
   useEffect(() => {
     if (CUSTOMER_PLAN_TYPES.includes(initialPlanParam)) {
@@ -3302,57 +4185,7 @@ export function InsuranceDetailsPage() {
     const timer = setInterval(() => {
       syncInsuranceLeads();
     }, 20000);
-    const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
-
-  const handleQuickAddSubmit = async (e) => {
-    e.preventDefault();
-    const reg = quickVeh.regNumber.trim().toUpperCase();
-    const brand = quickVeh.brand.trim();
-    const model = quickVeh.model.trim();
-    if (!reg || reg.length < 4) {
-      setQuickError('Please enter a valid Registration Number.');
-      return;
-    }
-    if (!brand) {
-      setQuickError('Vehicle Brand is required.');
-      return;
-    }
-    if (!model) {
-      setQuickError('Vehicle Model is required.');
-      return;
-    }
-    setQuickSaving(true);
-    setQuickError('');
-    try {
-      const created = await addVehicle({
-        regNumber: reg,
-        brand,
-        model,
-        fuelType: quickVeh.fuelType,
-        transmission: 'Manual',
-        year: new Date().getFullYear(),
-      });
-      if (created?.id) {
-        setVehId(created.id);
-      }
-      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
-      setQuickAddOpen(false);
-    } catch (err) {
-      setQuickError(err?.message || 'Failed to save vehicle.');
-    } finally {
-      setQuickSaving(false);
-    }
-  };
-
-  return () => clearInterval(timer);
+    return () => clearInterval(timer);
   }, [isAuthenticated, syncInsuranceLeads]);
 
   const handleQuickFillVehicle = (veh) => {
@@ -3505,57 +4338,48 @@ export function InsuranceDetailsPage() {
   };
 
   if (!isAuthenticated) {
-    const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
-  const handleQuickAddSubmit = async (e) => {
-    e.preventDefault();
-    const reg = quickVeh.regNumber.trim().toUpperCase();
-    const brand = quickVeh.brand.trim();
-    const model = quickVeh.model.trim();
-    if (!reg || reg.length < 4) {
-      setQuickError('Please enter a valid Registration Number.');
-      return;
-    }
-    if (!brand) {
-      setQuickError('Vehicle Brand is required.');
-      return;
-    }
-    if (!model) {
-      setQuickError('Vehicle Model is required.');
-      return;
-    }
-    setQuickSaving(true);
-    setQuickError('');
-    try {
-      const created = await addVehicle({
-        regNumber: reg,
-        brand,
-        model,
-        fuelType: quickVeh.fuelType,
-        transmission: 'Manual',
-        year: new Date().getFullYear(),
-      });
-      if (created?.id) {
-        setVehId(created.id);
+    const handleQuickAddSubmit = async (e) => {
+      e.preventDefault();
+      const reg = quickVeh.regNumber.trim().toUpperCase();
+      const brand = quickVeh.brand.trim();
+      const model = quickVeh.model.trim();
+      if (!reg || reg.length < 4) {
+        setQuickError('Please enter a valid Registration Number.');
+        return;
       }
-      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
-      setQuickAddOpen(false);
-    } catch (err) {
-      setQuickError(err?.message || 'Failed to save vehicle.');
-    } finally {
-      setQuickSaving(false);
-    }
-  };
+      if (!brand) {
+        setQuickError('Vehicle Brand is required.');
+        return;
+      }
+      if (!model) {
+        setQuickError('Vehicle Model is required.');
+        return;
+      }
+      setQuickSaving(true);
+      setQuickError('');
+      try {
+        const created = await addVehicle({
+          regNumber: reg,
+          brand,
+          model,
+          fuelType: quickVeh.fuelType,
+          transmission: 'Manual',
+          year: new Date().getFullYear(),
+        });
+        if (created?.id) {
+          setVehId(created.id);
+        }
+        setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+        setQuickAddOpen(false);
+      } catch (err) {
+        setQuickError(err?.message || 'Failed to save vehicle.');
+      } finally {
+        setQuickSaving(false);
+      }
+    };
 
-  return (
+    return (
       <div className="bg-[#F5F5F5] min-h-screen py-12">
         <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -3620,16 +4444,6 @@ export function InsuranceDetailsPage() {
   const issuedCount = insuranceLeads.filter((l) => l.status === 'policy_issued').length;
   const inReviewCount = insuranceLeads.filter((l) => l.status !== 'policy_issued' && l.status !== 'rejected').length;
 
-  const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
-
   const handleQuickAddSubmit = async (e) => {
     e.preventDefault();
     const reg = quickVeh.regNumber.trim().toUpperCase();
@@ -3674,688 +4488,747 @@ export function InsuranceDetailsPage() {
     <div className="bg-[#F5F5F5] min-h-screen py-8 sm:py-10">
       <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-14 space-y-6">
         {/* Top Banner */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0B2545] via-[#13325C] to-[#1E3A5F] text-white p-6 md:p-7 shadow-md">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white/10 text-sky-200 text-xs font-semibold">
-                <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
-                Supervisor-Assisted Car Insurance Desk
-              </span>
-              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Car Insurance Request &amp; Live Policy Status</h1>
-              <p className="text-sm text-slate-200 max-w-2xl">
-                Fill your vehicle and policy details below. Our Insurance Supervisor will review your request, compare partner quotes, and update your IDV, premium, and issued policy live right here.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <div className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-center">
-                <div className="font-mono text-lg font-extrabold tabular-nums">{inReviewCount}</div>
-                <div className="text-[11px] text-slate-200">In Progress</div>
+        {!showApplyForm && (
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#171717] via-[#1F1214] to-[#5B0E14] text-white p-6 md:p-7 shadow-md">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-white/15 text-red-100 text-xs font-semibold">
+                  <Shield className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  Supervisor-Assisted Car Insurance Desk
+                </span>
+                <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Car Insurance Request &amp; Live Policy Status</h1>
+                <p className="text-sm text-slate-200 max-w-2xl">
+                  Fill your vehicle and policy details below. Our Insurance Supervisor will review your request, compare partner quotes, and update your IDV, premium, and issued policy live right here.
+                </p>
               </div>
-              <div className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-center">
-                <div className="font-mono text-lg font-extrabold tabular-nums text-emerald-200">{issuedCount}</div>
-                <div className="text-[11px] text-emerald-100">Policies Issued</div>
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowApplyForm((prev) => !prev)}
+                  className="px-5 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+                >
+                  {showApplyForm ? '← Back to My Insurance Requests' : '+ Apply for Insurance'}
+                </button>
+                <div className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-center">
+                  <div className="font-mono text-lg font-extrabold tabular-nums">{inReviewCount}</div>
+                  <div className="text-[11px] text-slate-200">In Progress</div>
+                </div>
+                <div className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-center">
+                  <div className="font-mono text-lg font-extrabold tabular-nums text-emerald-200">{issuedCount}</div>
+                  <div className="text-[11px] text-emerald-100">Policies Issued</div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
+
+        )}
 
         {/* Main 2-Column Layout: Form (Left/Top) + Live Supervisor Updates (Right/Bottom) */}
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           {/* Customer Insurance Form matching Image 2 */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-6 py-4 bg-gradient-to-r from-[#0b2545] to-[#163a6b] text-white">
-              <h2 className="text-base font-bold text-white">Submit Car Insurance Details</h2>
-              <p className="text-xs text-slate-300 mt-0.5">
-                Enter your car and policy information so our Insurance Supervisor can fetch partner quotes and issue your policy.
-              </p>
-            </div>
-
-            <form onSubmit={handleSubmit} className="p-6 space-y-6">
-              {formError && (
-                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-center gap-2.5 text-xs font-medium text-red-700">
-                  <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-                  <span>{formError}</span>
-                </div>
-              )}
-
-              {formSuccess && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs font-medium text-emerald-800">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" strokeWidth={1.75} />
-                  <span>{formSuccess}</span>
-                </div>
-              )}
-
-              {/* Quick Fill from Registered Vehicles */}
-              {vehicles.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                  <p className="text-xs font-semibold text-slate-700">Quick-fill from your saved garage:</p>
-                  <div className="flex flex-wrap gap-2">
-                    {vehicles.map((v) => (
-                      <button
-                        key={v.id || v.regNumber}
-                        type="button"
-                        onClick={() => handleQuickFillVehicle(v)}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-[#0B2545] hover:text-[#0B2545] text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Car className="w-3.5 h-3.5 text-[#E5091B]" strokeWidth={1.75} />
-                        <span>{v.brand} {v.model} ({v.regNumber})</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 1. Customer Name & Mobile */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {showApplyForm && (
+            <div className="lg:col-span-12 max-w-3xl mx-auto w-full my-4 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 bg-gradient-to-r from-[#E5091B] to-[#B91C1C] text-white flex items-center justify-between gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Customer Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={100}
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="e.g. Karthik Subramanian"
-                    className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    10-Digit Mobile Number *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    maxLength={15}
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    placeholder="e.g. 9845123409"
-                    className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                  />
-                </div>
-              </div>
-
-              {/* 2. Vehicle Identification */}
-              <div className="pt-5 border-t border-slate-200">
-                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3.5">
-                  Vehicle Identification
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Reg Number / New Car *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={24}
-                      value={regNumber}
-                      onChange={(e) => {
-                        const val = e.target.value.toUpperCase();
-                        setRegNumber(val);
-                        const compact = val.replace(/[^A-Z0-9]/g, '');
-                        if (compact.length >= 4 && !rtoCode) {
-                          setRtoCode(`${compact.slice(0, 2)}-${compact.slice(2, 4)}`);
-                        }
-                      }}
-                      placeholder="KA-03-MN-4410"
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono uppercase bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Make *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={60}
-                      value={carMake}
-                      onChange={(e) => setCarMake(e.target.value)}
-                      placeholder="Hyundai"
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Model *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={60}
-                      value={carModel}
-                      onChange={(e) => setCarModel(e.target.value)}
-                      placeholder="Creta"
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Variant
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={60}
-                      value={carVariant}
-                      onChange={(e) => setCarVariant(e.target.value)}
-                      placeholder="SX 1.5 IVT"
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Fuel Type
-                    </label>
-                    <select
-                      value={fuelType}
-                      onChange={(e) => setFuelType(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                    >
-                      {CUSTOMER_FUEL_TYPES.map((f) => (
-                        <option key={f} value={f}>{f}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        Reg Year
-                      </label>
-                      <input
-                        type="number"
-                        min={1995}
-                        max={2030}
-                        value={regYear}
-                        onChange={(e) => setRegYear(Number(e.target.value))}
-                        className="w-full px-2.5 py-2.5 rounded-lg text-sm font-mono tabular-nums bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                        RTO
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={16}
-                        value={rtoCode}
-                        onChange={(e) => setRtoCode(e.target.value.toUpperCase())}
-                        placeholder="KA-03"
-                        className="w-full px-2.5 py-2.5 rounded-lg text-sm font-mono uppercase bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Policy Status, Claim History & NCB */}
-              <div className="pt-5 border-t border-slate-200">
-                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3.5">
-                  Policy Status, Claim History &amp; NCB
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Policy Type
-                    </label>
-                    <select
-                      value={policyType}
-                      onChange={(e) => setPolicyType(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                    >
-                      {CUSTOMER_POLICY_TYPES.map((p) => (
-                        <option key={p} value={p}>{p}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Previous Expiry Date
-                    </label>
-                    <input
-                      type="date"
-                      value={previousExpiryDate}
-                      onChange={(e) => setPreviousExpiryDate(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Desired Plan Type
-                    </label>
-                    <select
-                      value={planType}
-                      onChange={(e) => setPlanType(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                    >
-                      {CUSTOMER_PLAN_TYPES.map((pt) => (
-                        <option key={pt} value={pt}>{pt}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 items-center">
-                  <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={claimMadeLastYear}
-                      onChange={(e) => {
-                        setClaimMadeLastYear(e.target.checked);
-                        if (e.target.checked) setNcbPercent(0);
-                      }}
-                      className="w-4 h-4 mt-0.5 rounded border-slate-300 text-[#0B2545] focus:ring-[#0B2545]"
-                    />
-                    <span className="text-xs sm:text-sm leading-snug">
-                      Claim made in previous policy year (resets NCB to 0%)
-                    </span>
-                  </label>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Eligible NCB %
-                    </label>
-                    <select
-                      disabled={claimMadeLastYear}
-                      value={claimMadeLastYear ? 0 : ncbPercent}
-                      onChange={(e) => setNcbPercent(Number(e.target.value))}
-                      className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono tabular-nums bg-white border border-slate-300 text-slate-900 disabled:opacity-50"
-                    >
-                      {CUSTOMER_NCB_SLABS.map((slab) => (
-                        <option key={slab} value={slab}>
-                          {slab}% NCB
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Optional Customer Notes */}
-              <div className="pt-4 border-t border-slate-200">
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Additional Preferences / Add-on Notes (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  maxLength={500}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Preferred insurer, engine protect / RSA add-ons, or best time for supervisor call..."
-                  className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
-                />
-              </div>
-
-              <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-slate-500">
-                  Routed directly to the Insurance Supervisor queue upon submission.
-                </p>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-6 py-3 rounded-xl bg-[#E5091B] hover:bg-[#C80818] disabled:opacity-60 text-white text-sm font-semibold shadow-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
-                      Submitting...
-                    </>
-                  ) : (
-                    <>
-                      Submit Insurance Request
-                      <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-
-          {/* Right Column: Live Insurance Requests & Supervisor Updates */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-[#171717]">My Insurance Requests &amp; Policy Updates</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Updated live by our Insurance Supervisor desk.
+                  <h2 className="text-base font-bold text-white">Submit Car Insurance Details</h2>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Enter your car and policy information so our Insurance Supervisor can fetch partner quotes and issue your policy.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={handleRefresh}
-                  disabled={refreshing}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  onClick={() => setShowApplyForm(false)}
+                  className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold shrink-0"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
-                  Refresh
+                  Cancel
                 </button>
               </div>
 
-              <div className="p-4 space-y-4 max-h-[820px] overflow-y-auto">
-                {downloadFeedback && (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
-                    <span>{downloadFeedback}</span>
-                    <button
-                      type="button"
-                      onClick={() => setDownloadFeedback('')}
-                      className="text-amber-900 font-semibold hover:underline cursor-pointer"
-                    >
-                      Dismiss
-                    </button>
+              <form onSubmit={handleSubmit} className="p-6 space-y-6">
+                {formError && (
+                  <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-center gap-2.5 text-xs font-medium text-red-700">
+                    <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                    <span>{formError}</span>
                   </div>
                 )}
 
-                {insuranceLeads.length === 0 ? (
-                  <div className="py-10 px-4 text-center space-y-2">
-                    <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
-                      <FileCheck2 className="w-5 h-5" strokeWidth={1.75} />
+                {formSuccess && (
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs font-medium text-emerald-800">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" strokeWidth={1.75} />
+                    <span>{formSuccess}</span>
+                  </div>
+                )}
+
+                {/* Quick Fill from Registered Vehicles */}
+                {vehicles.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <p className="text-xs font-semibold text-slate-700">Quick-fill from your saved garage:</p>
+                    <div className="flex flex-wrap gap-2">
+                      {vehicles.map((v) => (
+                        <button
+                          key={v.id || v.regNumber}
+                          type="button"
+                          onClick={() => handleQuickFillVehicle(v)}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:border-[#0B2545] hover:text-[#0B2545] text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Car className="w-3.5 h-3.5 text-[#E5091B]" strokeWidth={1.75} />
+                          <span>{v.brand} {v.model} ({v.regNumber})</span>
+                        </button>
+                      ))}
                     </div>
-                    <p className="text-sm font-bold text-slate-800">No insurance requests submitted yet</p>
-                    <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                      Fill out the car insurance form to send your details to our Insurance Supervisor. Once quoted, you can pay securely and download your uploaded policy right here.
+                  </div>
+                )}
+
+                {/* 1. Customer Name & Mobile */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Customer Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={customerName}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const cleaned = raw.replace(/[^a-zA-Z\s]/g, '');
+                        setCustomerName(cleaned);
+                        if (raw !== cleaned) {
+                          setNameError('Please enter a valid name using only letters and spaces (minimum 2 characters)');
+                        } else if (cleaned.trim().length > 0 && cleaned.trim().length < 2) {
+                          setNameError('Please enter a valid name using only letters and spaces (minimum 2 characters)');
+                        } else {
+                          setNameError('');
+                        }
+                      }}
+                      onBlur={() => {
+                        if (customerName.trim().length < 2) {
+                          setNameError('Please enter a valid name using only letters and spaces (minimum 2 characters)');
+                        }
+                      }}
+                      placeholder="e.g. Karthik Subramanian"
+                      className={`w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border ${nameError ? 'border-red-500' : 'border-slate-300'} text-slate-900 focus:outline-none focus:border-[#0B2545]`}
+                    />
+                    {nameError && <p className="text-xs text-red-600 mt-1">{nameError}</p>}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      10-Digit Mobile Number *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      maxLength={10}
+                      value={customerPhone}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                        setCustomerPhone(digits);
+                        if (digits.length > 0 && !/^[6-9]/.test(digits)) {
+                          setPhoneError('Mobile number must start with 6, 7, 8, or 9');
+                        } else {
+                          setPhoneError('');
+                        }
+                      }}
+                      onBlur={() => {
+                        if (customerPhone.length > 0 && !/^[6-9]\d{9}$/.test(customerPhone)) {
+                          setPhoneError(
+                            !/^[6-9]/.test(customerPhone)
+                              ? 'Mobile number must start with 6, 7, 8, or 9'
+                              : 'Please enter a valid 10-digit mobile number starting with 6–9'
+                          );
+                        }
+                      }}
+                      placeholder="e.g. 9845123409"
+                      className={`w-full px-3.5 py-2.5 rounded-lg text-sm font-mono bg-white border ${phoneError ? 'border-red-500' : 'border-slate-300'} text-slate-900 focus:outline-none focus:border-[#0B2545]`}
+                    />
+                    {phoneError && <p className="text-xs text-red-600 mt-1">{phoneError}</p>}
+                  </div>
+                </div>
+
+                {/* 2. Vehicle Identification */}
+                <div className="pt-5 border-t border-slate-200">
+                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3.5">
+                    Vehicle Identification
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Reg Number / New Car *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={24}
+                        value={regNumber}
+                        onChange={(e) => {
+                          const val = e.target.value.toUpperCase();
+                          setRegNumber(val);
+                          const compact = val.replace(/[^A-Z0-9]/g, '');
+                          if (compact.length >= 4 && !rtoCode) {
+                            setRtoCode(`${compact.slice(0, 2)}-${compact.slice(2, 4)}`);
+                          }
+                        }}
+                        placeholder="KA-03-MN-4410"
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono uppercase bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Make *
+                      </label>
+                      <select
+                        required
+                        value={carMake}
+                        onChange={(e) => setCarMake(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      >
+                        <option value="">Select Car Brand</option>
+                        {[
+                          'Maruti Suzuki', 'Hyundai', 'Tata', 'Mahindra', 'Kia', 'Toyota', 'Honda',
+                          'Volkswagen', 'Skoda', 'MG', 'Renault', 'Nissan', 'Jeep', 'Citroen',
+                          'BMW', 'Mercedes-Benz', 'Audi', 'Volvo', 'Land Rover', 'Jaguar', 'Porsche',
+                          'BYD', 'Force Motors', 'Isuzu', 'Other',
+                        ].map((brand) => (
+                          <option key={brand} value={brand}>{brand}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Model *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={60}
+                        value={carModel}
+                        onChange={(e) => setCarModel(e.target.value)}
+                        placeholder="Creta"
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Variant
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={carVariant}
+                        onChange={(e) => setCarVariant(e.target.value)}
+                        placeholder="SX 1.5 IVT"
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Fuel Type
+                      </label>
+                      <select
+                        value={fuelType}
+                        onChange={(e) => setFuelType(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      >
+                        {CUSTOMER_FUEL_TYPES.map((f) => (
+                          <option key={f} value={f}>{f}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          Reg Year
+                        </label>
+                        <input
+                          type="number"
+                          min={1995}
+                          max={2030}
+                          value={regYear}
+                          onChange={(e) => setRegYear(Number(e.target.value))}
+                          className="w-full px-2.5 py-2.5 rounded-lg text-sm font-mono tabular-nums bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                          RTO
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={16}
+                          value={rtoCode}
+                          onChange={(e) => setRtoCode(e.target.value.toUpperCase())}
+                          placeholder="KA-03"
+                          className="w-full px-2.5 py-2.5 rounded-lg text-sm font-mono uppercase bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Policy Status, Claim History & NCB */}
+                <div className="pt-5 border-t border-slate-200">
+                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3.5">
+                    Policy Status, Claim History &amp; NCB
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Policy Type
+                      </label>
+                      <select
+                        value={policyType}
+                        onChange={(e) => setPolicyType(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      >
+                        {CUSTOMER_POLICY_TYPES.map((p) => (
+                          <option key={p} value={p}>{p}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Previous Expiry Date
+                      </label>
+                      <input
+                        type="date"
+                        value={previousExpiryDate}
+                        onChange={(e) => setPreviousExpiryDate(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Desired Plan Type
+                      </label>
+                      <select
+                        value={planType}
+                        onChange={(e) => setPlanType(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                      >
+                        {CUSTOMER_PLAN_TYPES.map((pt) => (
+                          <option key={pt} value={pt}>{pt}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4 items-center">
+                    <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={claimMadeLastYear}
+                        onChange={(e) => {
+                          setClaimMadeLastYear(e.target.checked);
+                          if (e.target.checked) setNcbPercent(0);
+                        }}
+                        className="w-4 h-4 mt-0.5 rounded border-slate-300 text-[#0B2545] focus:ring-[#0B2545]"
+                      />
+                      <span className="text-xs sm:text-sm leading-snug">
+                        Claim made in previous policy year (resets NCB to 0%)
+                      </span>
+                    </label>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                        Eligible NCB %
+                      </label>
+                      <select
+                        disabled={claimMadeLastYear}
+                        value={claimMadeLastYear ? 0 : ncbPercent}
+                        onChange={(e) => setNcbPercent(Number(e.target.value))}
+                        className="w-full px-3.5 py-2.5 rounded-lg text-sm font-mono tabular-nums bg-white border border-slate-300 text-slate-900 disabled:opacity-50"
+                      >
+                        {CUSTOMER_NCB_SLABS.map((slab) => (
+                          <option key={slab} value={slab}>
+                            {slab}% NCB
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Optional Customer Notes */}
+                <div className="pt-4 border-t border-slate-200">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Additional Preferences / Add-on Notes (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Preferred insurer, engine protect / RSA add-ons, or best time for supervisor call..."
+                    className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-[#0B2545]"
+                  />
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-slate-500">
+                    Routed directly to the Insurance Supervisor queue upon submission.
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-6 py-3 rounded-xl bg-[#E5091B] hover:bg-[#C80818] disabled:opacity-60 text-white text-sm font-semibold shadow-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                        Submitting...
+                      </>
+                    ) : (
+                      <>
+                        Submit Insurance Request
+                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Right Column: Live Insurance Requests & Supervisor Updates */}
+          {!showApplyForm && (
+            <div className="lg:col-span-12 space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-bold text-[#171717]">My Insurance Requests &amp; Policy Updates</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Updated live by our Insurance Supervisor desk.
                     </p>
                   </div>
-                ) : (
-                  insuranceLeads.map((lead) => {
-                    const meta = LEAD_STATUS_META[lead.status] || LEAD_STATUS_META.new;
-                    const premium = Number(lead.quotedPremium || lead.policyDetails?.quotedPremium || 0);
-                    const idv = Number(lead.idvAmount || 0);
-                    const policyNo = lead.policyNumber || lead.policyDetails?.policyNumber || '';
-                    const isPaid = lead.paymentStatus === 'paid' || lead.status === 'payment_completed';
-                    const canPayNow =
-                      premium > 0 &&
-                      !isPaid &&
-                      lead.status !== 'policy_issued' &&
-                      lead.status !== 'rejected';
-                    const canDownloadPolicy = Boolean(
-                      lead.status === 'policy_issued' || lead.hasPolicyDocument
-                    );
-                    const carTitle =
-                      [lead.carMake, lead.carModel, lead.carVariant].filter(Boolean).join(' ') ||
-                      lead.vehicleDetails?.makeModelVariant ||
-                      lead.vehicleModel ||
-                      'Car Insurance';
-                    const hasSupervisorUpdate = Boolean(
-                      premium > 0 || idv > 0 || policyNo || lead.lastOtpNote || lead.status !== 'new'
-                    );
+                  <button
+                    type="button"
+                    onClick={handleRefresh}
+                    disabled={refreshing}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                    Refresh
+                  </button>
+                </div>
 
-                    const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
-
-  const handleQuickAddSubmit = async (e) => {
-    e.preventDefault();
-    const reg = quickVeh.regNumber.trim().toUpperCase();
-    const brand = quickVeh.brand.trim();
-    const model = quickVeh.model.trim();
-    if (!reg || reg.length < 4) {
-      setQuickError('Please enter a valid Registration Number.');
-      return;
-    }
-    if (!brand) {
-      setQuickError('Vehicle Brand is required.');
-      return;
-    }
-    if (!model) {
-      setQuickError('Vehicle Model is required.');
-      return;
-    }
-    setQuickSaving(true);
-    setQuickError('');
-    try {
-      const created = await addVehicle({
-        regNumber: reg,
-        brand,
-        model,
-        fuelType: quickVeh.fuelType,
-        transmission: 'Manual',
-        year: new Date().getFullYear(),
-      });
-      if (created?.id) {
-        setVehId(created.id);
-      }
-      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
-      setQuickAddOpen(false);
-    } catch (err) {
-      setQuickError(err?.message || 'Failed to save vehicle.');
-    } finally {
-      setQuickSaving(false);
-    }
-  };
-
-  return (
-                      <div
-                        key={lead._id || lead.leadCode}
-                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+                <div className="p-4 space-y-4">
+                  {downloadFeedback && (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
+                      <span>{downloadFeedback}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDownloadFeedback('')}
+                        className="text-amber-900 font-semibold hover:underline cursor-pointer"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-[11px] font-bold text-slate-500">
-                                {lead.leadCode || 'INS'}
-                              </span>
-                              <span className="font-mono text-xs font-extrabold text-[#0B2545]">
-                                {lead.vehicleRegNo}
-                              </span>
-                            </div>
-                            <h3 className="text-sm font-bold text-[#171717] mt-0.5">{carTitle}</h3>
-                            <p className="text-xs text-slate-500">
-                              {lead.policyType || lead.inquiryType || 'Renewal'} · {lead.planType || 'Comprehensive'} ·{' '}
-                              {lead.fuelType || 'Petrol'} {lead.regYear ? `(${lead.regYear})` : ''} · NCB {lead.ncbPercent ?? 0}%
-                            </p>
-                          </div>
-                          <span className={`px-2.5 py-1 rounded-md border text-[11px] font-bold shrink-0 ${meta.tone}`}>
-                            {meta.label}
-                          </span>
-                        </div>
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
 
-                        {/* 5-Stage End-to-End Insurance Journey Bar */}
-                        {meta.step > 0 && (
-                          <div className="space-y-1">
-                            <div className="grid grid-cols-5 gap-1">
-                              {[1, 2, 3, 4, 5].map((s) => (
-                                <div
-                                  key={s}
-                                  className={`h-1.5 rounded-full ${
-                                    s <= meta.step ? 'bg-[#0B2545]' : 'bg-slate-200'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                            <div className="grid grid-cols-5 gap-1 text-[10px] font-semibold text-slate-400">
-                              <span className={meta.step >= 1 ? 'text-[#0B2545]' : ''}>1. Lead</span>
-                              <span className={meta.step >= 2 ? 'text-[#0B2545]' : ''}>2. Call</span>
-                              <span className={meta.step >= 3 ? 'text-[#0B2545]' : ''}>3. Quote</span>
-                              <span className={meta.step >= 4 ? 'text-[#0B2545]' : ''}>4. Paid</span>
-                              <span className={meta.step >= 5 ? 'text-emerald-700' : ''}>5. Policy</span>
-                            </div>
-                          </div>
-                        )}
+                  {insuranceLeads.length === 0 ? (
+                    <div className="py-10 px-4 text-center space-y-2">
+                      <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                        <FileCheck2 className="w-5 h-5" strokeWidth={1.75} />
+                      </div>
+                      <p className="text-sm font-bold text-slate-800">No insurance requests submitted yet</p>
+                      <p className="text-xs text-slate-500 max-w-xs mx-auto">
+                        Fill out the car insurance form to send your details to our Insurance Supervisor. Once quoted, you can pay securely and download your uploaded policy right here.
+                      </p>
+                    </div>
+                  ) : (
+                    insuranceLeads.map((lead) => {
+                      const meta = LEAD_STATUS_META[lead.status] || LEAD_STATUS_META.new;
+                      const premium = Number(lead.quotedPremium || lead.policyDetails?.quotedPremium || 0);
+                      const idv = Number(lead.idvAmount || 0);
+                      const policyNo = lead.policyNumber || lead.policyDetails?.policyNumber || '';
+                      const isPaid = lead.paymentStatus === 'paid' || lead.status === 'payment_completed';
+                      const canPayNow =
+                        premium > 0 &&
+                        !isPaid &&
+                        lead.status !== 'policy_issued' &&
+                        lead.status !== 'rejected';
+                      const canDownloadPolicy = Boolean(
+                        lead.status === 'policy_issued' || lead.hasPolicyDocument
+                      );
+                      const carTitle =
+                        [lead.carMake, lead.carModel, lead.carVariant].filter(Boolean).join(' ') ||
+                        lead.vehicleDetails?.makeModelVariant ||
+                        lead.vehicleModel ||
+                        'Car Insurance';
+                      const hasSupervisorUpdate = Boolean(
+                        premium > 0 || idv > 0 || policyNo || lead.lastOtpNote || lead.status !== 'new'
+                      );
 
-                        {/* Supervisor Quote & Plan Details Panel */}
-                        <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2.5">
-                          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            <span>Supervisor Quote &amp; Status</span>
-                            <span className="inline-flex items-center gap-1 font-normal normal-case text-slate-400">
-                              <Clock className="w-3 h-3" strokeWidth={1.75} />
-                              {lead.updatedAt ? new Date(lead.updatedAt).toLocaleDateString('en-IN') : 'Just now'}
+                      const handleQuickAddSubmit = async (e) => {
+                        e.preventDefault();
+                        const reg = quickVeh.regNumber.trim().toUpperCase();
+                        const brand = quickVeh.brand.trim();
+                        const model = quickVeh.model.trim();
+                        if (!reg || reg.length < 4) {
+                          setQuickError('Please enter a valid Registration Number.');
+                          return;
+                        }
+                        if (!brand) {
+                          setQuickError('Vehicle Brand is required.');
+                          return;
+                        }
+                        if (!model) {
+                          setQuickError('Vehicle Model is required.');
+                          return;
+                        }
+                        setQuickSaving(true);
+                        setQuickError('');
+                        try {
+                          const created = await addVehicle({
+                            regNumber: reg,
+                            brand,
+                            model,
+                            fuelType: quickVeh.fuelType,
+                            transmission: 'Manual',
+                            year: new Date().getFullYear(),
+                          });
+                          if (created?.id) {
+                            setVehId(created.id);
+                          }
+                          setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+                          setQuickAddOpen(false);
+                        } catch (err) {
+                          setQuickError(err?.message || 'Failed to save vehicle.');
+                        } finally {
+                          setQuickSaving(false);
+                        }
+                      };
+
+                      return (
+                        <div
+                          key={lead._id || lead.leadCode}
+                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-[11px] font-bold text-slate-500">
+                                  {lead.leadCode || 'INS'}
+                                </span>
+                                <span className="font-mono text-xs font-extrabold text-[#0B2545]">
+                                  {lead.vehicleRegNo}
+                                </span>
+                              </div>
+                              <h3 className="text-sm font-bold text-[#171717] mt-0.5">{carTitle}</h3>
+                              <p className="text-xs text-slate-500">
+                                {lead.policyType || lead.inquiryType || 'Renewal'} · {lead.planType || 'Comprehensive'} ·{' '}
+                                {lead.fuelType || 'Petrol'} {lead.regYear ? `(${lead.regYear})` : ''} · NCB {lead.ncbPercent ?? 0}%
+                              </p>
+                            </div>
+                            <span className={`px-2.5 py-1 rounded-md border text-[11px] font-bold shrink-0 ${meta.tone}`}>
+                              {meta.label}
                             </span>
                           </div>
 
-                          {!hasSupervisorUpdate ? (
-                            <p className="text-xs text-slate-500 leading-relaxed">
-                              Your request has been sent to our Insurance Supervisor. They will contact you about your selected {lead.planType || 'Car Insurance'} plan, discuss any add-ons, and update your payable amount here.
-                            </p>
-                          ) : (
-                            <div className="space-y-2.5 text-xs">
-                              <div className="grid grid-cols-2 gap-2.5">
-                                <div>
-                                  <span className="text-slate-500 block text-[11px]">Selected Plan</span>
-                                  <span className="font-bold text-slate-900">{lead.planType || 'Comprehensive'}</span>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500 block text-[11px]">Final Payable Amount</span>
-                                  <span className="font-mono font-bold text-[#0B2545] text-sm">
-                                    {premium > 0 ? `₹${premium.toLocaleString('en-IN')}` : 'Pending quote'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500 block text-[11px]">Insured Value (IDV)</span>
-                                  <span className="font-mono font-semibold text-slate-900">
-                                    {idv > 0 ? `₹${idv.toLocaleString('en-IN')}` : 'To be confirmed'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500 block text-[11px]">Policy Number</span>
-                                  <span className="font-mono font-semibold text-emerald-700">
-                                    {policyNo || 'Pending issuance'}
-                                  </span>
-                                </div>
+                          {/* 5-Stage End-to-End Insurance Journey Bar */}
+                          {meta.step > 0 && (
+                            <div className="space-y-1">
+                              <div className="grid grid-cols-5 gap-1">
+                                {[1, 2, 3, 4, 5].map((s) => (
+                                  <div
+                                    key={s}
+                                    className={`h-1.5 rounded-full ${s <= meta.step ? 'bg-[#0B2545]' : 'bg-slate-200'
+                                      }`}
+                                  />
+                                ))}
                               </div>
+                              <div className="grid grid-cols-5 gap-1 text-[10px] font-semibold text-slate-400">
+                                <span className={meta.step >= 1 ? 'text-[#0B2545]' : ''}>1. Lead</span>
+                                <span className={meta.step >= 2 ? 'text-[#0B2545]' : ''}>2. Call</span>
+                                <span className={meta.step >= 3 ? 'text-[#0B2545]' : ''}>3. Quote</span>
+                                <span className={meta.step >= 4 ? 'text-[#0B2545]' : ''}>4. Paid</span>
+                                <span className={meta.step >= 5 ? 'text-emerald-700' : ''}>5. Policy</span>
+                              </div>
+                            </div>
+                          )}
 
-                              {lead.nextExpiryDate && (
-                                <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between">
-                                  <span className="text-slate-500">Policy Valid Until</span>
-                                  <span className="font-mono font-bold text-slate-900">{lead.nextExpiryDate}</span>
-                                </div>
-                              )}
+                          {/* Supervisor Quote & Plan Details Panel */}
+                          <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-2.5">
+                            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                              <span>Supervisor Quote &amp; Status</span>
+                              <span className="inline-flex items-center gap-1 font-normal normal-case text-slate-400">
+                                <Clock className="w-3 h-3" strokeWidth={1.75} />
+                                {lead.updatedAt ? new Date(lead.updatedAt).toLocaleDateString('en-IN') : 'Just now'}
+                              </span>
+                            </div>
 
-                              {Array.isArray(lead.addons) && lead.addons.length > 0 && (
-                                <div className="pt-1.5 border-t border-slate-100">
-                                  <span className="text-slate-500 block text-[11px] mb-1">Additional Plans / Add-Ons</span>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {lead.addons.map((addon) => (
-                                      <span
-                                        key={addon}
-                                        className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium"
-                                      >
-                                        {addon}
-                                      </span>
-                                    ))}
+                            {!hasSupervisorUpdate ? (
+                              <p className="text-xs text-slate-500 leading-relaxed">
+                                Your request has been sent to our Insurance Supervisor. They will contact you about your selected {lead.planType || 'Car Insurance'} plan, discuss any add-ons, and update your payable amount here.
+                              </p>
+                            ) : (
+                              <div className="space-y-2.5 text-xs">
+                                <div className="grid grid-cols-2 gap-2.5">
+                                  <div>
+                                    <span className="text-slate-500 block text-[11px]">Selected Plan</span>
+                                    <span className="font-bold text-slate-900">{lead.planType || 'Comprehensive'}</span>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500 block text-[11px]">Final Payable Amount</span>
+                                    <span className="font-mono font-bold text-[#0B2545] text-sm">
+                                      {premium > 0 ? `₹${premium.toLocaleString('en-IN')}` : 'Pending quote'}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500 block text-[11px]">Insured Value (IDV)</span>
+                                    <span className="font-mono font-semibold text-slate-900">
+                                      {idv > 0 ? `₹${idv.toLocaleString('en-IN')}` : 'To be confirmed'}
+                                    </span>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500 block text-[11px]">Policy Number</span>
+                                    <span className="font-mono font-semibold text-emerald-700">
+                                      {policyNo || 'Pending issuance'}
+                                    </span>
                                   </div>
                                 </div>
-                              )}
 
-                              {(lead.lastOtpNote || lead.notes) && (
-                                <div className="pt-1.5 border-t border-slate-100 text-slate-600">
-                                  <span className="font-semibold text-slate-800">Supervisor Note: </span>
-                                  {lead.lastOtpNote || lead.notes}
-                                </div>
-                              )}
-                            </div>
-                          )}
+                                {lead.nextExpiryDate && (
+                                  <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between">
+                                    <span className="text-slate-500">Policy Valid Until</span>
+                                    <span className="font-mono font-bold text-slate-900">{lead.nextExpiryDate}</span>
+                                  </div>
+                                )}
 
-                          {/* Step 3 -> Step 4: Pay Now via Payment Gateway */}
-                          {canPayNow && (
-                            <div className="pt-2.5 border-t border-slate-100 space-y-2">
-                              <div className="text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-2">
-                                Amount updated by Insurance Supervisor. Complete your payment securely to start policy issuance.
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => openPaymentModal(lead)}
-                                className="w-full py-2.5 px-4 rounded-xl bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
-                              >
-                                <CreditCard className="w-4 h-4" strokeWidth={1.75} />
-                                Pay ₹{premium.toLocaleString('en-IN')} Now
-                              </button>
-                            </div>
-                          )}
+                                {Array.isArray(lead.addons) && lead.addons.length > 0 && (
+                                  <div className="pt-1.5 border-t border-slate-100">
+                                    <span className="text-slate-500 block text-[11px] mb-1">Additional Plans / Add-Ons</span>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {lead.addons.map((addon) => (
+                                        <span
+                                          key={addon}
+                                          className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium"
+                                        >
+                                          {addon}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
 
-                          {/* Step 4: Payment Verified Banner */}
-                          {isPaid && (
-                            <div className="pt-2.5 border-t border-slate-100">
-                              <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2.5 space-y-1">
-                                <div className="flex items-center justify-between gap-2 text-xs font-bold text-emerald-800">
-                                  <span className="inline-flex items-center gap-1.5">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
-                                    Payment Completed
-                                  </span>
-                                  <span className="font-mono">
-                                    ₹{Number(lead.paidAmount || premium).toLocaleString('en-IN')}
-                                  </span>
-                                </div>
-                                <div className="text-[11px] text-emerald-800/85">
-                                  {lead.paymentMethod || 'Online Payment'}
-                                  {lead.paymentTransactionId ? ` · Ref ${lead.paymentTransactionId}` : ''}
-                                </div>
-                                {!canDownloadPolicy && (
-                                  <p className="text-[11px] text-emerald-900/80 pt-1">
-                                    Our Insurance Supervisor is completing your insurance process and will upload your Car Insurance Policy document here shortly.
-                                  </p>
+                                {(lead.lastOtpNote || lead.notes) && (
+                                  <div className="pt-1.5 border-t border-slate-100 text-slate-600">
+                                    <span className="font-semibold text-slate-800">Supervisor Note: </span>
+                                    {lead.lastOtpNote || lead.notes}
+                                  </div>
                                 )}
                               </div>
-                            </div>
-                          )}
+                            )}
 
-                          {/* Step 5: Uploaded Car Insurance Document Download */}
-                          {canDownloadPolicy && (
-                            <div className="pt-2.5 border-t border-slate-100">
-                              <div className="rounded-xl bg-[#0B2545]/5 border border-[#0B2545]/20 p-3 space-y-2.5">
-                                <div className="flex items-start gap-2.5">
-                                  <div className="w-9 h-9 rounded-lg bg-[#0B2545] text-white flex items-center justify-center shrink-0">
-                                    <FileText className="w-4 h-4" strokeWidth={1.75} />
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <div className="text-xs font-bold text-[#0B2545]">
-                                      Car Insurance Policy Document Ready
-                                    </div>
-                                    <div className="text-[11px] text-slate-600 truncate font-mono mt-0.5">
-                                      {lead.policyDocumentName || `${lead.vehicleRegNo}_Car_Insurance_Policy.pdf`}
-                                    </div>
-                                  </div>
+                            {/* Step 3 -> Step 4: Pay Now via Payment Gateway */}
+                            {canPayNow && (
+                              <div className="pt-2.5 border-t border-slate-100 space-y-2">
+                                <div className="text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-2">
+                                  Amount updated by Insurance Supervisor. Complete your payment securely to start policy issuance.
                                 </div>
-                                <button
-                                  type="button"
-                                  disabled={downloadingId === (lead._id || lead.id)}
-                                  onClick={() => handleDownloadPolicy(lead)}
-                                  className="w-full py-2.5 px-4 rounded-xl bg-[#0B2545] hover:bg-[#163A6B] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                                >
-                                  {downloadingId === (lead._id || lead.id) ? (
-                                    <>
-                                      <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
-                                      Preparing Download...
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Download className="w-4 h-4" strokeWidth={1.75} />
-                                      Download Car Insurance Policy
-                                    </>
-                                  )}
-                                </button>
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => openPaymentModal(lead)}
+                                    className="w-auto py-2.5 px-6 rounded-lg bg-[#E5091B] hover:bg-[#C80818] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                                  >
+                                    <CreditCard className="w-4 h-4" strokeWidth={1.75} />
+                                    Pay ₹{premium.toLocaleString('en-IN')} Now
+                                  </button>
+                                </div>
                               </div>
-                            </div>
-                          )}
+                            )}
+
+                            {/* Step 4: Payment Verified Banner */}
+                            {isPaid && (
+                              <div className="pt-2.5 border-t border-slate-100">
+                                <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2.5 space-y-1">
+                                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-emerald-800">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <CheckCircle2 className="w-4 h-4 text-emerald-600" strokeWidth={1.75} />
+                                      Payment Completed
+                                    </span>
+                                    <span className="font-mono">
+                                      ₹{Number(lead.paidAmount || premium).toLocaleString('en-IN')}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-emerald-800/85">
+                                    {lead.paymentMethod || 'Online Payment'}
+                                    {lead.paymentTransactionId ? ` · Ref ${lead.paymentTransactionId}` : ''}
+                                  </div>
+                                  {!canDownloadPolicy && (
+                                    <p className="text-[11px] text-emerald-900/80 pt-1">
+                                      Our Insurance Supervisor is completing your insurance process and will upload your Car Insurance Policy document here shortly.
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Step 5: Uploaded Car Insurance Document Download */}
+                            {canDownloadPolicy && (
+                              <div className="pt-2.5 border-t border-slate-100">
+                                <div className="rounded-xl bg-[#0B2545]/5 border border-[#0B2545]/20 p-3 space-y-2.5">
+                                  <div className="flex items-start gap-2.5">
+                                    <div className="w-9 h-9 rounded-lg bg-[#0B2545] text-white flex items-center justify-center shrink-0">
+                                      <FileText className="w-4 h-4" strokeWidth={1.75} />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-bold text-[#0B2545]">
+                                        Car Insurance Policy Document Ready
+                                      </div>
+                                      <div className="text-[11px] text-slate-600 truncate font-mono mt-0.5">
+                                        {lead.policyDocumentName || `${lead.vehicleRegNo}_Car_Insurance_Policy.pdf`}
+                                      </div>
+                                    </div>
+                                  </div>
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    disabled={downloadingId === (lead._id || lead.id)}
+                                    onClick={() => handleDownloadPolicy(lead)}
+                                    className="w-auto py-2.5 px-5 rounded-lg bg-[#0B2545] hover:bg-[#163A6B] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                  >
+                                    {downloadingId === (lead._id || lead.id) ? (
+                                      <>
+                                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                                        Preparing Download...
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Download className="w-4 h-4" strokeWidth={1.75} />
+                                        Download Car Insurance Policy
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
       {/* Interactive Insurance Payment Gateway Modal */}
-      {payModalLead && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-          <div className="fixed inset-0" onClick={closePaymentModal} aria-hidden="true" />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="insurance-payment-title"
-            className="relative z-10 w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
-          >
+      {payModalLead &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <div className="fixed inset-0" onClick={closePaymentModal} aria-hidden="true" />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="insurance-payment-title"
+              className="relative z-10 w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl"
+            >
             {/* Gateway Header */}
             <div className="px-5 py-4 bg-[#0B2545] text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -4464,57 +5337,48 @@ export function InsuranceDetailsPage() {
                   ].map((tab) => {
                     const Icon = tab.icon;
                     const active = payMethod === tab.id;
-                    const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickSaving, setQuickSaving] = useState(false);
-  const [quickError, setQuickError] = useState('');
-  const [quickVeh, setQuickVeh] = useState({
-    regNumber: '',
-    brand: '',
-    model: '',
-    fuelType: 'Petrol',
-  });
 
-  const handleQuickAddSubmit = async (e) => {
-    e.preventDefault();
-    const reg = quickVeh.regNumber.trim().toUpperCase();
-    const brand = quickVeh.brand.trim();
-    const model = quickVeh.model.trim();
-    if (!reg || reg.length < 4) {
-      setQuickError('Please enter a valid Registration Number.');
-      return;
-    }
-    if (!brand) {
-      setQuickError('Vehicle Brand is required.');
-      return;
-    }
-    if (!model) {
-      setQuickError('Vehicle Model is required.');
-      return;
-    }
-    setQuickSaving(true);
-    setQuickError('');
-    try {
-      const created = await addVehicle({
-        regNumber: reg,
-        brand,
-        model,
-        fuelType: quickVeh.fuelType,
-        transmission: 'Manual',
-        year: new Date().getFullYear(),
-      });
-      if (created?.id) {
-        setVehId(created.id);
-      }
-      setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
-      setQuickAddOpen(false);
-    } catch (err) {
-      setQuickError(err?.message || 'Failed to save vehicle.');
-    } finally {
-      setQuickSaving(false);
-    }
-  };
+                    const handleQuickAddSubmit = async (e) => {
+                      e.preventDefault();
+                      const reg = quickVeh.regNumber.trim().toUpperCase();
+                      const brand = quickVeh.brand.trim();
+                      const model = quickVeh.model.trim();
+                      if (!reg || reg.length < 4) {
+                        setQuickError('Please enter a valid Registration Number.');
+                        return;
+                      }
+                      if (!brand) {
+                        setQuickError('Vehicle Brand is required.');
+                        return;
+                      }
+                      if (!model) {
+                        setQuickError('Vehicle Model is required.');
+                        return;
+                      }
+                      setQuickSaving(true);
+                      setQuickError('');
+                      try {
+                        const created = await addVehicle({
+                          regNumber: reg,
+                          brand,
+                          model,
+                          fuelType: quickVeh.fuelType,
+                          transmission: 'Manual',
+                          year: new Date().getFullYear(),
+                        });
+                        if (created?.id) {
+                          setVehId(created.id);
+                        }
+                        setQuickVeh({ regNumber: '', brand: '', model: '', fuelType: 'Petrol' });
+                        setQuickAddOpen(false);
+                      } catch (err) {
+                        setQuickError(err?.message || 'Failed to save vehicle.');
+                      } finally {
+                        setQuickSaving(false);
+                      }
+                    };
 
-  return (
+                    return (
                       <button
                         key={tab.id}
                         type="button"
@@ -4522,11 +5386,10 @@ export function InsuranceDetailsPage() {
                           setPayMethod(tab.id);
                           setPayError('');
                         }}
-                        className={`py-2.5 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-colors cursor-pointer ${
-                          active
-                            ? 'border-[#0B2545] bg-[#0B2545]/5 text-[#0B2545]'
-                            : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
+                        className={`py-2.5 px-2 rounded-xl border text-xs font-bold flex flex-col items-center gap-1 transition-colors cursor-pointer ${active
+                          ? 'border-[#0B2545] bg-[#0B2545]/5 text-[#0B2545]'
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
                       >
                         <Icon className="w-4 h-4" strokeWidth={1.75} />
                         <span>{tab.label}</span>
@@ -4645,7 +5508,8 @@ export function InsuranceDetailsPage() {
               </form>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

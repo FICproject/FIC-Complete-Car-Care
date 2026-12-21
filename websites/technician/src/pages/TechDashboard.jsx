@@ -86,7 +86,7 @@ export default function TechDashboard() {
           </div>
           {jobs.slice(0, 3).map((j) => (
             <div key={j.id} className="p-4 rounded-xl border border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
+              <div className="flex-1 min-w-0 pr-4">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-bold text-[#1E293B]">{j.id}</span>
                   <span className="px-2 py-0.5 rounded-full bg-[#F0FDFA] text-[#0F766E] text-xs font-semibold">{j.status}</span>
@@ -94,7 +94,7 @@ export default function TechDashboard() {
                 <p className="font-semibold text-sm text-[#1E293B] mt-1">{j.vehicle} — {j.category}</p>
                 <p className="text-xs text-[#64748B]">{j.customerName} • {j.appointment}</p>
               </div>
-              <Link to={`/jobs/${j.id}`} className="px-3.5 py-2 rounded-xl bg-[#058A5E] hover:bg-[#047857] text-white text-xs font-semibold w-fit transition-colors">
+              <Link to={`/jobs/${j.id}`} className="shrink-0 whitespace-nowrap min-w-[100px] text-center justify-center inline-flex items-center px-3.5 py-2 rounded-xl bg-[#058A5E] hover:bg-[#047857] text-white text-xs font-semibold transition-colors">
                 Open Job
               </Link>
             </div>

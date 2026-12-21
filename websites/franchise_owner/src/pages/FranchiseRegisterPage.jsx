@@ -8,6 +8,7 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  CreditCard,
   Eye,
   EyeOff,
   FileCheck2,
@@ -95,6 +96,9 @@ const INITIAL_FORM = {
   partnerProfile: 'Existing Garage Owner',
   name: '',
   phone: '',
+  alternateMobile: '',
+  gender: 'Male',
+  dob: '',
   email: '',
   password: '',
   confirmPassword: '',
@@ -231,10 +235,14 @@ export default function FranchiseRegisterPage() {
   const handleSingleFile = (key, fileList) => {
     const file = fileList?.[0];
     if (!file) return;
-    setDocs((prev) => ({
-      ...prev,
-      [key]: { name: file.name, size: file.size, type: file.type },
-    }));
+    const reader = new FileReader();
+    reader.onload = () => {
+      setDocs((prev) => ({
+        ...prev,
+        [key]: { name: file.name, size: file.size, type: file.type, dataUrl: reader.result },
+      }));
+    };
+    reader.readAsDataURL(file);
     if (errors[key]) {
       setErrors((prev) => {
         const next = { ...prev };
@@ -267,9 +275,33 @@ export default function FranchiseRegisterPage() {
     const nextErrors = {};
 
     if (targetStep === 1) {
-      if (!form.name.trim()) nextErrors.name = 'Please enter the owner full name.';
+      const trimmedName = form.name.trim();
+      if (trimmedName.length < 2 || !/^[a-zA-Z\s]+$/.test(trimmedName)) {
+        nextErrors.name = 'Owner Full Name must contain only letters and spaces (minimum 2 characters)';
+      }
       const cleanPhone = form.phone.replace(/\D/g, '');
-      if (cleanPhone.length !== 10) nextErrors.phone = 'Enter a valid 10-digit mobile number.';
+      if (cleanPhone.length > 0 && !/^[6-9]/.test(cleanPhone)) {
+        nextErrors.phone = 'Mobile number must start with 6, 7, 8, or 9';
+      } else if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+        nextErrors.phone = 'Please enter a valid 10-digit Indian mobile number';
+      }
+      const cleanAlt = (form.alternateMobile || '').replace(/\D/g, '');
+      if (cleanAlt) {
+        if (!/^[6-9]\d{9}$/.test(cleanAlt)) {
+          nextErrors.alternateMobile = 'Enter a valid 10-digit Indian mobile number starting with 6–9.';
+        } else if (cleanAlt === cleanPhone) {
+          nextErrors.alternateMobile = 'Alternate mobile cannot be the same as primary mobile.';
+        }
+      }
+      if (!form.gender) {
+        nextErrors.gender = 'Please select your gender.';
+      }
+      const today = new Date();
+      const maxDobDate = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate());
+      const dobDate = form.dob ? new Date(`${form.dob}T00:00:00`) : null;
+      if (!form.dob || !dobDate || Number.isNaN(dobDate.getTime()) || dobDate > maxDobDate) {
+        nextErrors.dob = 'Applicant must be at least 18 years old.';
+      }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
         nextErrors.email = 'Enter a valid business or personal email.';
       }
@@ -390,6 +422,9 @@ export default function FranchiseRegisterPage() {
           partnerProfile: form.partnerProfile,
           name: form.name.trim(),
           phone: form.phone.replace(/\D/g, ''),
+          alternateMobile: (form.alternateMobile || '').replace(/\D/g, ''),
+          gender: form.gender,
+          dob: form.dob,
           email: form.email.trim().toLowerCase(),
           password: form.password,
           garageName: form.garageName.trim(),
@@ -414,9 +449,9 @@ export default function FranchiseRegisterPage() {
             upiId: form.upiId.trim(),
           },
           kycDocs: {
-            gstDocUrl: docs.gstDoc ? `uploaded://${docs.gstDoc.name}` : '',
-            bankProofUrl: docs.bankProofDoc ? `uploaded://${docs.bankProofDoc.name}` : '',
-            mouPdfUrl: docs.idPanDoc ? `uploaded://${docs.idPanDoc.name}` : '',
+            gstDocUrl: docs.gstDoc?.dataUrl || (docs.gstDoc ? `uploaded://${docs.gstDoc.name}` : ''),
+            bankProofUrl: docs.bankProofDoc?.dataUrl || (docs.bankProofDoc ? `uploaded://${docs.bankProofDoc.name}` : ''),
+            mouPdfUrl: docs.idPanDoc?.dataUrl || (docs.idPanDoc ? `uploaded://${docs.idPanDoc.name}` : ''),
             garagePhotos: docs.garagePhotos.map((p) => `uploaded://${p.name}`),
           },
           mouSigned: Boolean(form.mouSigned),
@@ -598,13 +633,13 @@ export default function FranchiseRegisterPage() {
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
-              <a
-                href="/franchise-portal/"
-                className="flex-1 py-3 px-4 rounded-xl bg-[#0A2A5E] hover:bg-[#C80818] text-white font-semibold text-sm text-center shadow-md inline-flex items-center justify-center gap-2 transition-colors"
+              <Link
+                to="/franchise/login"
+                className="flex-1 py-3 px-4 rounded-xl bg-[#0A2A5E] hover:bg-[#1E3A8A] text-white font-semibold text-sm text-center shadow-md inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <span>Sign In to Franchise Portal</span>
                 <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
-              </a>
+              </Link>
               <Link
                 to="/"
                 className="py-3 px-5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#171717] font-semibold text-sm text-center transition-colors"
@@ -712,18 +747,38 @@ export default function FranchiseRegisterPage() {
                     <input
                       type="text"
                       value={form.name}
-                      onChange={(e) => updateField('name', e.target.value)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const cleaned = raw.replace(/[^a-zA-Z\s]/g, '');
+                        updateField('name', cleaned);
+                        if (raw !== cleaned || (cleaned.trim().length > 0 && cleaned.trim().length < 2)) {
+                          setErrors((prev) => ({
+                            ...prev,
+                            name: 'Owner Full Name must contain only letters and spaces (minimum 2 characters)',
+                          }));
+                        } else {
+                          setErrors((prev) => ({ ...prev, name: '' }));
+                        }
+                      }}
+                      onBlur={() => {
+                        if (form.name.trim().length < 2) {
+                          setErrors((prev) => ({
+                            ...prev,
+                            name: 'Owner Full Name must contain only letters and spaces (minimum 2 characters)',
+                          }));
+                        }
+                      }}
                       placeholder="e.g., Vikram Shetty"
-                      className={INPUT_CLASS}
+                      className={`${INPUT_CLASS} ${errors.name ? '!border-red-500' : ''}`}
                     />
-                    {errors.name && <p className="text-xs text-[#0A2A5E] mt-1">{errors.name}</p>}
+                    {errors.name && <p className="text-xs text-red-600 mt-1">{errors.name}</p>}
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Mobile Number *
                     </label>
-                    <div className="flex items-center rounded-xl border border-slate-200 overflow-hidden focus-within:border-[#0A2A5E] bg-white">
+                    <div className={`flex items-center rounded-xl border overflow-hidden focus-within:border-[#0A2A5E] bg-white ${errors.phone ? 'border-red-500' : 'border-slate-200'}`}>
                       <span className="px-3 py-2.5 bg-[#F5F5F5] text-xs font-mono font-semibold text-slate-600 border-r border-slate-200">
                         +91
                       </span>
@@ -731,12 +786,96 @@ export default function FranchiseRegisterPage() {
                         type="tel"
                         maxLength={10}
                         value={form.phone}
-                        onChange={(e) => updateField('phone', e.target.value.replace(/\D/g, ''))}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                          updateField('phone', digits);
+                          if (digits.length > 0 && !/^[6-9]/.test(digits)) {
+                            setErrors((prev) => ({
+                              ...prev,
+                              phone: 'Mobile number must start with 6, 7, 8, or 9',
+                            }));
+                          } else {
+                            setErrors((prev) => ({ ...prev, phone: '' }));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (form.phone.length > 0 && !/^[6-9]\d{9}$/.test(form.phone)) {
+                            setErrors((prev) => ({
+                              ...prev,
+                              phone: !/^[6-9]/.test(form.phone)
+                                ? 'Mobile number must start with 6, 7, 8, or 9'
+                                : 'Please enter a valid 10-digit Indian mobile number',
+                            }));
+                          }
+                        }}
                         placeholder="9845012345"
                         className="w-full px-3 py-2.5 text-sm font-mono text-[#171717] focus:outline-none"
                       />
                     </div>
-                    {errors.phone && <p className="text-xs text-[#0A2A5E] mt-1">{errors.phone}</p>}
+                    {errors.phone && <p className="text-xs text-red-600 mt-1">{errors.phone}</p>}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Alternate Mobile
+                    </label>
+                    <input
+                      type="tel"
+                      maxLength={10}
+                      value={form.alternateMobile}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                        updateField('alternateMobile', digits);
+                        if (digits && !/^[6-9]\d{9}$/.test(digits)) {
+                          setErrors((prev) => ({ ...prev, alternateMobile: 'Enter a valid 10-digit Indian mobile number starting with 6–9.' }));
+                        } else if (digits && digits === form.phone) {
+                          setErrors((prev) => ({ ...prev, alternateMobile: 'Alternate mobile cannot be the same as primary mobile.' }));
+                        } else {
+                          setErrors((prev) => ({ ...prev, alternateMobile: '' }));
+                        }
+                      }}
+                      placeholder="10-digit mobile (optional)"
+                      className={`${INPUT_CLASS} font-mono ${errors.alternateMobile ? '!border-red-500' : ''}`}
+                    />
+                    {errors.alternateMobile && <p className="text-xs text-red-600 mt-1">{errors.alternateMobile}</p>}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Gender *
+                      </label>
+                      <select
+                        value={form.gender}
+                        onChange={(e) => updateField('gender', e.target.value)}
+                        className={`${INPUT_CLASS} bg-white`}
+                      >
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                        <option value="Prefer not to say">Prefer not to say</option>
+                      </select>
+                      {errors.gender && <p className="text-xs text-red-600 mt-1">{errors.gender}</p>}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Date of Birth *
+                      </label>
+                      <input
+                        type="date"
+                        max={(() => {
+                          const d = new Date();
+                          return `${d.getFullYear() - 18}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                        })()}
+                        value={form.dob}
+                        onChange={(e) => {
+                          updateField('dob', e.target.value);
+                          setErrors((prev) => ({ ...prev, dob: '' }));
+                        }}
+                        className={`${INPUT_CLASS} !px-2.5 text-xs sm:text-sm min-w-0 ${errors.dob ? '!border-red-500' : ''}`}
+                      />
+                      {errors.dob && <p className="text-xs text-red-600 mt-1">{errors.dob}</p>}
+                    </div>
                   </div>
 
                   <div className="sm:col-span-2">
@@ -750,7 +889,7 @@ export default function FranchiseRegisterPage() {
                       placeholder="owner@yourgarage.in"
                       className={INPUT_CLASS}
                     />
-                    {errors.email && <p className="text-xs text-[#0A2A5E] mt-1">{errors.email}</p>}
+                    {errors.email && <p className="text-xs text-red-600 mt-1">{errors.email}</p>}
                   </div>
 
                   <div>
@@ -779,7 +918,7 @@ export default function FranchiseRegisterPage() {
                       </button>
                     </div>
                     {errors.password && (
-                      <p className="text-xs text-[#0A2A5E] mt-1">{errors.password}</p>
+                      <p className="text-xs text-red-600 mt-1">{errors.password}</p>
                     )}
                   </div>
 
@@ -795,7 +934,7 @@ export default function FranchiseRegisterPage() {
                       className={INPUT_CLASS}
                     />
                     {errors.confirmPassword && (
-                      <p className="text-xs text-[#0A2A5E] mt-1">{errors.confirmPassword}</p>
+                      <p className="text-xs text-red-600 mt-1">{errors.confirmPassword}</p>
                     )}
                   </div>
                 </div>
@@ -818,14 +957,51 @@ export default function FranchiseRegisterPage() {
                       className={INPUT_CLASS}
                     />
                     {errors.garageName && (
-                      <p className="text-xs text-[#0A2A5E] mt-1">{errors.garageName}</p>
+                      <p className="text-xs text-red-600 mt-1">{errors.garageName}</p>
                     )}
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Workshop Address *
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Workshop Address *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!navigator.geolocation) return;
+                          navigator.geolocation.getCurrentPosition(
+                            async (pos) => {
+                              try {
+                                const { latitude, longitude } = pos.coords;
+                                const r = await fetch(
+                                  `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+                                );
+                                const d = await r.json();
+                                const addr = d?.address || {};
+                                const street = [addr.house_number, addr.road, addr.suburb, addr.neighbourhood]
+                                  .filter(Boolean)
+                                  .join(', ');
+                                updateField('address', street || d?.display_name || '');
+                                updateField('city', addr.city || addr.town || addr.village || '');
+                                updateField('district', addr.state_district || addr.county || '');
+                                updateField('state', addr.state || '');
+                                const pin = String(addr.postcode || '').replace(/\D/g, '').slice(0, 6);
+                                if (pin.length === 6) updateField('pincode', pin);
+                              } catch {
+                                // Allow manual entry
+                              }
+                            },
+                            () => {},
+                            { enableHighAccuracy: true, timeout: 8000 }
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0A2A5E] text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        <MapPin className="w-3 h-3" strokeWidth={1.75} />
+                        Detect Live Location
+                      </button>
+                    </div>
                     <input
                       type="text"
                       value={form.address}
@@ -834,7 +1010,7 @@ export default function FranchiseRegisterPage() {
                       className={INPUT_CLASS}
                     />
                     {errors.address && (
-                      <p className="text-xs text-[#0A2A5E] mt-1">{errors.address}</p>
+                      <p className="text-xs text-red-600 mt-1">{errors.address}</p>
                     )}
                   </div>
 
@@ -849,7 +1025,7 @@ export default function FranchiseRegisterPage() {
                       placeholder="Bengaluru"
                       className={INPUT_CLASS}
                     />
-                    {errors.city && <p className="text-xs text-[#0A2A5E] mt-1">{errors.city}</p>}
+                    {errors.city && <p className="text-xs text-red-600 mt-1">{errors.city}</p>}
                   </div>
 
                   <div>
@@ -921,7 +1097,7 @@ export default function FranchiseRegisterPage() {
                       />
                     </div>
                     {errors.pincode && (
-                      <p className="text-xs text-[#0A2A5E] mt-1">{errors.pincode}</p>
+                      <p className="text-xs text-red-600 mt-1">{errors.pincode}</p>
                     )}
                   </div>
                 </div>
@@ -1097,7 +1273,7 @@ export default function FranchiseRegisterPage() {
                         className={`${INPUT_CLASS} font-mono uppercase`}
                       />
                       {errors.panNumber && (
-                        <p className="text-xs text-[#0A2A5E] mt-1">{errors.panNumber}</p>
+                        <p className="text-xs text-red-600 mt-1">{errors.panNumber}</p>
                       )}
                     </div>
 
@@ -1117,7 +1293,7 @@ export default function FranchiseRegisterPage() {
                         className={`${INPUT_CLASS} font-mono`}
                       />
                       {errors.aadhaarNumber && (
-                        <p className="text-xs text-[#0A2A5E] mt-1">{errors.aadhaarNumber}</p>
+                        <p className="text-xs text-red-600 mt-1">{errors.aadhaarNumber}</p>
                       )}
                     </div>
 
@@ -1170,7 +1346,7 @@ export default function FranchiseRegisterPage() {
                         className={INPUT_CLASS}
                       />
                       {errors.accountHolder && (
-                        <p className="text-xs text-[#0A2A5E] mt-1">{errors.accountHolder}</p>
+                        <p className="text-xs text-red-600 mt-1">{errors.accountHolder}</p>
                       )}
                     </div>
 
@@ -1186,7 +1362,7 @@ export default function FranchiseRegisterPage() {
                         className={`${INPUT_CLASS} font-mono`}
                       />
                       {errors.accountNumber && (
-                        <p className="text-xs text-[#0A2A5E] mt-1">{errors.accountNumber}</p>
+                        <p className="text-xs text-red-600 mt-1">{errors.accountNumber}</p>
                       )}
                     </div>
 
@@ -1202,7 +1378,7 @@ export default function FranchiseRegisterPage() {
                         placeholder="HDFC0001234"
                         className={`${INPUT_CLASS} font-mono uppercase`}
                       />
-                      {errors.ifsc && <p className="text-xs text-[#0A2A5E] mt-1">{errors.ifsc}</p>}
+                      {errors.ifsc && <p className="text-xs text-red-600 mt-1">{errors.ifsc}</p>}
                     </div>
 
                     <div>
@@ -1401,7 +1577,7 @@ export default function FranchiseRegisterPage() {
                     </span>
                   </label>
                   {errors.mouSigned && (
-                    <p className="text-xs text-[#0A2A5E] mt-1">{errors.mouSigned}</p>
+                    <p className="text-xs text-red-600 mt-1">{errors.mouSigned}</p>
                   )}
                 </div>
               </div>

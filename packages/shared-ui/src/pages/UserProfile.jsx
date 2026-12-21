@@ -83,8 +83,18 @@ export function UserProfilePanel({
   extraSection = null,
 }) {
   const auth = useAuth?.() || {};
-  const user = externalUser || auth.user || {};
+  const rawUser = externalUser || auth.user || {};
   const franchise = externalFranchise !== null ? externalFranchise : auth.franchise || null;
+  const user = {
+    ...rawUser,
+    altPhone: rawUser.altPhone || rawUser.alternatePhone || rawUser.alternateMobile || franchise?.alternateMobile || franchise?.alternatePhone || '',
+    dob: rawUser.dob || rawUser.dateOfBirth || franchise?.dateOfBirth || franchise?.dob || '',
+    gender: rawUser.gender || franchise?.gender || '',
+    address: rawUser.address || rawUser.streetAddress || franchise?.address || franchise?.streetAddress || '',
+    city: rawUser.city || franchise?.city || '',
+    state: rawUser.state || franchise?.state || '',
+    pincode: rawUser.pincode || rawUser.pinCode || franchise?.pincode || franchise?.pinCode || '',
+  };
   const refreshProfile = auth.refreshProfile;
 
   const [activeTab, setActiveTab] = useState('details'); // 'details' | 'security'

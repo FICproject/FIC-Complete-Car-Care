@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api } from '@cccp/shared-ui';
 import {
   AlertTriangle,
   Calendar,
@@ -78,6 +79,14 @@ function getStatusMeta(health?: DeskHealthStatus) {
   return STATUS_OPTIONS.find((s) => s.value === health) || STATUS_OPTIONS[0];
 }
 
+function getLocalTodayISO(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
   leads,
   policies,
@@ -153,7 +162,7 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
   }, [policies]);
 
   // Essential form state only
-  const [reportDate, setReportDate] = useState(getTodayISO());
+  const [reportDate, setReportDate] = useState(getLocalTodayISO());
   const [deskHealth, setDeskHealth] = useState<DeskHealthStatus>('on_track');
   const [overrides, setOverrides] = useState<
     Partial<Pick<typeof liveMetrics, 'leadsHandled' | 'policiesIssued' | 'claimsAssisted' | 'totalPremium' | 'totalFicEarnings'>>
@@ -163,6 +172,100 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submittedNotice, setSubmittedNotice] = useState(false);
+  const [backendMetrics, setBackendMetrics] = useState<Partial<typeof liveMetrics> | null>(null);
+  const [backendReports, setBackendReports] = useState<DailyAdminReport[]>([]);
+
+  const fetchDailyData = useCallback(async (targetDate: string) => {
+    try {
+      const [mJson, rJson] = await Promise.all([
+        api(`/insurance/daily-reports/metrics?date=${encodeURIComponent(targetDate)}`),
+        api('/insurance/daily-reports'),
+      ]);
+      if (mJson?.success && mJson.data) {
+        setBackendMetrics({
+          leadsHandled: Number(mJson.data.leadsHandled || 0),
+          quotesShared: Number(mJson.data.quotesShared || 0),
+          policiesIssued: Number(mJson.data.policiesIssued || 0),
+          claimsAssisted: Number(mJson.data.claimsAssisted || 0),
+          cashlessClaims: Number(mJson.data.cashlessClaims || 0),
+          renewalsExpiring7Days: Number(mJson.data.expiringSoon || 0),
+          totalPremium: Number(mJson.data.totalPremium || 0),
+          totalFicEarnings: Number(mJson.data.ficEarnings || 0),
+          referralRewardsCredited: Number(mJson.data.referralPayouts || 0),
+        });
+      }
+      if (rJson?.success && Array.isArray(rJson.data)) {
+        setBackendReports(
+          rJson.data.map((r: any) => ({
+            id: r._id || r.reportCode,
+            ownerId: r.supervisorId,
+            reportDate: r.reportDate,
+            supervisorName: r.supervisorName,
+            deskHealth: r.deskStatus === 'Needs Attention' ? 'attention_needed' : r.deskStatus === 'Urgent' ? 'critical' : 'on_track',
+            leadsHandled: Number(r.leadsHandled || 0),
+            policiesIssued: Number(r.policiesIssued || 0),
+            claimsAssisted: Number(r.claimsAssisted || 0),
+            totalPremium: Number(r.totalPremium || 0),
+            totalFicEarnings: Number(r.ficEarnings || 0),
+            referralRewardsCredited: Number(r.referralPayouts || 0),
+            netFicEarnings: Number(r.netEarnings || 0),
+            summaryNote: r.dailySummary || '',
+            adminAction: r.issuesNeeded || '',
+            adminReviewNotes: r.adminReviewNotes || '',
+            submittedStatus: r.status || 'Submitted',
+            createdAt: r.submittedAt || r.createdAt,
+            updatedAt: r.updatedAt,
+          }))
+        );
+      }
+    } catch {
+      // keep fallback metrics on network error
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDailyData(reportDate);
+  }, [reportDate, fetchDailyData]);
+
+  // Automatic local midnight (12:00 AM) rollover + visibility/focus check
+  useEffect(() => {
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const performRolloverIfNeeded = () => {
+      const today = getLocalTodayISO();
+      setReportDate((prev) => {
+        if (prev !== today) {
+          setSummaryNote('');
+          setAdminAction('');
+          setSubmittedNotice(false);
+          setOverrides({});
+          return today;
+        }
+        return prev;
+      });
+    };
+    const scheduleNextMidnight = () => {
+      const now = new Date();
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+      const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+      timerId = setTimeout(() => {
+        performRolloverIfNeeded();
+        scheduleNextMidnight();
+      }, msUntilMidnight);
+    };
+    scheduleNextMidnight();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        performRolloverIfNeeded();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, []);
 
   // Clean ledger state
   const [ledgerSearch, setLedgerSearch] = useState('');
@@ -171,18 +274,25 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
   const formMetrics = useMemo(
     () => ({
       ...liveMetrics,
+      ...(backendMetrics || {}),
       ...overrides,
     }),
-    [liveMetrics, overrides]
+    [liveMetrics, backendMetrics, overrides]
   );
 
   const hasOverrides = Object.keys(overrides).length > 0;
   const netFicEarnings = formMetrics.totalFicEarnings - formMetrics.referralRewardsCredited;
 
+  const allReports = useMemo(() => {
+    const seen = new Set(backendReports.map((r) => `${r.reportDate}_${r.supervisorName}`));
+    const merged = [...backendReports, ...reports.filter((r) => !seen.has(`${r.reportDate}_${r.supervisorName}`))];
+    return merged;
+  }, [backendReports, reports]);
+
   const filteredReports = useMemo(() => {
     const q = ledgerSearch.trim().toLowerCase();
-    if (!q) return reports;
-    return reports.filter(
+    if (!q) return allReports;
+    return allReports.filter(
       (rep) =>
         rep.reportDate.toLowerCase().includes(q) ||
         rep.supervisorName.toLowerCase().includes(q) ||
@@ -217,6 +327,20 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
         .filter(Boolean)
         .join(' | ');
 
+      const deskLabel = deskHealth === 'attention_needed' ? 'Needs Attention' : deskHealth === 'critical' ? 'Urgent' : 'On Track';
+      const apiRes = await api('/insurance/daily-reports', {
+        method: 'POST',
+        body: {
+          reportDate,
+          deskStatus: deskLabel,
+          dailySummary: summaryNote.trim(),
+          issuesNeeded: adminAction.trim(),
+        },
+      });
+      if (!apiRes?.success) {
+        throw new Error(apiRes?.message || 'Failed to submit daily report');
+      }
+
       await onSubmitDailyReport({
         reportDate,
         reportPeriod: 'daily',
@@ -236,6 +360,7 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
           combinedRemarks ||
           `Daily summary: ${formMetrics.leadsHandled} leads, ${formMetrics.policiesIssued} policies issued.`,
       });
+      await fetchDailyData(reportDate);
       setSummaryNote('');
       setAdminAction('');
       setDeskHealth('on_track');

@@ -84,9 +84,18 @@ function mapBackendBooking(b, allEstimates = []) {
       : null,
     charges: Number(b.price || price),
     discount: 0,
-    taxes: 0,
+    taxes: Number(b.gstAmount || 0),
+    amount: price,
     totalAmount: price,
-    paymentStatus: ['completed', 'delivered'].includes(rawStatus) ? 'Paid' : 'Pending',
+    advancePaid: Number(b.advancePaid || 0),
+    balanceDue: Number(b.balanceDue ?? Math.max(0, price - Number(b.advancePaid || 0))),
+    paymentStatus:
+      b.paymentStatus ||
+      (Number(b.advancePaid || 0) > 0 && Number(b.balanceDue ?? price - Number(b.advancePaid || 0)) > 0
+        ? '25% Advance Paid'
+        : ['completed', 'delivered'].includes(rawStatus)
+        ? 'Paid'
+        : 'Pending'),
     lastUpdated: b.updatedAt ? new Date(b.updatedAt).toLocaleString('en-IN') : 'Recently',
     additionalRepairs: ests,
     delayRemarks: b.delayRemarks || '',
@@ -115,7 +124,7 @@ export function CustomerProvider({ children }) {
   const [isAuthChecking, setIsAuthChecking] = useState(() => Boolean(localStorage.getItem('cccp_customer_token')));
   const [customer, setCustomer] = useState(INITIAL_CUSTOMER);
   const [vehicles, setVehicles] = useState([]);
-  const [bookings, setBookings] = useState(INITIAL_BOOKINGS);
+  const [bookings, setBookings] = useState([]);
   const [invoices, setInvoices] = useState(INITIAL_INVOICES);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
   const [reviews, setReviews] = useState(INITIAL_REVIEWS);
@@ -239,7 +248,17 @@ export function CustomerProvider({ children }) {
         if (bkRes?.success && bkRes.data) {
           const list = Array.isArray(bkRes.data.bookings) ? bkRes.data.bookings : [];
           const ests = Array.isArray(bkRes.data.estimates) ? bkRes.data.estimates : [];
-          setBookings(list.map((b) => mapBackendBooking(b, ests)));
+          const backendMapped = list.map((b) => mapBackendBooking(b, ests));
+          let localSaved = [];
+          try {
+            localSaved = JSON.parse(localStorage.getItem('cccp_local_bookings') || '[]');
+            if (!Array.isArray(localSaved)) localSaved = [];
+          } catch {
+            localSaved = [];
+          }
+          const seenIds = new Set(backendMapped.map((b) => b.id));
+          const merged = [...backendMapped, ...localSaved.filter((b) => b && !seenIds.has(b.id))];
+          setBookings(merged);
         }
         if (sosRes?.success && Array.isArray(sosRes.data)) {
           setEmergencyRequests(sosRes.data);
@@ -383,9 +402,15 @@ export function CustomerProvider({ children }) {
 
   const hydrateUserProfile = useCallback((user, fallback = {}) => {
     const displayName = user.name || fallback.name || 'Customer';
-    const locationStr = [user.city || fallback.city, user.pincode || fallback.pincode]
+    const locationStr = [
+      user.exactLocation || user.address || fallback.exactLocation,
+      user.city || fallback.city,
+      user.district || fallback.district,
+      user.state || fallback.state,
+      user.pincode || fallback.pincode,
+    ]
       .filter(Boolean)
-      .join(' — ');
+      .join(', ');
     setCustomer((prev) => ({
       ...prev,
       id: user._id || prev.id,
@@ -499,7 +524,7 @@ export function CustomerProvider({ children }) {
     setIsAuthenticated(false);
     setCustomer(INITIAL_CUSTOMER);
     setVehicles([]);
-    setBookings(INITIAL_BOOKINGS);
+    setBookings([]);
     setEmergencyRequests([]);
     setInsuranceLeads([]);
   };
@@ -642,6 +667,20 @@ export function CustomerProvider({ children }) {
     return { ok: true };
   };
 
+  const deleteBooking = async (id) => {
+    setBookings((prev) => prev.filter((b) => b.id !== id && b._id !== id));
+    if (authToken) {
+      try {
+        await fetch(`${API_BASE}/bookings/${id}`, {
+          method: 'DELETE',
+          headers: authHeaders(),
+        });
+      } catch {
+        // Keep optimistic delete if offline
+      }
+    }
+  };
+
   const createBooking = async (bookingData) => {
     if (authToken) {
       try {
@@ -654,7 +693,9 @@ export function CustomerProvider({ children }) {
             vehicleBrand: bookingData.vehicleBrand,
             vehicleModel: bookingData.vehicleModel,
             serviceId: bookingData.serviceId,
-            serviceName: bookingData.services?.join(', ') || bookingData.serviceName,
+            serviceName: bookingData.serviceName || (Array.isArray(bookingData.services) ? bookingData.services.map((s) => s.name || s).join(', ') : ''),
+            services: Array.isArray(bookingData.services) ? bookingData.services : [],
+            serviceImage: bookingData.serviceImage || '',
             franchiseId: bookingData.centerId,
             serviceMode: bookingData.serviceMode || 'shop_visit',
             servicePincode: bookingData.servicePincode || customer.pincode || '560038',
@@ -663,6 +704,13 @@ export function CustomerProvider({ children }) {
             timeSlot: bookingData.timeSlot,
             notes: bookingData.notes || '',
             price: bookingData.totalAmount || bookingData.charges,
+            serviceEstimate: bookingData.serviceEstimate ?? bookingData.charges ?? 0,
+            gstAmount: bookingData.gstAmount ?? bookingData.taxes ?? 0,
+            totalAmount: bookingData.totalAmount ?? 0,
+            advancePaid: bookingData.advancePaid ?? 0,
+            balanceDue: bookingData.balanceDue ?? 0,
+            paymentMethod: bookingData.paymentMethod || 'UPI',
+            paymentStatus: bookingData.paymentStatus || 'Pending',
           }),
         });
         const payload = await res.json().catch(() => ({}));
@@ -688,10 +736,17 @@ export function CustomerProvider({ children }) {
       status: 'Confirmed',
       currentStageIndex: 0,
       technician: null,
-      paymentStatus: 'Pending',
+      paymentStatus: bookingData.paymentStatus || 'Pending',
       lastUpdated: 'Just now',
       additionalRepairs: [],
     };
+    try {
+      const existing = JSON.parse(localStorage.getItem('cccp_local_bookings') || '[]');
+      const next = Array.isArray(existing) ? [newBooking, ...existing] : [newBooking];
+      localStorage.setItem('cccp_local_bookings', JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
     setBookings((prev) => [newBooking, ...prev]);
     addNotification('Booking Confirmed', `Booking ${newId} confirmed for ${bookingData.date}.`, 'booking');
     return newBooking;
@@ -853,6 +908,7 @@ export function CustomerProvider({ children }) {
         updateVehicle,
         deleteVehicle,
         createBooking,
+        deleteBooking,
         cancelBooking,
         rescheduleBooking,
         handleAdditionalRepair,

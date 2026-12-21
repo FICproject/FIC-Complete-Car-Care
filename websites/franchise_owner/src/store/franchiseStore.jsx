@@ -102,10 +102,16 @@ function normalizeServerBooking(b) {
     pincode: b.servicePincode || b.franchiseId?.pincode || '',
     pickupAddress: b.pickupAddress || '',
     amount: Number(b.totalAmount || b.baseAmount || 0),
+    advancePaid: Number(b.advancePaid ?? b.paidAmount ?? 0),
+    paidAmount: Number(b.paidAmount ?? b.advancePaid ?? 0),
+    balanceDue: Number(b.balanceDue ?? b.remainingAmount ?? Math.max(0, Number(b.totalAmount || b.baseAmount || 0) - Number(b.paidAmount ?? b.advancePaid ?? 0))),
+    paymentStatus: b.paymentStatus || 'Pending',
     status: mapBookingStatusToFranchiseUi(b.status),
     rawStatus: b.status || 'pending',
-    technicianId: b.technicianId?._id || b.technicianId || '',
-    technicianName: b.technicianId?.name || '',
+    technicianId: b.assignedTechId?._id || b.assignedTechId || b.technicianId?._id || b.technicianId || '',
+    technicianName: b.assignedTechId?.name || b.technicianId?.name || b.technicianName || '',
+    technicianCode: b.assignedTechId?.techCode || b.assignedTechId?.employeeCode || b.technicianId?.techCode || b.technicianCode || '',
+    technicianPhone: b.assignedTechId?.phone || b.technicianId?.phone || b.technicianPhone || '',
     estimates: Array.isArray(b.estimates) ? b.estimates : [],
     qcStatus: b.qcStatus || 'not_started',
     qcNotes: b.qcNotes || '',
@@ -169,7 +175,7 @@ function normalizeEmergency(e) {
     id: e.ticketCode || e._id,
     backendId: e._id,
     customerName: e.customerName || 'Customer',
-    mobile: e.mobile || '—',
+    mobile: e.customerPhone || e.mobile || '—',
     email: e.email || '—',
     vehicleBrand: e.vehicleBrand || 'Car',
     vehicleModel: e.vehicleModel || '',
@@ -181,7 +187,8 @@ function normalizeEmergency(e) {
     destinationLocation: e.destinationLocation || '',
     fuelType: e.fuelType || '',
     fuelQuantity: e.fuelQuantity || '',
-    address: e.address || e.pickupLocation || '',
+    locationText: e.locationText || '',
+    address: e.locationText || e.address || e.pickupLocation || '',
     district: e.district || '',
     state: e.state || '',
     pincode: e.pincode || '',
@@ -289,7 +296,8 @@ export function FranchiseProvider({ children }) {
           authFetch('/api/v1/store/orders').catch(() => []),
         ]);
 
-      const bookings = (Array.isArray(bookingsRaw) ? bookingsRaw : []).map(normalizeServerBooking);
+      const bookingsList = Array.isArray(bookingsRaw) ? bookingsRaw : (bookingsRaw?.bookings || []);
+      const bookings = bookingsList.map(normalizeServerBooking);
       const jobs = bookings.map((b) => {
         const meta = mapBookingStatusToJobUi(b.rawStatus);
         return {
