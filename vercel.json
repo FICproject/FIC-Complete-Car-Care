@@ -5,7 +5,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://YOUR-RENDER-API-URL.onrender.com/api/$1"
+      "destination": "https://fic-complete-car-care.onrender.com/api/$1"
     },
     {
       "source": "/(.*)",
