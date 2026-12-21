@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default {
-  base: '/admin-portal/',
+  base: process.env.VERCEL ? '/' : '/admin-portal/',
   esbuild: { jsx: 'automatic' },
   resolve: {
     alias: {

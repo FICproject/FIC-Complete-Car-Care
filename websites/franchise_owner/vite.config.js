@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
-  base: '/franchise-portal/',
+  base: process.env.VERCEL ? '/' : '/franchise-portal/',
   plugins: [react()],
   optimizeDeps: {
     include: ['react', 'react-dom', 'react-router-dom', 'axios', 'lucide-react'],

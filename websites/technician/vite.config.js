@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
-  base: '/technician-portal/',
+  base: process.env.VERCEL ? '/' : '/technician-portal/',
   plugins: [react()],
   server: {
     port: 5175,
