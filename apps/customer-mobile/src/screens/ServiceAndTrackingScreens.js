@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert, TextInput, ActivityIndicator, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert, TextInput, ActivityIndicator, Linking, Modal } from 'react-native';
 import {
   ChevronLeft,
   Truck,
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
   header: { height: 56, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   backBtn: { padding: 6 },
   headerTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary },
-  scroll: { padding: 16, gap: 16, paddingBottom: 100 },
+  scroll: { padding: 16, gap: 16, paddingBottom: 120 },
   illustrationBox: { height: 150, backgroundColor: COLORS.white, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 22, fontWeight: '800', color: COLORS.textPrimary, lineHeight: 29 },
   featureList: { gap: 10 },

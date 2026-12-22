@@ -122,13 +122,13 @@ export function CustomerProvider({ children }) {
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('cccp_customer_token') || null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isAuthChecking, setIsAuthChecking] = useState(() => Boolean(localStorage.getItem('cccp_customer_token')));
-  const [customer, setCustomer] = useState(INITIAL_CUSTOMER);
+  const [customer, setCustomer] = useState(null);
   const [vehicles, setVehicles] = useState([]);
   const [bookings, setBookings] = useState([]);
-  const [invoices, setInvoices] = useState(INITIAL_INVOICES);
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
-  const [reviews, setReviews] = useState(INITIAL_REVIEWS);
-  const [tickets, setTickets] = useState(INITIAL_TICKETS);
+  const [invoices, setInvoices] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [reviews, setReviews] = useState([]);
+  const [tickets, setTickets] = useState([]);
   const [emergencyRequests, setEmergencyRequests] = useState([]);
   const [insuranceLeads, setInsuranceLeads] = useState([]);
   const [selectedCenterId, setSelectedCenterId] = useState('');
@@ -522,7 +522,7 @@ export function CustomerProvider({ children }) {
     localStorage.removeItem('cccp_customer_token');
     setAuthToken(null);
     setIsAuthenticated(false);
-    setCustomer(INITIAL_CUSTOMER);
+    setCustomer(null);
     setVehicles([]);
     setBookings([]);
     setEmergencyRequests([]);

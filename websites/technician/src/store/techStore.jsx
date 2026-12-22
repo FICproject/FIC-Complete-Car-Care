@@ -93,28 +93,28 @@ function normalizeServerJob(b) {
 const INITIAL_STATE = {
   isAuthenticated: false,
   technician: {
-    id: 'TECH-01',
-    name: 'Technician',
-    mobile: '9000000004',
-    email: 'tech@ficcccp.in',
-    address: 'AutoCare Hub Indiranagar, Bengaluru',
-    city: 'Bengaluru',
-    state: 'Karnataka',
-    pincode: '560038',
-    category: 'Periodic & Engine Diagnostics',
-    specialization: 'Multi-Brand Engine, Brakes & HVAC',
-    experience: '6 Years',
-    skills: ['OBD-II Diagnostics', 'Periodic Maintenance', 'Brake Systems', 'AC Repair'],
-    serviceAreas: ['Indiranagar', 'Koramangala', 'Whitefield'],
-    workingHours: '08:30 AM - 07:30 PM',
-    verificationStatus: 'Approved',
+    id: '',
+    name: '',
+    mobile: '',
+    email: '',
+    address: '',
+    city: '',
+    state: '',
+    pincode: '',
+    category: '',
+    specialization: '',
+    experience: '',
+    skills: [],
+    serviceAreas: [],
+    workingHours: '',
+    verificationStatus: '',
     available: true,
     documents: {
-      idProof: 'Aadhaar_Verified.pdf',
-      addressProof: 'Utility_Bill_Verified.pdf',
-      certificates: 'ASE_Master_Tech.pdf',
-      experienceCert: 'Bosch_Service_Exp.pdf',
-      bankDetails: 'HDFC •••• 4821 (IFSC: HDFC0000123)',
+      idProof: '',
+      addressProof: '',
+      certificates: '',
+      experienceCert: '',
+      bankDetails: '',
     },
     preferences: {
       emailAlerts: true,
@@ -134,26 +134,11 @@ const INITIAL_STATE = {
     leads: [],
     config: null,
   },
-  sparePartsCatalog: [
-    { id: 'PRT-101', name: 'OEM Front Brake Pad Set', category: 'Brakes', unitPrice: 1200, stock: 14 },
-    { id: 'PRT-102', name: '5W-30 Synthetic Engine Oil (4L)', category: 'Engine', unitPrice: 1850, stock: 22 },
-    { id: 'PRT-103', name: 'Cabin Air Filter (HEPA)', category: 'AC & Electrical', unitPrice: 550, stock: 18 },
-    { id: 'PRT-104', name: 'AC Refrigerant R134a Refill', category: 'AC & Electrical', unitPrice: 950, stock: 10 },
-    { id: 'PRT-105', name: 'OEM Oil Filter', category: 'Engine', unitPrice: 350, stock: 30 },
-  ],
+  sparePartsCatalog: [],
   partsRequests: [],
   reports: [],
   payments: [],
-  reviews: [
-    {
-      id: 'REV-401',
-      customerName: 'Aarav Sharma',
-      jobId: 'BK-2026-001',
-      rating: 5,
-      comment: 'Very thorough inspection and explained everything clearly.',
-      date: '2026-10-19',
-    },
-  ],
+  reviews: [],
   notifications: [],
   tickets: [
     { id: 'TKT-101', category: 'Payment', subject: 'Referral reward payout query', description: 'Confirmed referral payout cycle.', status: 'Resolved', date: '2026-12-01' },
@@ -371,11 +356,24 @@ export function TechProvider({ children }) {
   };
 
   const login = async (identifier, password) => {
-    const res = await fetch('/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: String(identifier || '').trim(), password }),
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    let res;
+    try {
+      res = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: String(identifier || '').trim(), password }),
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw new Error('Login request timed out. Please try again.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeoutId);
+    }
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.success) {
       throw new Error(json.message || 'Invalid credentials.');
@@ -404,7 +402,8 @@ export function TechProvider({ children }) {
         experience: user.experience || prev.technician.experience,
       },
     }));
-    await refreshLiveData(token);
+    // Load secondary dashboard data asynchronously without blocking navigation
+    refreshLiveData(token).catch(() => {});
     return user;
   };
 

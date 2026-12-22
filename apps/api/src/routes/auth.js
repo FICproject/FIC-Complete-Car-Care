@@ -715,9 +715,10 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    const user = await User.findOne({
-      $or: [{ phone: cleanId }, { email: idLower }],
-    });
+    const userQuery = cleanId.includes('@')
+      ? { email: idLower }
+      : { $or: [{ phone: cleanId }, { email: idLower }] };
+    const user = await User.findOne(userQuery).lean();
     if (!user) return fail(res, 'Invalid credentials', 401);
 
     const valid = await bcrypt.compare(password, user.passwordHash);
