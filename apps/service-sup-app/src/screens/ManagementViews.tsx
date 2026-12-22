@@ -85,10 +85,10 @@ export const FranchiseSlaView: React.FC<{
   const clusterStats = useMemo(() => {
     const avgSla =
       franchises.reduce((s, f) => s + f.slaCompliancePct, 0) / Math.max(franchises.length, 1);
-    const totalDone = franchises.reduce((s, f) => s + f.monthlyCompleted, 0);
-    const totalLate = franchises.reduce((s, f) => s + f.monthlyOverdue, 0);
-    return { avgSla: avgSla.toFixed(1), totalDone, totalLate };
-  }, [franchises]);
+    const activeOverdue = bookings.filter(b => b.status === 'overdue').length;
+    const openEscalations = franchises.reduce((s, f) => s + f.openEscalations, 0);
+    return { avgSla: avgSla.toFixed(1), activeOverdue, openEscalations };
+  }, [franchises, bookings]);
 
   return (
     <View style={styles.sectionStack}>
@@ -101,16 +101,16 @@ export const FranchiseSlaView: React.FC<{
 
       <View style={styles.threeCol}>
         <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Cluster SLA</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Cluster Avg SLA</Text>
           <Text style={[styles.miniKpiVal, { color: theme.brandEnd }]}>{clusterStats.avgSla}%</Text>
         </View>
         <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Monthly Done</Text>
-          <Text style={[styles.miniKpiVal, { color: '#059669' }]}>{clusterStats.totalDone}</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Overdue Today</Text>
+          <Text style={[styles.miniKpiVal, { color: '#E11D48' }]}>{clusterStats.activeOverdue}</Text>
         </View>
         <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Late Jobs</Text>
-          <Text style={[styles.miniKpiVal, { color: '#E11D48' }]}>{clusterStats.totalLate}</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Open Escalations</Text>
+          <Text style={[styles.miniKpiVal, { color: '#D97706' }]}>{clusterStats.openEscalations}</Text>
         </View>
       </View>
 
@@ -120,6 +120,7 @@ export const FranchiseSlaView: React.FC<{
           const overdueToday = liveJobs.filter(b => b.status === 'overdue').length;
           const color =
             f.slaCompliancePct >= 90 ? '#059669' : f.slaCompliancePct >= 80 ? '#D97706' : '#E11D48';
+          const meetsStandard = f.slaCompliancePct >= 85;
           return (
             <View
               key={f.id}
@@ -133,6 +134,7 @@ export const FranchiseSlaView: React.FC<{
                   <Text style={[styles.itemTitle, { color: theme.text }]}>{f.name}</Text>
                   <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
                     {f.cityZone} · Mgr: {f.managerName}
+                    {f.openEscalations > 0 ? ` · ${f.openEscalations} open esc.` : ''}
                   </Text>
                 </View>
                 <View style={styles.rowCenter}>
@@ -160,6 +162,9 @@ export const FranchiseSlaView: React.FC<{
                     ]}
                   />
                 </View>
+                <Text style={{ fontSize: 10.5, fontWeight: '600', color: meetsStandard ? '#059669' : '#BE123C' }}>
+                  {meetsStandard ? 'Meeting cluster standard (85%+ SLA)' : 'Below 85% SLA threshold'}
+                </Text>
               </View>
 
               <View style={[styles.statsGrid, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
@@ -171,7 +176,7 @@ export const FranchiseSlaView: React.FC<{
                 </View>
                 <View style={styles.statCell}>
                   <Text style={[styles.statVal, { color: theme.text }]}>
-                    {f.activeBays}/{f.totalBays} · {f.doorstepVansActive}V
+                    {f.activeBays}/{f.totalBays} · {f.doorstepVansActive}/{f.doorstepVansTotal}V
                   </Text>
                   <Text style={[styles.statLbl, { color: theme.textSubtle }]}>Bays · Vans</Text>
                 </View>
@@ -180,6 +185,12 @@ export const FranchiseSlaView: React.FC<{
                     {liveJobs.length} / {overdueToday}
                   </Text>
                   <Text style={[styles.statLbl, { color: theme.textSubtle }]}>Live / Late</Text>
+                </View>
+                <View style={styles.statCell}>
+                  <Text style={[styles.statVal, { color: theme.text }]}>
+                    {f.monthlyCompleted} / {f.monthlyOverdue}
+                  </Text>
+                  <Text style={[styles.statLbl, { color: theme.textSubtle }]}>Mo Done / Late</Text>
                 </View>
               </View>
 
@@ -271,36 +282,57 @@ export const ServicesListingView: React.FC<{
       return (
         s.name.toLowerCase().includes(q) ||
         s.code.toLowerCase().includes(q) ||
-        s.category.toLowerCase().includes(q)
+        s.category.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q)
       );
     });
   }, [services, tier, mode, category, activeOnly, isMatrix, selectedFranchiseId, search]);
 
   const basicTotal = services.filter(s => s.isBasicGarageService).length;
   const specTotal = services.length - basicTotal;
-  const activeForHub = isMatrix
+  const offeredCount = isMatrix
     ? services.length
     : services.filter(s => s.franchiseIds.includes(selectedFranchiseId)).length;
+  const clusterAvgCoveragePct = useMemo(() => {
+    if (franchises.length === 0 || services.length === 0) return 0;
+    const sum = franchises.reduce(
+      (acc, f) =>
+        acc + (services.filter(s => s.franchiseIds.includes(f.id)).length / services.length) * 100,
+      0,
+    );
+    return Math.round(sum / franchises.length);
+  }, [franchises, services]);
+  const coverageDisplay = isMatrix
+    ? `${clusterAvgCoveragePct}%`
+    : `${Math.round((offeredCount / Math.max(services.length, 1)) * 100)}%`;
   const missingBasic =
     !isMatrix && currentHub
       ? services.filter(s => s.isBasicGarageService && !s.franchiseIds.includes(currentHub.id)).length
       : 0;
 
   const handleExport = async () => {
+    const headers = isMatrix
+      ? ['Code', 'Name', 'Category', 'Tier', 'Mode', 'Price', 'Duration Mins', 'Warranty Days', ...franchises.map(f => f.name)]
+      : ['Code', 'Name', 'Category', 'Tier', 'Mode', 'Price', 'Duration Mins', 'Warranty Days', 'Active Hubs'];
     const ok = await shareCsvExport(
       'FIC Services Catalog',
-      ['Code', 'Name', 'Category', 'Tier', 'Mode', 'Price', 'Duration Mins', 'Warranty Days', 'Active Hubs'],
-      filtered.map(s => [
-        s.code,
-        s.name,
-        s.category,
-        s.isBasicGarageService ? 'Basic' : 'Specialized',
-        s.deliveryMode,
-        s.standardPrice,
-        s.estimatedDurationMins,
-        s.warrantyDays,
-        s.franchiseIds.length,
-      ]),
+      headers,
+      filtered.map(s => {
+        const base = [
+          s.code,
+          s.name,
+          s.category,
+          s.isBasicGarageService ? 'Basic' : 'Specialized',
+          s.deliveryMode,
+          s.standardPrice,
+          s.estimatedDurationMins,
+          s.warrantyDays,
+        ];
+        if (isMatrix) {
+          return [...base, ...franchises.map(f => (s.franchiseIds.includes(f.id) ? 'Active' : 'Not Offered'))];
+        }
+        return [...base, s.franchiseIds.length];
+      }),
     );
     onToast(ok ? `Exported ${filtered.length} services.` : 'Export cancelled.');
   };
@@ -346,8 +378,10 @@ export const ServicesListingView: React.FC<{
           <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Specialized</Text>
         </View>
         <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.miniKpiVal, { color: '#059669' }]}>{activeForHub}</Text>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Provided</Text>
+          <Text style={[styles.miniKpiVal, { color: '#059669' }]}>{coverageDisplay}</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>
+            {isMatrix ? 'Avg Cover' : 'Hub Cover'}
+          </Text>
         </View>
       </View>
 
@@ -364,11 +398,13 @@ export const ServicesListingView: React.FC<{
           ]}
         >
           <Text style={[styles.chipText, { color: isMatrix ? '#FFFFFF' : theme.text }]}>
-            All Franchises Matrix
+            All Matrix ({franchises.length})
           </Text>
         </TouchableOpacity>
         {franchises.map(f => {
           const active = selectedFranchiseId === f.id;
+          const hubOffered = services.filter(s => s.franchiseIds.includes(f.id)).length;
+          const hubBasic = services.filter(s => s.isBasicGarageService && s.franchiseIds.includes(f.id)).length;
           return (
             <TouchableOpacity
               key={f.id}
@@ -382,7 +418,7 @@ export const ServicesListingView: React.FC<{
               ]}
             >
               <Text style={[styles.chipText, { color: active ? '#FFFFFF' : theme.text }]}>
-                {f.name}
+                {f.name} · {hubOffered}/{services.length} (B:{hubBasic}/{basicTotal} · {f.totalBays}B/{f.doorstepVansTotal}V)
               </Text>
             </TouchableOpacity>
           );
@@ -390,26 +426,51 @@ export const ServicesListingView: React.FC<{
       </ScrollView>
 
       {/* Single hub banner */}
-      {!isMatrix && currentHub && missingBasic > 0 ? (
-        <View
-          style={[
-            styles.alertBanner,
-            { backgroundColor: theme.brandSoft, borderColor: theme.brandBorder },
-          ]}
-        >
-          <View style={styles.flex1}>
-            <Text style={[styles.itemTitle, { color: theme.text, fontSize: 12.5 }]}>
-              {currentHub.name} misses {missingBasic} core basic service(s)
-            </Text>
+      {!isMatrix && currentHub ? (
+        missingBasic > 0 ? (
+          <View
+            style={[
+              styles.alertBanner,
+              { backgroundColor: theme.brandSoft, borderColor: theme.brandBorder },
+            ]}
+          >
+            <View style={styles.flex1}>
+              <Text style={[styles.itemTitle, { color: theme.text, fontSize: 12.5 }]}>
+                {currentHub.name} misses {missingBasic} core basic service(s)
+              </Text>
+              <Text style={[styles.itemMeta, { color: theme.textMuted }]}>
+                Mgr: {currentHub.managerName} · {offeredCount}/{services.length} active · Target {currentHub.targetTurnaroundHrs}h TAT
+              </Text>
+            </View>
+            <BrandGradientButton
+              small
+              pill
+              height={32}
+              label="Enable All"
+              onPress={() => onEnableAllBasic(currentHub.id)}
+            />
           </View>
-          <BrandGradientButton
-            small
-            pill
-            height={32}
-            label="Enable All"
-            onPress={() => onEnableAllBasic(currentHub.id)}
-          />
-        </View>
+        ) : (
+          <View
+            style={[
+              styles.alertBanner,
+              {
+                backgroundColor: theme.isDark ? 'rgba(16,185,129,0.16)' : '#ECFDF5',
+                borderColor: theme.isDark ? 'rgba(16,185,129,0.38)' : '#A7F3D0',
+              },
+            ]}
+          >
+            <CheckCircle2 size={16} color="#047857" strokeWidth={1.75} />
+            <View style={styles.flex1}>
+              <Text style={[styles.itemTitle, { color: '#047857', fontSize: 12.5 }]}>
+                100% Basic Garage Coverage Active
+              </Text>
+              <Text style={[styles.itemMeta, { color: '#047857' }]}>
+                {currentHub.name} · Mgr: {currentHub.managerName} · {offeredCount}/{services.length} active · Target {currentHub.targetTurnaroundHrs}h TAT
+              </Text>
+            </View>
+          </View>
+        )
       ) : null}
 
       {/* Search + Filters */}
@@ -525,101 +586,138 @@ export const ServicesListingView: React.FC<{
         ) : null}
       </View>
 
-      {/* Services Cards */}
-      <View style={styles.listGap}>
-        {filtered.map(s => {
-          const enabledHere = !isMatrix && s.franchiseIds.includes(selectedFranchiseId);
-          return (
-            <View
-              key={s.id}
-              style={[
-                styles.card,
-                { backgroundColor: theme.surface, borderColor: theme.border, shadowColor: theme.shadow },
-              ]}
-            >
-              <View style={styles.rowBetween}>
-                <Text style={[styles.itemCode, { color: theme.brandEnd }]}>
-                  {s.code} · {s.isBasicGarageService ? 'Basic' : 'Specialized'}
+      {/* Matrix Hub Quick Drill-In */}
+      {isMatrix ? (
+        <View style={[styles.panel, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, padding: 10, gap: 6 }]}>
+          <Text style={[styles.miniKpiLbl, { color: theme.textMuted }]}>
+            Tap a hub below to inspect &amp; manage individually:
+          </Text>
+          <View style={styles.chipsWrap}>
+            {franchises.map(f => (
+              <TouchableOpacity
+                key={f.id}
+                onPress={() => onSelectFranchise(f.id)}
+                style={[styles.togglePill, { backgroundColor: theme.surface, borderColor: theme.brandBorder }]}
+              >
+                <Building2 size={11} color={theme.brandEnd} strokeWidth={1.75} />
+                <Text style={{ fontSize: 10.5, fontWeight: '700', color: theme.brandEnd }}>
+                  {f.name.replace('FIC ', '')}
                 </Text>
-                <Text style={[styles.amountText, { color: theme.text }]}>
-                  {formatINR(s.standardPrice)}
-                </Text>
-              </View>
-              <Text style={[styles.itemTitle, { color: theme.text }]}>{s.name}</Text>
-              <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
-                {s.category} · {formatDeliveryMode(s.deliveryMode)} · {formatDuration(s.estimatedDurationMins)} · {s.warrantyDays}d warranty
-              </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      ) : null}
 
-              {isMatrix ? (
-                <View style={styles.chipsWrap}>
-                  {franchises.map(f => {
-                    const has = s.franchiseIds.includes(f.id);
-                    return (
-                      <TouchableOpacity
-                        key={f.id}
-                        onPress={() => onToggleService(s.id, f.id)}
-                        style={[
-                          styles.togglePill,
-                          {
-                            backgroundColor: has
-                              ? theme.isDark
-                                ? 'rgba(16,185,129,0.2)'
-                                : '#ECFDF5'
-                              : theme.surfaceAlt,
-                            borderColor: has ? '#6EE7B7' : theme.borderStrong,
-                          },
-                        ]}
-                      >
-                        {has ? <Check size={11} color="#059669" strokeWidth={2.5} /> : null}
-                        <Text
-                          style={{
-                            fontSize: 10.5,
-                            fontWeight: '700',
-                            color: has ? '#047857' : theme.textSubtle,
-                          }}
-                          numberOfLines={1}
-                        >
-                          {f.name.replace('FIC ', '').split(' ')[0]}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              ) : (
-                <TouchableOpacity
-                  onPress={() => onToggleService(s.id, selectedFranchiseId)}
-                  style={[
-                    styles.fullToggleBtn,
-                    {
-                      backgroundColor: enabledHere
-                        ? theme.isDark
-                          ? 'rgba(16,185,129,0.2)'
-                          : '#ECFDF5'
-                        : theme.surfaceAlt,
-                      borderColor: enabledHere ? '#6EE7B7' : theme.borderStrong,
-                    },
-                  ]}
-                >
-                  {enabledHere ? (
-                    <CheckCircle2 size={14} color="#059669" strokeWidth={2} />
-                  ) : (
-                    <Plus size={14} color={theme.textMuted} strokeWidth={2} />
-                  )}
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: '700',
-                      color: enabledHere ? '#047857' : theme.textMuted,
-                    }}
-                  >
-                    {enabledHere ? 'Provided at Hub (Tap to Disable)' : 'Enable for This Hub'}
+      {/* Services Cards */}
+      {filtered.length === 0 ? (
+        <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border, alignItems: 'center', paddingVertical: 26 }]}>
+          <Wrench size={24} color={theme.textSubtle} strokeWidth={1.75} />
+          <Text style={[styles.itemMeta, { color: theme.textSubtle, textAlign: 'center' }]}>
+            No garage services match the active filters.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.listGap}>
+          {filtered.map(s => {
+            const enabledHere = !isMatrix && s.franchiseIds.includes(selectedFranchiseId);
+            return (
+              <View
+                key={s.id}
+                style={[
+                  styles.card,
+                  { backgroundColor: theme.surface, borderColor: theme.border, shadowColor: theme.shadow },
+                ]}
+              >
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.itemCode, { color: theme.brandEnd }]}>
+                    {s.code} · {s.isBasicGarageService ? 'Basic' : 'Specialized'}
                   </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          );
-        })}
-      </View>
+                  <Text style={[styles.amountText, { color: theme.text }]}>
+                    {formatINR(s.standardPrice)}
+                  </Text>
+                </View>
+                <Text style={[styles.itemTitle, { color: theme.text }]}>{s.name}</Text>
+                {s.description ? (
+                  <Text style={[styles.itemMeta, { color: theme.textMuted, lineHeight: 16 }]}>
+                    {s.description}
+                  </Text>
+                ) : null}
+                <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
+                  {s.category} · {formatDeliveryMode(s.deliveryMode)} · {formatDuration(s.estimatedDurationMins)} · {s.warrantyDays}d warranty
+                </Text>
+
+                {isMatrix ? (
+                  <View style={styles.chipsWrap}>
+                    {franchises.map(f => {
+                      const has = s.franchiseIds.includes(f.id);
+                      return (
+                        <TouchableOpacity
+                          key={f.id}
+                          onPress={() => onToggleService(s.id, f.id)}
+                          style={[
+                            styles.togglePill,
+                            {
+                              backgroundColor: has
+                                ? theme.isDark
+                                  ? 'rgba(16,185,129,0.2)'
+                                  : '#ECFDF5'
+                                : theme.surfaceAlt,
+                              borderColor: has ? '#6EE7B7' : theme.borderStrong,
+                            },
+                          ]}
+                        >
+                          {has ? <Check size={11} color="#059669" strokeWidth={2.5} /> : null}
+                          <Text
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: '700',
+                              color: has ? '#047857' : theme.textSubtle,
+                            }}
+                            numberOfLines={1}
+                          >
+                            {f.name.replace('FIC ', '').split(' ')[0]}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    onPress={() => onToggleService(s.id, selectedFranchiseId)}
+                    style={[
+                      styles.fullToggleBtn,
+                      {
+                        backgroundColor: enabledHere
+                          ? theme.isDark
+                            ? 'rgba(16,185,129,0.2)'
+                            : '#ECFDF5'
+                          : theme.surfaceAlt,
+                        borderColor: enabledHere ? '#6EE7B7' : theme.borderStrong,
+                      },
+                    ]}
+                  >
+                    {enabledHere ? (
+                      <CheckCircle2 size={14} color="#059669" strokeWidth={2} />
+                    ) : (
+                      <Plus size={14} color={theme.textMuted} strokeWidth={2} />
+                    )}
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: enabledHere ? '#047857' : theme.textMuted,
+                      }}
+                    >
+                      {enabledHere ? 'Provided at Hub (Tap to Disable)' : 'Enable for This Hub'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 };
@@ -644,27 +742,59 @@ export const ServiceRevenueView: React.FC<{
     [bookings, franchiseFilter],
   );
 
+  const royaltyRateFor = (franchiseId: string) => {
+    const f = franchises.find(hub => hub.id === franchiseId);
+    return (f?.royaltyRatePct ?? 15) / 100;
+  };
+
+  const settlementRows = useMemo(
+    () =>
+      franchises
+        .filter(f => franchiseFilter === 'all' || f.id === franchiseFilter)
+        .map(f => {
+          const hubBookings = bookings.filter(b => b.franchiseId === f.id);
+          const completedRev = hubBookings
+            .filter(b => b.status === 'completed')
+            .reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0);
+          const pendingRev = hubBookings
+            .filter(b => b.status !== 'completed')
+            .reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0);
+          const royalty = Math.round(completedRev * (f.royaltyRatePct / 100));
+          const netPayable = completedRev - royalty;
+          return {
+            franchise: f,
+            completedRev,
+            pendingRev,
+            royalty,
+            netPayable,
+          };
+        }),
+    [franchises, bookings, franchiseFilter],
+  );
+
   const financials = useMemo(() => {
-    const completed = scoped.filter(b => b.status === 'completed');
-    const pending = scoped.filter(b => b.status !== 'completed');
-    const completedRev = completed.reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0);
-    const pendingRev = pending.reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0);
-    const royalty = Math.round(completedRev * 0.15);
-    const netPayable = completedRev - royalty;
+    const completedRev = settlementRows.reduce((s, r) => s + r.completedRev, 0);
+    const pendingRev = settlementRows.reduce((s, r) => s + r.pendingRev, 0);
+    const royalty = settlementRows.reduce((s, r) => s + r.royalty, 0);
+    const netPayable = settlementRows.reduce((s, r) => s + r.netPayable, 0);
     return { completedRev, pendingRev, royalty, netPayable };
-  }, [scoped]);
+  }, [settlementRows]);
 
   const handleExport = async () => {
     const ok = await shareCsvExport(
-      'FIC Revenue Ledger',
-      ['Code', 'Franchise', 'Status', 'Base', 'Extra', 'Gross Total', 'Royalty 15%', 'Net Franchise 85%'],
-      scoped.map(b => {
-        const gross = b.amount + b.extraEstimateAmount;
-        const roy = Math.round(gross * 0.15);
-        return [b.code, b.franchiseName, b.status, b.amount, b.extraEstimateAmount, gross, roy, gross - roy];
-      }),
+      'FIC Franchise Settlement Summary',
+      ['Franchise', 'City Zone', 'Completed Gross', 'Pending Pipeline', 'Royalty Rate %', 'Company Royalty', 'Net Payable'],
+      settlementRows.map(r => [
+        r.franchise.name,
+        r.franchise.cityZone,
+        r.completedRev,
+        r.pendingRev,
+        r.franchise.royaltyRatePct,
+        r.royalty,
+        r.netPayable,
+      ]),
     );
-    onToast(ok ? `Exported ${scoped.length} ledger rows.` : 'Export cancelled.');
+    onToast(ok ? `Exported ${settlementRows.length} franchise settlement rows.` : 'Export cancelled.');
   };
 
   return (
@@ -741,24 +871,52 @@ export const ServiceRevenueView: React.FC<{
         </View>
       </View>
 
-      {/* Settlement Split Bars */}
+      {/* Settlement Split Bars (Completed vs Pending) */}
       <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Franchise Settlement Split</Text>
-        {franchises.map(f => {
-          const frTotal = bookings
-            .filter(b => b.franchiseId === f.id)
-            .reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0);
-          const pct = Math.min(100, Math.round((frTotal / Math.max(financials.completedRev + financials.pendingRev, 1)) * 100));
+        <View style={styles.rowBetween}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Franchise Settlement Split</Text>
+          <View style={styles.rowCenter}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#059669' }} />
+            <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Done</Text>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#F59E0B', marginLeft: 4 }} />
+            <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Pending</Text>
+          </View>
+        </View>
+        {settlementRows.map(r => {
+          const total = Math.max(r.completedRev + r.pendingRev, 1);
+          const donePct = Math.round((r.completedRev / total) * 100);
+          const pendPct = Math.round((r.pendingRev / total) * 100);
           return (
-            <View key={f.id} style={{ gap: 4 }}>
+            <View key={r.franchise.id} style={{ gap: 5, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 9 }}>
               <View style={styles.rowBetween}>
-                <Text style={[styles.itemTitle, { color: theme.text, fontSize: 12.5 }]}>{f.name}</Text>
-                <Text style={[styles.amountText, { color: theme.brandEnd, fontSize: 12 }]}>
-                  {formatINR(frTotal)} ({pct}%)
+                <Text style={[styles.itemTitle, { color: theme.text, fontSize: 12.5, flex: 1 }]} numberOfLines={1}>
+                  {r.franchise.name}
+                </Text>
+                <Text style={[styles.miniKpiLbl, { color: theme.brandEnd, fontWeight: '800' }]}>
+                  Royalty {r.franchise.royaltyRatePct}%
                 </Text>
               </View>
-              <View style={[styles.progressTrack, { backgroundColor: theme.surfaceAlt }]}>
-                <View style={[styles.progressFill, { width: `${pct}%`, backgroundColor: theme.brand }]} />
+              <View style={[styles.progressTrack, { backgroundColor: theme.surfaceAlt, flexDirection: 'row' }]}>
+                <View style={{ width: `${donePct}%`, height: '100%', backgroundColor: '#059669' }} />
+                <View style={{ width: `${pendPct}%`, height: '100%', backgroundColor: '#F59E0B' }} />
+              </View>
+              <View style={styles.fourGrid}>
+                <View style={styles.statCell}>
+                  <Text style={[styles.statVal, { color: '#047857', fontSize: 11 }]}>{formatINR(r.completedRev)}</Text>
+                  <Text style={[styles.statLbl, { color: theme.textSubtle }]}>Completed</Text>
+                </View>
+                <View style={styles.statCell}>
+                  <Text style={[styles.statVal, { color: '#B45309', fontSize: 11 }]}>{formatINR(r.pendingRev)}</Text>
+                  <Text style={[styles.statLbl, { color: theme.textSubtle }]}>Pending</Text>
+                </View>
+                <View style={styles.statCell}>
+                  <Text style={[styles.statVal, { color: theme.brandEnd, fontSize: 11 }]}>{formatINR(r.royalty)}</Text>
+                  <Text style={[styles.statLbl, { color: theme.textSubtle }]}>Royalty</Text>
+                </View>
+                <View style={styles.statCell}>
+                  <Text style={[styles.statVal, { color: theme.text, fontSize: 11 }]}>{formatINR(r.netPayable)}</Text>
+                  <Text style={[styles.statLbl, { color: theme.textSubtle }]}>Net Payable</Text>
+                </View>
               </View>
             </View>
           );
@@ -772,7 +930,9 @@ export const ServiceRevenueView: React.FC<{
         </Text>
         {scoped.map(b => {
           const gross = b.amount + b.extraEstimateAmount;
-          const roy = Math.round(gross * 0.15);
+          const settled = b.status === 'completed';
+          const rate = royaltyRateFor(b.franchiseId);
+          const roy = Math.round(gross * rate);
           return (
             <TouchableOpacity
               key={b.id}
@@ -780,15 +940,17 @@ export const ServiceRevenueView: React.FC<{
               style={[styles.ledgerRow, { borderTopColor: theme.border }]}
             >
               <View style={styles.flex1}>
-                <Text style={[styles.itemCode, { color: theme.brandEnd }]}>{b.code}</Text>
+                <Text style={[styles.itemCode, { color: theme.brandEnd }]} numberOfLines={1}>
+                  {b.code} <Text style={{ color: theme.text, fontWeight: '600' }}>· {b.customerName}</Text>
+                </Text>
                 <Text style={[styles.itemMeta, { color: theme.textMuted }]} numberOfLines={1}>
-                  {b.franchiseName} · {b.status === 'completed' ? 'Settled' : 'Pending'}
+                  {b.franchiseName} · {settled ? 'Settled' : 'Pending'}
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Text style={[styles.amountText, { color: theme.text }]}>{formatINR(gross)}</Text>
-                <Text style={[styles.itemMeta, { color: theme.textSubtle, fontSize: 10.5 }]}>
-                  Royalty {formatINR(roy)}
+                <Text style={[styles.itemMeta, { color: settled ? '#047857' : '#B45309', fontSize: 10.5, fontWeight: '700' }]}>
+                  {settled ? `Royalty ${formatINR(roy)}` : 'Pending'}
                 </Text>
               </View>
             </TouchableOpacity>
@@ -815,10 +977,15 @@ export const TechnicianScorecardView: React.FC<{
   const summary = useMemo(() => {
     const avgQc =
       technicians.reduce((s, t) => s + t.firstTimeQcPassPct, 0) / Math.max(technicians.length, 1);
-    const totalDone = technicians.reduce((s, t) => s + t.jobsCompletedMonth, 0);
+    const avgTat =
+      technicians.reduce((s, t) => s + t.avgTurnaroundHrs, 0) / Math.max(technicians.length, 1);
     const totalRework = technicians.reduce((s, t) => s + t.reworkCountMonth, 0);
-    const totalBreaches = technicians.reduce((s, t) => s + t.slaBreachesMonth, 0);
-    return { avgQc: avgQc.toFixed(1), totalDone, totalRework, totalBreaches };
+    return {
+      activeCount: technicians.length,
+      avgQc: avgQc.toFixed(1),
+      avgTat: avgTat.toFixed(1),
+      totalRework,
+    };
   }, [technicians]);
 
   const list = useMemo(() => {
@@ -851,20 +1018,20 @@ export const TechnicianScorecardView: React.FC<{
 
       <View style={styles.fourGrid}>
         <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.miniKpiVal, { color: theme.brandEnd }]}>{summary.avgQc}%</Text>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Avg QC</Text>
+          <Text style={[styles.miniKpiVal, { color: theme.text }]}>{summary.activeCount}</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Active Techs</Text>
         </View>
         <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.miniKpiVal, { color: '#059669' }]}>{summary.totalDone}</Text>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Done Mo</Text>
+          <Text style={[styles.miniKpiVal, { color: theme.brandEnd }]}>{summary.avgQc}%</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Avg QC Pass</Text>
+        </View>
+        <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text style={[styles.miniKpiVal, { color: '#059669' }]}>{summary.avgTat}h</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Mean TAT</Text>
         </View>
         <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.miniKpiVal, { color: '#D97706' }]}>{summary.totalRework}</Text>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Reworks</Text>
-        </View>
-        <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.miniKpiVal, { color: '#E11D48' }]}>{summary.totalBreaches}</Text>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Breaches</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Mo Reworks</Text>
         </View>
       </View>
 
@@ -968,6 +1135,23 @@ export const TechnicianScorecardView: React.FC<{
                   </Text>
                   <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
                     {t.franchiseName} · {t.specialization}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: '700',
+                      marginTop: 2,
+                      color:
+                        t.status === 'On Duty'
+                          ? '#059669'
+                          : t.status === 'In Bay'
+                          ? theme.brandEnd
+                          : t.status === 'Doorstep Route'
+                          ? '#D97706'
+                          : theme.textSubtle,
+                    }}
+                  >
+                    Status: {t.status}
                   </Text>
                 </View>
                 <View style={[styles.ratingPill, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
@@ -1085,7 +1269,9 @@ export const ProcurementStoreView: React.FC<{
 
   const lowStockCount = products.filter(p => p.stockQty <= p.reorderLevel).length;
   const pendingOrdersCount = orders.filter(o => o.paymentStatus === 'pending_verification').length;
-  const inventoryVal = products.reduce((s, p) => s + p.stockQty * p.unitPrice, 0);
+  const verifiedProcRevenue = orders
+    .filter(o => o.paymentStatus === 'verified')
+    .reduce((s, o) => s + o.totalAmount, 0);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1179,9 +1365,9 @@ export const ProcurementStoreView: React.FC<{
         </TouchableOpacity>
         <View style={[styles.miniKpi, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.miniKpiVal, { color: theme.brandEnd, fontSize: 12.5 }]} numberOfLines={1} adjustsFontSizeToFit>
-            {formatINR(inventoryVal)}
+            {formatINR(verifiedProcRevenue)}
           </Text>
-          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Inv Value</Text>
+          <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Verified Rev</Text>
         </View>
       </View>
 
@@ -1189,7 +1375,7 @@ export const ProcurementStoreView: React.FC<{
       <View style={styles.segmentRow}>
         {[
           ['catalog', `Product Catalog (${products.length})`],
-          ['orders', `Franchise Orders (${orders.length})`],
+          ['orders', `Franchise Orders (${pendingOrdersCount} pending)`],
         ].map(([k, lbl]) => {
           const active = subTab === k;
           return (
@@ -1235,6 +1421,42 @@ export const ProcurementStoreView: React.FC<{
                 <Grid3X3 size={16} color={theme.brandEnd} strokeWidth={1.75} />
               )}
             </TouchableOpacity>
+          </View>
+
+          <View style={styles.rowBetween}>
+            <TouchableOpacity
+              onPress={() => setLowStockOnly(v => !v)}
+              style={[
+                styles.togglePill,
+                {
+                  backgroundColor: lowStockOnly ? '#FFF1F2' : theme.surface,
+                  borderColor: lowStockOnly ? '#FDA4AF' : theme.borderStrong,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                },
+              ]}
+            >
+              <View
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: 4,
+                  borderWidth: 1.5,
+                  borderColor: lowStockOnly ? '#E11D48' : theme.borderStrong,
+                  backgroundColor: lowStockOnly ? '#E11D48' : 'transparent',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {lowStockOnly ? <Check size={10} color="#FFFFFF" strokeWidth={2.5} /> : null}
+              </View>
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: lowStockOnly ? '#BE123C' : theme.textMuted }}>
+                Low stock only ({lowStockCount})
+              </Text>
+            </TouchableOpacity>
+            <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
+              {filteredProducts.length} SKUs shown
+            </Text>
           </View>
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hChips}>
@@ -1288,7 +1510,9 @@ export const ProcurementStoreView: React.FC<{
                     },
                   ]}
                 >
-                  <EquipmentVisual product={p} theme={theme} height={layout === 'grid' ? 88 : 96} />
+                  <TouchableOpacity activeOpacity={0.85} onPress={() => onViewProduct(p)}>
+                    <EquipmentVisual product={p} theme={theme} height={layout === 'grid' ? 88 : 96} />
+                  </TouchableOpacity>
                   <View style={{ padding: 10, gap: 4 }}>
                     <View style={styles.rowBetween}>
                       <Text style={[styles.itemMeta, { color: theme.brandEnd, fontWeight: '700' }]}>
@@ -1376,7 +1600,7 @@ export const ProcurementStoreView: React.FC<{
                   {o.items.map((it, i) => (
                     <View key={i} style={styles.rowBetween}>
                       <Text style={[styles.itemMeta, { color: theme.text, flex: 1 }]} numberOfLines={1}>
-                        {it.qty}x {it.name}
+                        {it.qty}x <Text style={{ color: theme.brandEnd, fontWeight: '700' }}>{it.sku}</Text> · {it.name}
                       </Text>
                       <Text style={[styles.itemMeta, { color: theme.textMuted, fontWeight: '700' }]}>
                         {formatINR(it.qty * it.unitPrice)}
@@ -1384,6 +1608,11 @@ export const ProcurementStoreView: React.FC<{
                     </View>
                   ))}
                   <View style={[styles.rowBetween, { borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 5, marginTop: 4 }]}>
+                    <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
+                      Base {formatINR(o.subtotal)} + GST {formatINR(o.gstAmount)}
+                    </Text>
+                  </View>
+                  <View style={styles.rowBetween}>
                     <Text style={[styles.itemTitle, { color: theme.text, fontSize: 12.5 }]}>Total (incl GST)</Text>
                     <Text style={[styles.amountText, { color: theme.brandEnd }]}>{formatINR(o.totalAmount)}</Text>
                   </View>
@@ -1436,6 +1665,7 @@ export const DailyReportsView: React.FC<{
     completedCount: number;
     pendingActiveCount: number;
     overdueCount: number;
+    qcPendingCount: number;
     qcApprovedCount: number;
     qcReworkCount: number;
     completedRevenue: number;
@@ -1518,9 +1748,9 @@ export const DailyReportsView: React.FC<{
             </Text>
           </View>
           <View style={[styles.finCard, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
-            <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Overdue / Rework</Text>
+            <Text style={[styles.miniKpiLbl, { color: theme.textSubtle }]}>Overdue / QC Queue</Text>
             <Text style={[styles.finVal, { color: '#E11D48' }]}>
-              {liveMetrics.overdueCount} / {liveMetrics.qcReworkCount}
+              {liveMetrics.overdueCount} / {liveMetrics.qcPendingCount}
             </Text>
           </View>
         </View>
@@ -1585,7 +1815,7 @@ export const DailyReportsView: React.FC<{
         />
         <View style={styles.rowBetween}>
           <Text style={[styles.itemMeta, { color: theme.textMuted, flex: 1 }]}>
-            All overdue jobs logged & QC queue reviewed
+            All overdue jobs logged, QC queue &amp; B2B UTR verifications reviewed
           </Text>
           <Switch
             value={checklistVerified}
@@ -1650,6 +1880,9 @@ export const DailyReportsView: React.FC<{
                 </Text>
                 <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>{r.submittedAt}</Text>
               </View>
+              <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
+                Submitted by {r.submittedBy}
+              </Text>
               <Text style={[styles.itemMeta, { color: theme.textMuted }]}>
                 Done {r.completedJobs} · Pending {r.pendingJobs} · Overdue {r.overdueJobs} · Rev {formatINR(r.completedRevenue)}
               </Text>

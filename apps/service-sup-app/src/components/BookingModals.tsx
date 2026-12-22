@@ -362,7 +362,7 @@ export const BookingInspectorModal: React.FC<{
                 <ShieldAlert size={14} color="#BE123C" strokeWidth={1.75} />
                 <Text style={styles.escalateOutlineText}>Escalate</Text>
               </TouchableOpacity>
-              {booking.status === 'qc_pending' ? (
+              {booking.status === 'qc_pending' || booking.status === 'qc_rework' ? (
                 <TouchableOpacity
                   onPress={() => {
                     onClose();
@@ -512,11 +512,12 @@ export const LogDelayModal: React.FC<{
                 small
                 height={40}
                 label="Save Delay Audit"
+                disabled={!note.trim()}
                 onPress={() => {
                   onSubmit(
                     booking.id,
                     reasonCode,
-                    note.trim() || 'Delay reason recorded by Service Supervisor.',
+                    note.trim(),
                     etaMins,
                   );
                   onClose();
@@ -595,8 +596,14 @@ export const EscalationModal: React.FC<{
               </Text>
             </View>
             <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Severity</Text>
-            <View style={styles.fourRow}>
-              {(['critical', 'high', 'medium'] as EscalationSeverity[]).map(sev => {
+            <View style={{ gap: 6 }}>
+              {(
+                [
+                  ['critical', 'Critical — Immediate Intervention'],
+                  ['high', 'High — Priority Review'],
+                  ['medium', 'Medium — Monitor & Track'],
+                ] as [EscalationSeverity, string][]
+              ).map(([sev, label]) => {
                 const active = severity === sev;
                 const activeBg = sev === 'critical' ? '#DC2626' : sev === 'high' ? '#D97706' : theme.brandEnd;
                 return (
@@ -604,10 +611,11 @@ export const EscalationModal: React.FC<{
                     key={sev}
                     onPress={() => setSeverity(sev)}
                     style={[
-                      styles.etaBtn,
+                      styles.chip,
                       {
                         backgroundColor: active ? activeBg : theme.surfaceAlt,
                         borderColor: active ? activeBg : theme.borderStrong,
+                        paddingVertical: 8,
                       },
                     ]}
                   >
@@ -616,10 +624,9 @@ export const EscalationModal: React.FC<{
                         color: active ? '#FFFFFF' : theme.text,
                         fontSize: 12,
                         fontWeight: '700',
-                        textTransform: 'capitalize',
                       }}
                     >
-                      {sev}
+                      {label}
                     </Text>
                   </TouchableOpacity>
                 );

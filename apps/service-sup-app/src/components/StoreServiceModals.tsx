@@ -270,8 +270,14 @@ export const ProductDetailModal: React.FC<{
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={[styles.centerOverlay, { backgroundColor: theme.overlay }]}>
-        <View
+      <TouchableOpacity
+        activeOpacity={1}
+        onPress={onClose}
+        style={[styles.centerOverlay, { backgroundColor: theme.overlay }]}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => {}}
           style={[
             styles.modalCard,
             { backgroundColor: theme.modalBg, borderColor: theme.border, padding: 0, overflow: 'hidden' },
@@ -359,8 +365,8 @@ export const ProductDetailModal: React.FC<{
               />
             </View>
           </ScrollView>
-        </View>
-      </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
     </Modal>
   );
 };
@@ -408,8 +414,16 @@ export const AddServiceModal: React.FC<{
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={[styles.centerOverlay, { backgroundColor: theme.overlay }]}>
-        <View style={[styles.modalCard, { backgroundColor: theme.modalBg, borderColor: theme.border }]}>
+      <TouchableOpacity
+        activeOpacity={1}
+        onPress={onClose}
+        style={[styles.centerOverlay, { backgroundColor: theme.overlay }]}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => {}}
+          style={[styles.modalCard, { backgroundColor: theme.modalBg, borderColor: theme.border }]}
+        >
           <View style={styles.between}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
               <Wrench size={18} color="#D97706" strokeWidth={1.75} />
@@ -608,8 +622,8 @@ export const AddServiceModal: React.FC<{
               />
             </View>
           </ScrollView>
-        </View>
-      </View>
+        </TouchableOpacity>
+      </TouchableOpacity>
     </Modal>
   );
 };

@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  PanResponder,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,6 +27,7 @@ import {
   Home,
   IndianRupee,
   MessageCircle,
+  MoveHorizontal,
   Package,
   Phone,
   RotateCcw,
@@ -47,6 +49,7 @@ import {
   Booking,
   BookingStatus,
   CustomerQuery,
+  DELAY_REASONS,
   EscalationDraft,
   FranchiseSLA,
   NavTabId,
@@ -130,6 +133,7 @@ export const DashboardView: React.FC<{
     const totalActiveBays = franchises.reduce((s, f) => s + f.activeBays, 0);
     const totalBays = franchises.reduce((s, f) => s + f.totalBays, 0);
     const totalVans = franchises.reduce((s, f) => s + f.doorstepVansActive, 0);
+    const totalVansCapacity = franchises.reduce((s, f) => s + f.doorstepVansTotal, 0);
     return {
       completedCount: completed.length,
       activeCount: activeIncomplete.length,
@@ -144,21 +148,24 @@ export const DashboardView: React.FC<{
       totalActiveBays,
       totalBays,
       totalVans,
+      totalVansCapacity,
     };
   }, [bookings, queries, products, orders, franchises]);
 
-  // Strictly excludes completed bookings from priority triage queue
+  // Strictly excludes completed bookings from priority triage queue; sorted most overdue first
   const priorityList = useMemo(() => {
     const incomplete = bookings.filter(b => b.status !== 'completed');
     if (queueTab === 'overdue') {
-      return incomplete.filter(b => b.status === 'overdue');
+      return [...incomplete]
+        .filter(b => b.status === 'overdue')
+        .sort((a, b) => a.slaVarianceMins - b.slaVarianceMins);
     }
     if (queueTab === 'qc') {
       return incomplete.filter(
         b => b.status === 'qc_pending' || b.status === 'qc_rework',
       );
     }
-    return incomplete;
+    return [...incomplete].sort((a, b) => a.slaVarianceMins - b.slaVarianceMins);
   }, [bookings, queueTab]);
 
   const cardPad = compact ? 10 : 12;
@@ -365,7 +372,9 @@ export const DashboardView: React.FC<{
         </View>
         <View style={[styles.clusterCell, styles.clusterDivider, { borderLeftColor: theme.border }]}>
           <Truck size={14} color="#0284C7" strokeWidth={1.75} />
-          <Text style={[styles.clusterVal, { color: theme.text }]}>{stats.totalVans}</Text>
+          <Text style={[styles.clusterVal, { color: theme.text }]}>
+            {stats.totalVans}/{stats.totalVansCapacity}
+          </Text>
           <Text style={[styles.clusterLbl, { color: theme.textSubtle }]}>Doorstep Vans</Text>
         </View>
         <TouchableOpacity
@@ -458,10 +467,11 @@ export const DashboardView: React.FC<{
           </View>
         ) : (
           <View style={styles.listGap}>
-            {priorityList.slice(0, 5).map(booking => {
+            {priorityList.map(booking => {
               const sla = formatSlaVariance(booking.slaVarianceMins, booking.status);
               const meta = getBookingStatusMeta(booking.status);
               const reg = getRegBadgeParts(booking.vehicleReg);
+              const latestDelay = booking.delayLogs[0];
               return (
                 <TouchableOpacity
                   key={booking.id}
@@ -506,6 +516,16 @@ export const DashboardView: React.FC<{
                       </Text>
                     </View>
                   </View>
+
+                  {latestDelay ? (
+                    <Text style={[styles.delayPreviewText, { color: '#B45309' }]} numberOfLines={2}>
+                      {DELAY_REASONS[latestDelay.reasonCode].shortLabel}: {latestDelay.note}
+                    </Text>
+                  ) : booking.status === 'overdue' ? (
+                    <Text style={[styles.delayPreviewText, { color: '#BE123C' }]}>
+                      Action needed: No delay reason recorded yet.
+                    </Text>
+                  ) : null}
 
                   <View style={styles.cardActionsRow}>
                     <TouchableOpacity
@@ -658,7 +678,7 @@ export const DashboardView: React.FC<{
             Shift Handover Summary
           </Text>
           <Text style={[styles.handoverSub, { color: theme.textMuted }]}>
-            {stats.completedCount} done · {stats.overdueCount} overdue · {stats.qcPendingCount} awaiting QC
+            {stats.completedCount} completed · {stats.activeCount} active · {formatINR(stats.completedRevenue)} collected · {stats.pendingOrdersCount} procurement UTRs pending
           </Text>
         </View>
         <BrandGradientButton
@@ -733,7 +753,7 @@ export const BookingsView: React.FC<{
   const handleExport = async () => {
     const ok = await shareCsvExport(
       'FIC Service Bookings Export',
-      ['Code', 'Customer', 'Phone', 'Vehicle', 'Reg', 'Franchise', 'Mode', 'Tech', 'Status', 'Base', 'Extra', 'SLA Mins'],
+      ['Code', 'Customer', 'Phone', 'Vehicle', 'Reg', 'Franchise', 'Mode', 'Tech', 'Status', 'Base', 'Extra', 'SLA Mins', 'Delay Reason'],
       filtered.map(b => [
         b.code,
         b.customerName,
@@ -747,6 +767,9 @@ export const BookingsView: React.FC<{
         b.amount,
         b.extraEstimateAmount,
         b.slaVarianceMins,
+        b.delayLogs[0]
+          ? `${DELAY_REASONS[b.delayLogs[0].reasonCode].shortLabel}: ${b.delayLogs[0].note}`
+          : '',
       ]),
     );
     onToast(ok ? `Exported ${filtered.length} bookings CSV.` : 'Export cancelled.');
@@ -951,20 +974,57 @@ export const BookingsView: React.FC<{
                 </Text>
 
                 <View style={[styles.metaBar, { borderTopColor: theme.border }]}>
-                  <View style={styles.rowCenter}>
+                  <View style={[styles.rowCenter, { flex: 1 }]}>
                     {b.serviceMode === 'doorstep' ? (
                       <Home size={12} color={theme.brand} strokeWidth={1.75} />
                     ) : (
                       <Building2 size={12} color={theme.brandEnd} strokeWidth={1.75} />
                     )}
-                    <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
+                    <Text style={[styles.itemMeta, { color: theme.textSubtle, flex: 1 }]} numberOfLines={1}>
                       {b.franchiseName} · {b.bayOrVan} · {b.technicianName}
                     </Text>
                   </View>
-                  <Text style={[styles.amountText, { color: theme.text }]}>
-                    {formatINR(b.amount + b.extraEstimateAmount)}
-                  </Text>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={[styles.amountText, { color: theme.text }]}>
+                      {formatINR(b.amount + b.extraEstimateAmount)}
+                    </Text>
+                    {b.extraEstimateAmount > 0 ? (
+                      <Text style={{ fontSize: 10, fontWeight: '700', color: '#D97706' }}>
+                        +{formatINR(b.extraEstimateAmount)} extra
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
+
+                {b.delayLogs[0] ? (
+                  <View
+                    style={[
+                      styles.delayAuditStrip,
+                      {
+                        backgroundColor: theme.isDark ? 'rgba(217,119,6,0.14)' : '#FFFBEB',
+                        borderColor: theme.isDark ? 'rgba(217,119,6,0.35)' : '#FDE68A',
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.delayPreviewText, { color: '#B45309' }]} numberOfLines={2}>
+                      {DELAY_REASONS[b.delayLogs[0].reasonCode].shortLabel}: {b.delayLogs[0].note}
+                    </Text>
+                  </View>
+                ) : b.status === 'overdue' ? (
+                  <View
+                    style={[
+                      styles.delayAuditStrip,
+                      {
+                        backgroundColor: theme.isDark ? 'rgba(225,29,72,0.14)' : '#FFF1F2',
+                        borderColor: theme.isDark ? 'rgba(225,29,72,0.35)' : '#FECDD3',
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.delayPreviewText, { color: '#BE123C' }]}>
+                      Unlogged breach — tap Delay to record reason
+                    </Text>
+                  </View>
+                ) : null}
 
                 <View style={styles.cardActionsRow}>
                   <TouchableOpacity
@@ -1045,20 +1105,42 @@ export const BookingsView: React.FC<{
 export const QcPhotoQueueView: React.FC<{
   theme: ThemeTokens;
   bookings: Booking[];
+  onToggleChecklist: (bookingId: string, itemId: string) => void;
   onQcDecision: (
     bookingId: string,
     decision: 'approved' | 'rework',
     remarks: string,
     checklist: Booking['qcChecklist'],
   ) => void;
-}> = ({ theme, bookings, onQcDecision }) => {
+}> = ({ theme, bookings, onToggleChecklist, onQcDecision }) => {
   const [filter, setFilter] = useState<'pending' | 'rework' | 'approved'>('pending');
   const [viewMode, setViewMode] = useState<'split' | 'side'>('split');
   const [splitPct, setSplitPct] = useState<number>(50);
+  const [compareWidth, setCompareWidth] = useState<number>(300);
   const [photoSetIdx, setPhotoSetIdx] = useState<number>(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [remarks, setRemarks] = useState('');
-  const [checklistState, setChecklistState] = useState<Record<string, boolean>>({});
+  const compareWidthRef = useRef<number>(300);
+  compareWidthRef.current = compareWidth;
+
+  const sliderPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: evt => {
+          const w = Math.max(1, compareWidthRef.current);
+          const pct = Math.round(Math.max(5, Math.min(95, (evt.nativeEvent.locationX / w) * 100)));
+          setSplitPct(pct);
+        },
+        onPanResponderMove: evt => {
+          const w = Math.max(1, compareWidthRef.current);
+          const pct = Math.round(Math.max(5, Math.min(95, (evt.nativeEvent.locationX / w) * 100)));
+          setSplitPct(pct);
+        },
+      }),
+    [],
+  );
 
   const queueBuckets = useMemo(() => {
     const withQc = bookings.filter(
@@ -1066,11 +1148,12 @@ export const QcPhotoQueueView: React.FC<{
         b.status === 'qc_pending' ||
         b.status === 'qc_rework' ||
         b.qcStatus === 'approved' ||
+        b.qcStatus === 'rework' ||
         Boolean(b.qcPhotos?.length),
     );
     return {
       pending: withQc.filter(b => b.status === 'qc_pending'),
-      rework: withQc.filter(b => b.status === 'qc_rework'),
+      rework: withQc.filter(b => b.status === 'qc_rework' || b.qcStatus === 'rework'),
       approved: withQc.filter(
         b => b.qcStatus === 'approved' || b.status === 'completed',
       ),
@@ -1080,6 +1163,7 @@ export const QcPhotoQueueView: React.FC<{
   const activeList = queueBuckets[filter];
   const selected =
     activeList.find(b => b.id === selectedId) || activeList[0] || null;
+  const isApproved = selected?.status === 'completed';
 
   const photoSets = selected?.qcPhotos?.length
     ? selected.qcPhotos
@@ -1095,21 +1179,15 @@ export const QcPhotoQueueView: React.FC<{
     : [];
   const currentSet = photoSets[Math.min(photoSetIdx, Math.max(0, photoSets.length - 1))];
 
-  const defaultChecklist = selected?.qcChecklist || [
-    { id: 'c1', label: 'Exterior finish free of swirls, dust & streaks', checked: false },
-    { id: 'c2', label: 'Interior cabin vacuumed, sanitized & odour-free', checked: false },
-    { id: 'c3', label: 'Wheels, tyres & wheel arches dressed cleanly', checked: false },
-    { id: 'c4', label: 'Glass, mirrors & windscreen spotless', checked: false },
-    { id: 'c5', label: 'Tools cleared & customer handover sheet ready', checked: false },
-  ];
-
-  const resolvedChecklist = defaultChecklist.map(item => ({
-    ...item,
-    checked:
-      checklistState[`${selected?.id}:${item.id}`] !== undefined
-        ? checklistState[`${selected?.id}:${item.id}`]
-        : item.checked,
-  }));
+  const resolvedChecklist = selected?.qcChecklist?.length
+    ? selected.qcChecklist
+    : [
+        { id: 'c1', label: 'Exterior finish free of swirls, dust & streaks', checked: false },
+        { id: 'c2', label: 'Interior cabin vacuumed, sanitized & odour-free', checked: false },
+        { id: 'c3', label: 'Wheels, tyres & wheel arches dressed cleanly', checked: false },
+        { id: 'c4', label: 'Glass, mirrors & windscreen spotless', checked: false },
+        { id: 'c5', label: 'Tools cleared & customer handover sheet ready', checked: false },
+      ];
   const checkedCount = resolvedChecklist.filter(i => i.checked).length;
 
   return (
@@ -1308,32 +1386,55 @@ export const QcPhotoQueueView: React.FC<{
                 </View>
               ) : (
                 <View style={{ gap: 8 }}>
-                  <View style={styles.splitFrame}>
-                    <View style={{ flex: splitPct }}>
-                      <QcPhotoPreview
-                        label={currentSet.label}
-                        phase="before"
-                        url={currentSet.beforeUrl}
-                        uploadedAt={currentSet.uploadedAt}
-                        theme={theme}
-                        height={160}
-                      />
+                  <View
+                    onLayout={e => {
+                      const w = e.nativeEvent.layout.width;
+                      if (w > 0) setCompareWidth(w);
+                    }}
+                    {...sliderPanResponder.panHandlers}
+                    style={styles.splitOverlayFrame}
+                  >
+                    <QcPhotoPreview
+                      label={currentSet.label}
+                      phase="after"
+                      url={currentSet.afterUrl}
+                      uploadedAt={currentSet.uploadedAt}
+                      theme={theme}
+                      height={176}
+                    />
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.beforeOverlayClip,
+                        { width: `${splitPct}%` },
+                      ]}
+                    >
+                      <View style={{ width: compareWidth }}>
+                        <QcPhotoPreview
+                          label={currentSet.label}
+                          phase="before"
+                          url={currentSet.beforeUrl}
+                          uploadedAt={currentSet.uploadedAt}
+                          theme={theme}
+                          height={176}
+                        />
+                      </View>
                     </View>
-                    <View style={[styles.splitDivider, { backgroundColor: theme.brandGold }]} />
-                    <View style={{ flex: 100 - splitPct }}>
-                      <QcPhotoPreview
-                        label={currentSet.label}
-                        phase="after"
-                        url={currentSet.afterUrl}
-                        uploadedAt={currentSet.uploadedAt}
-                        theme={theme}
-                        height={160}
-                      />
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.dragDividerLine,
+                        { left: `${splitPct}%`, backgroundColor: theme.brandGold },
+                      ]}
+                    >
+                      <View style={[styles.dragHandleCircle, { backgroundColor: '#FFFFFF', borderColor: theme.brandGold }]}>
+                        <MoveHorizontal size={14} color={theme.brandEnd} strokeWidth={2.2} />
+                      </View>
                     </View>
                   </View>
                   <View style={styles.splitControls}>
                     <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
-                      Split Ratio ({splitPct}% / {100 - splitPct}%)
+                      Drag slider to compare · Before {splitPct}% / After {100 - splitPct}%
                     </Text>
                     <View style={styles.rowCenter}>
                       {[20, 35, 50, 65, 80].map(pct => (
@@ -1399,15 +1500,12 @@ export const QcPhotoQueueView: React.FC<{
                 {resolvedChecklist.map(item => (
                   <TouchableOpacity
                     key={item.id}
-                    onPress={() =>
-                      setChecklistState(prev => ({
-                        ...prev,
-                        [`${selected.id}:${item.id}`]: !item.checked,
-                      }))
-                    }
+                    disabled={isApproved}
+                    onPress={() => onToggleChecklist(selected.id, item.id)}
                     style={[
                       styles.checkRow,
                       {
+                        opacity: isApproved ? 0.78 : 1,
                         backgroundColor: item.checked
                           ? theme.isDark
                             ? 'rgba(16,185,129,0.14)'
@@ -1433,57 +1531,77 @@ export const QcPhotoQueueView: React.FC<{
                 ))}
               </View>
 
-              {/* Supervisor Remarks */}
-              <TextInput
-                value={remarks}
-                onChangeText={setRemarks}
-                multiline
-                placeholder="Add supervisor QC remark or rework instruction..."
-                placeholderTextColor={theme.textSubtle}
-                style={[
-                  styles.multilineInput,
-                  {
-                    backgroundColor: theme.inputBg,
-                    borderColor: theme.borderStrong,
-                    color: theme.text,
-                  },
-                ]}
-              />
-
-              {/* Decision Buttons */}
-              <View style={styles.twoCol}>
-                <TouchableOpacity
-                  onPress={() => {
-                    onQcDecision(
-                      selected.id,
-                      'rework',
-                      remarks.trim() || 'Rework requested after photo inspection.',
-                      resolvedChecklist,
-                    );
-                    setRemarks('');
-                  }}
-                  style={styles.reworkBtn}
+              {isApproved ? (
+                <View
+                  style={[
+                    styles.approvedBanner,
+                    {
+                      backgroundColor: theme.isDark ? 'rgba(16,185,129,0.16)' : '#ECFDF5',
+                      borderColor: theme.isDark ? 'rgba(16,185,129,0.38)' : '#A7F3D0',
+                    },
+                  ]}
                 >
-                  <RotateCcw size={14} color="#C2410C" strokeWidth={1.75} />
-                  <Text style={styles.reworkBtnText}>Request Rework</Text>
-                </TouchableOpacity>
-                <BrandGradientButton
-                  small
-                  height={42}
-                  label="Approve QC"
-                  onPress={() => {
-                    onQcDecision(
-                      selected.id,
-                      'approved',
-                      remarks.trim() || 'QC verified and cleared for customer delivery.',
-                      resolvedChecklist.map(i => ({ ...i, checked: true })),
-                    );
-                    setRemarks('');
-                  }}
-                  icon={<CheckCircle2 size={14} color="#FFFFFF" strokeWidth={1.75} />}
-                  style={{ flex: 1.2 }}
-                />
-              </View>
+                  <CheckCircle2 size={16} color="#047857" strokeWidth={1.75} />
+                  <Text style={[styles.noteText, { color: '#047857', flex: 1, fontWeight: '600' }]}>
+                    QC Approved{selected.qcReviewedAt ? ` · ${selected.qcReviewedAt}` : ''} —{' '}
+                    {selected.qcRemarks || 'Verified and cleared for customer delivery.'}
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  {/* Supervisor Remarks */}
+                  <TextInput
+                    value={remarks}
+                    onChangeText={setRemarks}
+                    multiline
+                    placeholder="Add supervisor QC remark or rework instruction..."
+                    placeholderTextColor={theme.textSubtle}
+                    style={[
+                      styles.multilineInput,
+                      {
+                        backgroundColor: theme.inputBg,
+                        borderColor: theme.borderStrong,
+                        color: theme.text,
+                      },
+                    ]}
+                  />
+
+                  {/* Decision Buttons */}
+                  <View style={styles.twoCol}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        onQcDecision(
+                          selected.id,
+                          'rework',
+                          remarks.trim() || 'Rework requested after photo inspection.',
+                          resolvedChecklist,
+                        );
+                        setRemarks('');
+                      }}
+                      style={styles.reworkBtn}
+                    >
+                      <RotateCcw size={14} color="#C2410C" strokeWidth={1.75} />
+                      <Text style={styles.reworkBtnText}>Request Rework</Text>
+                    </TouchableOpacity>
+                    <BrandGradientButton
+                      small
+                      height={42}
+                      label="Approve QC"
+                      onPress={() => {
+                        onQcDecision(
+                          selected.id,
+                          'approved',
+                          remarks.trim() || 'QC verified and cleared for customer delivery.',
+                          resolvedChecklist.map(i => ({ ...i, checked: true })),
+                        );
+                        setRemarks('');
+                      }}
+                      icon={<CheckCircle2 size={14} color="#FFFFFF" strokeWidth={1.75} />}
+                      style={{ flex: 1.2 }}
+                    />
+                  </View>
+                </>
+              )}
             </View>
           ) : null}
         </>
@@ -1499,7 +1617,7 @@ export const CustomerQueriesView: React.FC<{
   theme: ThemeTokens;
   queries: CustomerQuery[];
   onInspectBooking: (bookingId: string) => void;
-  onUpdateStatus: (queryId: string, status: CustomerQuery['status']) => void;
+  onUpdateStatus: (queryId: string, status: CustomerQuery['status'], note?: string) => void;
   onAddFollowUp: (queryId: string, channel: 'Call' | 'WhatsApp', note: string) => void;
   onToast: (msg: string) => void;
 }> = ({
@@ -1518,7 +1636,10 @@ export const CustomerQueriesView: React.FC<{
   const filtered = useMemo(() => {
     if (filter === 'pending') {
       return queries.filter(
-        q => q.status === 'pending_customer' || q.status === 'follow_up_sent',
+        q =>
+          q.status === 'pending_customer' ||
+          q.status === 'follow_up_sent' ||
+          q.status === 'revised',
       );
     }
     if (filter === 'approved') {
@@ -1757,25 +1878,56 @@ export const CustomerQueriesView: React.FC<{
           </View>
 
           {/* Decision Buttons */}
-          <View style={styles.twoCol}>
-            <TouchableOpacity
-              onPress={() => onUpdateStatus(selected.id, 'declined')}
+          {selected.status !== 'approved' ? (
+            <View style={styles.twoCol}>
+              {selected.status !== 'declined' ? (
+                <TouchableOpacity
+                  onPress={() =>
+                    onUpdateStatus(
+                      selected.id,
+                      'declined',
+                      'Customer declined extra estimate. Proceed with base package only.',
+                    )
+                  }
+                  style={[
+                    styles.outlineActionBtn,
+                    { borderColor: theme.borderStrong, backgroundColor: theme.surfaceAlt },
+                  ]}
+                >
+                  <Text style={[styles.miniActionText, { color: theme.text }]}>Mark Declined</Text>
+                </TouchableOpacity>
+              ) : null}
+              <BrandGradientButton
+                small
+                height={38}
+                label="Mark Approved"
+                onPress={() =>
+                  onUpdateStatus(
+                    selected.id,
+                    'approved',
+                    `Customer approved extra estimate (${formatINR(extraTotal)}). Cleared technician to proceed.`,
+                  )
+                }
+                icon={<CheckCircle2 size={14} color="#FFFFFF" strokeWidth={1.75} />}
+                style={{ flex: 1.2 }}
+              />
+            </View>
+          ) : (
+            <View
               style={[
-                styles.outlineActionBtn,
-                { borderColor: theme.borderStrong, backgroundColor: theme.surfaceAlt },
+                styles.approvedBanner,
+                {
+                  backgroundColor: theme.isDark ? 'rgba(16,185,129,0.16)' : '#ECFDF5',
+                  borderColor: theme.isDark ? 'rgba(16,185,129,0.38)' : '#A7F3D0',
+                },
               ]}
             >
-              <Text style={[styles.miniActionText, { color: theme.text }]}>Mark Declined</Text>
-            </TouchableOpacity>
-            <BrandGradientButton
-              small
-              height={38}
-              label="Mark Approved"
-              onPress={() => onUpdateStatus(selected.id, 'approved')}
-              icon={<CheckCircle2 size={14} color="#FFFFFF" strokeWidth={1.75} />}
-              style={{ flex: 1.2 }}
-            />
-          </View>
+              <CheckCircle2 size={15} color="#047857" strokeWidth={1.75} />
+              <Text style={[styles.noteText, { color: '#047857', flex: 1, fontWeight: '600' }]}>
+                Extra estimate approved ({formatINR(extraTotal)}). Technician cleared to proceed.
+              </Text>
+            </View>
+          )}
 
           {/* Follow-Up Composer */}
           <View style={[styles.composerBox, { borderTopColor: theme.border }]}>
@@ -2070,6 +2222,40 @@ const styles = StyleSheet.create({
   },
   splitFrame: { flexDirection: 'row', borderRadius: 12, overflow: 'hidden', gap: 2 },
   splitDivider: { width: 3 },
+  splitOverlayFrame: { position: 'relative', borderRadius: 12, overflow: 'hidden', height: 176 },
+  beforeOverlayClip: { position: 'absolute', top: 0, left: 0, bottom: 0, overflow: 'hidden' },
+  dragDividerLine: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 3,
+    marginLeft: -1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dragHandleCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  approvedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+  },
+  delayAuditStrip: {
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  delayPreviewText: { fontSize: 11.5, fontWeight: '600', lineHeight: 16 },
   splitControls: { gap: 6 },
   pctBtn: { borderWidth: 1, borderRadius: 7, paddingHorizontal: 8, paddingVertical: 4 },
   noteBox: { borderWidth: 1, borderRadius: 10, padding: 10, gap: 3 },

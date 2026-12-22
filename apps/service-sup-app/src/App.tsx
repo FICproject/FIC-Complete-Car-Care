@@ -478,6 +478,12 @@ export default function App() {
       b => b.qcStatus === 'approved' || b.status === 'completed',
     );
     const qcRework = bookings.filter(b => b.status === 'qc_rework');
+    const openQueries = queries.filter(
+      q => q.status === 'pending_customer' || q.status === 'follow_up_sent',
+    );
+    const pendingOrders = orders.filter(
+      o => o.paymentStatus === 'pending_verification',
+    );
     return {
       completedCount: completed.length,
       pendingActiveCount: active.length,
@@ -485,10 +491,12 @@ export default function App() {
       qcPendingCount: qcPending.length,
       qcApprovedCount: qcApproved.length,
       qcReworkCount: qcRework.length,
+      openQueriesCount: openQueries.length,
+      pendingOrdersCount: pendingOrders.length,
       completedRevenue: completed.reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0),
       pendingRevenue: active.reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0),
     };
-  }, [bookings]);
+  }, [bookings, queries, orders]);
 
   const supervisorName = profile?.displayName || 'Service Supervisor';
   const initials =
@@ -501,6 +509,7 @@ export default function App() {
 
   /* ---------------- MUTATION HANDLERS ---------------- */
   const handleUpdateBookingStatus = (bookingId: string, status: BookingStatus) => {
+    const stamp = nowTimeLabel();
     setBookings(prev =>
       prev.map(b =>
         b.id === bookingId
@@ -515,11 +524,43 @@ export default function App() {
                   : status === 'qc_pending'
                   ? 'pending'
                   : b.qcStatus,
+              timeline: b.timeline.map((step, idx) => {
+                if ((status === 'in_progress' || status === 'qc_pending') && idx <= 2) {
+                  return { ...step, completed: true, time: step.completed ? step.time : stamp };
+                }
+                if (status === 'completed') {
+                  return { ...step, completed: true, time: step.completed ? step.time : stamp };
+                }
+                return step;
+              }),
             }
           : b,
       ),
     );
     showToast(`Booking stage updated to ${status.replace('_', ' ')}.`);
+  };
+
+  const handleToggleQcChecklist = (bookingId: string, itemId: string) => {
+    setBookings(prev =>
+      prev.map(b => {
+        if (b.id !== bookingId || b.status === 'completed') return b;
+        const baseChecklist = b.qcChecklist?.length
+          ? b.qcChecklist
+          : [
+              { id: 'c1', label: 'Exterior finish free of swirls, dust & streaks', checked: false },
+              { id: 'c2', label: 'Interior cabin vacuumed, sanitized & odour-free', checked: false },
+              { id: 'c3', label: 'Wheels, tyres & wheel arches dressed cleanly', checked: false },
+              { id: 'c4', label: 'Glass, mirrors & windscreen spotless', checked: false },
+              { id: 'c5', label: 'Tools cleared & customer handover sheet ready', checked: false },
+            ];
+        return {
+          ...b,
+          qcChecklist: baseChecklist.map(item =>
+            item.id === itemId ? { ...item, checked: !item.checked } : item,
+          ),
+        };
+      }),
+    );
   };
 
   const handleReassignTech = (bookingId: string, technicianId: string) => {
@@ -579,19 +620,41 @@ export default function App() {
     checklist: Booking['qcChecklist'],
   ) => {
     const target = bookings.find(b => b.id === bookingId);
+    const stamp = nowTimeLabel();
     setBookings(prev =>
-      prev.map(b =>
-        b.id === bookingId
-          ? {
-              ...b,
-              status: decision === 'approved' ? 'completed' : 'qc_rework',
-              qcStatus: decision,
-              qcRemarks: remarks,
-              qcChecklist: checklist,
-              qcReviewedAt: nowTimeLabel(),
-            }
-          : b,
-      ),
+      prev.map(b => {
+        if (b.id !== bookingId) return b;
+        if (decision === 'approved') {
+          return {
+            ...b,
+            status: 'completed',
+            qcStatus: 'approved',
+            qcRemarks: remarks,
+            qcChecklist: checklist,
+            qcReviewedAt: stamp,
+            timeline: b.timeline.map((step, idx) =>
+              idx <= 4 ? { ...step, completed: true, time: step.completed ? step.time : stamp } : step,
+            ),
+          };
+        }
+        const reworkEntry = {
+          id: `dl-qc-${Date.now()}`,
+          reasonCode: 'qc_rework' as DelayReasonCode,
+          note: remarks.trim() || 'QC rework requested by supervisor.',
+          etaExtensionMins: 45,
+          loggedBy: supervisorName,
+          loggedAt: stamp,
+        };
+        return {
+          ...b,
+          status: 'qc_rework',
+          qcStatus: 'rework',
+          qcRemarks: remarks,
+          qcChecklist: checklist,
+          qcReviewedAt: stamp,
+          delayLogs: [reworkEntry, ...b.delayLogs],
+        };
+      }),
     );
     if (target?.fromApi) {
       await submitQcReviewApi(
@@ -603,11 +666,15 @@ export default function App() {
     showToast(
       decision === 'approved'
         ? 'QC approved — booking cleared for delivery.'
-        : 'QC rework flagged and sent back to hub.',
+        : 'QC rework flagged and delay logged (+45m).',
     );
   };
 
-  const handleUpdateQueryStatus = (queryId: string, status: CustomerQuery['status']) => {
+  const handleUpdateQueryStatus = (
+    queryId: string,
+    status: CustomerQuery['status'],
+    customNote?: string,
+  ) => {
     setQueries(prev =>
       prev.map(q =>
         q.id === queryId
@@ -619,7 +686,9 @@ export default function App() {
                 {
                   id: `fn-${Date.now()}`,
                   channel: 'System',
-                  note: `Status marked as ${status.replace('_', ' ')} by ${supervisorName}.`,
+                  note:
+                    customNote ||
+                    `Status marked as ${status.replace('_', ' ')} by ${supervisorName}.`,
                   timestamp: nowTimeLabel(),
                 },
                 ...q.followUpNotes,
@@ -719,6 +788,14 @@ export default function App() {
 
   const handleDispatchOrder = async (orderId: string, courierRef: string) => {
     const target = orders.find(o => o.id === orderId);
+    if (target) {
+      setProducts(prev =>
+        prev.map(p => {
+          const line = target.items.find(i => i.productId === p.id);
+          return line ? { ...p, stockQty: Math.max(0, p.stockQty - line.qty) } : p;
+        }),
+      );
+    }
     setOrders(prev =>
       prev.map(o =>
         o.id === orderId
@@ -735,7 +812,7 @@ export default function App() {
     if (target?.fromApi) {
       await dispatchOrderApi(orderId);
     }
-    showToast(`Order dispatched (${courierRef}).`);
+    showToast(`Inventory adjusted & order dispatched (${courierRef}).`);
   };
 
   const handleSubmitEscalation = async (payload: {
@@ -756,6 +833,13 @@ export default function App() {
       adminStatus: 'Open',
     };
     setEscalations(prev => [entry, ...prev]);
+    setFranchises(prev =>
+      prev.map(f =>
+        f.name === payload.franchiseName
+          ? { ...f, openEscalations: f.openEscalations + 1 }
+          : f,
+      ),
+    );
     if (token) {
       await submitEscalationApi({
         category: payload.category,
@@ -851,61 +935,131 @@ export default function App() {
     setActiveTab('dashboard');
   };
 
-  // Global Quick Jump Search results
+  const navigateToTab = useCallback((tabId: NavTabId) => {
+    if (tabId === 'bookings') {
+      setBookingFranchiseFilter('all');
+    }
+    setActiveTab(tabId);
+  }, []);
+
+  // Global Quick Jump Search results (5 entity types, with defaults when query is empty)
   const searchResults = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    if (!q) return [];
     const out: { key: string; tag: string; title: string; sub: string; onPress: () => void }[] = [];
-    bookings.forEach(b => {
-      if (
-        b.code.toLowerCase().includes(q) ||
-        b.customerName.toLowerCase().includes(q) ||
-        b.vehicleReg.toLowerCase().includes(q)
-      ) {
-        out.push({
-          key: `b-${b.id}`,
-          tag: 'Booking',
-          title: `${b.code} · ${b.customerName}`,
-          sub: `${b.vehicleModel} (${b.vehicleReg}) · ${b.franchiseName}`,
-          onPress: () => {
-            setInspectedBookingId(b.id);
-            setSearchOpen(false);
-          },
-        });
-      }
+
+    const matchedBookings = q
+      ? bookings.filter(
+          b =>
+            b.code.toLowerCase().includes(q) ||
+            b.customerName.toLowerCase().includes(q) ||
+            b.vehicleReg.toLowerCase().includes(q) ||
+            b.vehicleModel.toLowerCase().includes(q) ||
+            b.franchiseName.toLowerCase().includes(q),
+        )
+      : bookings.slice(0, 3);
+    matchedBookings.forEach(b => {
+      out.push({
+        key: `b-${b.id}`,
+        tag: 'Booking',
+        title: `${b.code} · ${b.customerName}`,
+        sub: `${b.vehicleModel} (${b.vehicleReg}) · ${b.franchiseName}`,
+        onPress: () => {
+          setInspectedBookingId(b.id);
+          setSearchOpen(false);
+        },
+      });
     });
-    franchises.forEach(f => {
-      if (f.name.toLowerCase().includes(q) || f.cityZone.toLowerCase().includes(q)) {
-        out.push({
-          key: `f-${f.id}`,
-          tag: 'Franchise',
-          title: f.name,
-          sub: `${f.cityZone} · ${f.slaCompliancePct}% SLA`,
-          onPress: () => {
-            setBookingFranchiseFilter(f.id);
-            setActiveTab('bookings');
-            setSearchOpen(false);
-          },
-        });
-      }
+
+    const matchedFranchises = q
+      ? franchises.filter(
+          f =>
+            f.name.toLowerCase().includes(q) ||
+            f.cityZone.toLowerCase().includes(q) ||
+            f.managerName.toLowerCase().includes(q),
+        )
+      : franchises.slice(0, 2);
+    matchedFranchises.forEach(f => {
+      out.push({
+        key: `f-${f.id}`,
+        tag: 'Franchise',
+        title: f.name,
+        sub: `${f.cityZone} · ${f.slaCompliancePct}% SLA`,
+        onPress: () => {
+          setBookingFranchiseFilter(f.id);
+          setActiveTab('bookings');
+          setSearchOpen(false);
+        },
+      });
     });
-    products.forEach(p => {
-      if (p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)) {
-        out.push({
-          key: `p-${p.id}`,
-          tag: 'Product',
-          title: `${p.sku} · ${p.name}`,
-          sub: `${p.stockQty} ${p.unit} in stock`,
-          onPress: () => {
-            setProductDetailTarget(p);
-            setActiveTab('store');
-            setSearchOpen(false);
-          },
-        });
-      }
+
+    const matchedTechs = q
+      ? technicians.filter(
+          t =>
+            t.name.toLowerCase().includes(q) ||
+            t.employeeCode.toLowerCase().includes(q) ||
+            t.specialization.toLowerCase().includes(q) ||
+            t.franchiseName.toLowerCase().includes(q),
+        )
+      : technicians.slice(0, 2);
+    matchedTechs.forEach(t => {
+      out.push({
+        key: `t-${t.id}`,
+        tag: 'Technician',
+        title: `${t.name} (${t.employeeCode})`,
+        sub: `${t.franchiseName} · ${t.status} · ${t.firstTimeQcPassPct}% QC`,
+        onPress: () => {
+          setActiveTab('scorecard');
+          setSearchOpen(false);
+        },
+      });
     });
-    return out.slice(0, 14);
-  }, [searchTerm, bookings, franchises, products]);
+
+    const matchedProducts = q
+      ? products.filter(
+          p =>
+            p.name.toLowerCase().includes(q) ||
+            p.sku.toLowerCase().includes(q) ||
+            p.brand.toLowerCase().includes(q),
+        )
+      : products.slice(0, 2);
+    matchedProducts.forEach(p => {
+      out.push({
+        key: `p-${p.id}`,
+        tag: 'Product',
+        title: `${p.sku} · ${p.name}`,
+        sub: `${p.brand} · ${p.stockQty} ${p.unit} in stock`,
+        onPress: () => {
+          setProductDetailTarget(p);
+          setActiveTab('store');
+          setSearchOpen(false);
+        },
+      });
+    });
+
+    const matchedServices = q
+      ? services.filter(
+          s =>
+            s.name.toLowerCase().includes(q) ||
+            s.code.toLowerCase().includes(q) ||
+            s.category.toLowerCase().includes(q) ||
+            s.description.toLowerCase().includes(q),
+        )
+      : services.slice(0, 2);
+    matchedServices.forEach(s => {
+      out.push({
+        key: `s-${s.id}`,
+        tag: 'Service',
+        title: `${s.code} · ${s.name}`,
+        sub: `${s.category} · ${s.isBasicGarageService ? 'Basic' : 'Specialized'}`,
+        onPress: () => {
+          setActiveTab('services');
+          setSearchOpen(false);
+        },
+      });
+    });
+
+    return out.slice(0, 16);
+  }, [searchTerm, bookings, franchises, technicians, products, services]);
 
   if (booting) {
     return (
@@ -942,10 +1096,17 @@ export default function App() {
       id: 'queries',
       label: 'SOS',
       icon: Headphones,
-      badge: queries.filter(q => q.status === 'pending_customer').length || undefined,
+      badge: liveMetrics.openQueriesCount || undefined,
     },
     { id: 'more', label: 'More', icon: MoreHorizontal },
   ];
+
+  const drawerBadges: Partial<Record<NavTabId, { count: number; urgent?: boolean }>> = {
+    bookings: { count: liveMetrics.overdueCount, urgent: true },
+    qc: { count: liveMetrics.qcPendingCount },
+    queries: { count: liveMetrics.openQueriesCount, urgent: true },
+    store: { count: liveMetrics.pendingOrdersCount },
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.headerBg }]}>
@@ -979,6 +1140,12 @@ export default function App() {
         </View>
 
         <View style={styles.headerRight}>
+          <TouchableOpacity
+            onPress={() => setDailyReportModalOpen(true)}
+            style={styles.headerAction}
+          >
+            <FileText size={18} color={theme.brandEnd} strokeWidth={1.75} />
+          </TouchableOpacity>
           <TouchableOpacity
             onPress={() => {
               setSearchTerm('');
@@ -1045,7 +1212,7 @@ export default function App() {
             products={products}
             orders={orders}
             revenueSeries={REVENUE_TREND_7D}
-            onNavigate={setActiveTab}
+            onNavigate={navigateToTab}
             onFilterBookingsByFranchise={id => {
               setBookingFranchiseFilter(id);
               setActiveTab('bookings');
@@ -1072,6 +1239,7 @@ export default function App() {
           <QcPhotoQueueView
             theme={theme}
             bookings={bookings}
+            onToggleChecklist={handleToggleQcChecklist}
             onQcDecision={handleQcDecision}
           />
         ) : activeTab === 'queries' ? (
@@ -1192,7 +1360,7 @@ export default function App() {
                 if (isMore) {
                   setDrawerOpen(true);
                 } else {
-                  setActiveTab(tab.id as NavTabId);
+                  navigateToTab(tab.id as NavTabId);
                 }
               }}
               style={styles.bottomTab}
@@ -1253,11 +1421,12 @@ export default function App() {
                 const meta = NAV_META[tabId];
                 const Icon = meta.icon;
                 const active = activeTab === tabId;
+                const badgeInfo = drawerBadges[tabId];
                 return (
                   <TouchableOpacity
                     key={tabId}
                     onPress={() => {
-                      setActiveTab(tabId);
+                      navigateToTab(tabId);
                       setDrawerOpen(false);
                     }}
                     style={[
@@ -1283,6 +1452,29 @@ export default function App() {
                         {meta.subtitle}
                       </Text>
                     </View>
+                    {badgeInfo && badgeInfo.count > 0 ? (
+                      <View
+                        style={[
+                          styles.drawerBadge,
+                          {
+                            backgroundColor: badgeInfo.urgent
+                              ? theme.isDark
+                                ? 'rgba(225,29,72,0.22)'
+                                : '#FFE4E6'
+                              : theme.brandSoft,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.drawerBadgeText,
+                            { color: badgeInfo.urgent ? '#E11D48' : theme.brandEnd },
+                          ]}
+                        >
+                          {badgeInfo.count > 99 ? '99+' : badgeInfo.count}
+                        </Text>
+                      </View>
+                    ) : null}
                   </TouchableOpacity>
                 );
               })}
@@ -1320,7 +1512,7 @@ export default function App() {
                 autoFocus
                 value={searchTerm}
                 onChangeText={setSearchTerm}
-                placeholder="Jump to booking, reg, hub, SKU..."
+                placeholder="Search booking, tech, hub, service, SKU..."
                 placeholderTextColor={theme.textSubtle}
                 style={[styles.popupSearchInput, { color: theme.text }]}
               />
@@ -1328,12 +1520,13 @@ export default function App() {
                 <X size={18} color={theme.textMuted} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
-            <ScrollView style={{ maxHeight: 340 }}>
+            <ScrollView style={{ maxHeight: 360 }}>
               {searchTerm.trim() === '' ? (
-                <Text style={[styles.popupHint, { color: theme.textSubtle }]}>
-                  Type a booking code, vehicle reg, franchise, or product SKU.
+                <Text style={[styles.popupHintSub, { color: theme.textSubtle, borderBottomColor: theme.border }]}>
+                  Quick Jump suggestions — type to filter bookings, hubs, technicians, services, or store SKUs.
                 </Text>
-              ) : searchResults.length === 0 ? (
+              ) : null}
+              {searchResults.length === 0 ? (
                 <Text style={[styles.popupHint, { color: theme.textSubtle }]}>
                   No matches found for "{searchTerm}".
                 </Text>
@@ -1373,50 +1566,68 @@ export default function App() {
               <Text style={[styles.popupTitle, { color: theme.text }]}>
                 Notifications ({unreadCount} unread)
               </Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-                }}
-              >
-                <Text style={{ color: theme.brandEnd, fontSize: 12, fontWeight: '700' }}>
-                  Mark all read
-                </Text>
-              </TouchableOpacity>
+              {unreadCount > 0 ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+                  }}
+                >
+                  <Text style={{ color: theme.brandEnd, fontSize: 12, fontWeight: '700' }}>
+                    Mark all read
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity onPress={() => setNotifOpen(false)}>
                 <X size={18} color={theme.textMuted} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
             <ScrollView style={{ maxHeight: 360 }}>
-              {notifications.map(n => (
-                <TouchableOpacity
-                  key={n.id}
-                  onPress={async () => {
-                    setNotifications(prev =>
-                      prev.map(x => (x.id === n.id ? { ...x, read: true } : x)),
-                    );
-                    if (token && !n.id.startsWith('n-')) {
-                      await markNotificationReadApi(n.id);
-                    }
-                    setActiveTab(n.targetTab);
-                    setNotifOpen(false);
-                  }}
-                  style={[
-                    styles.notifRow,
-                    {
-                      borderBottomColor: theme.border,
-                      backgroundColor: n.read ? 'transparent' : theme.brandSoft,
-                    },
-                  ]}
-                >
-                  <View style={styles.notifTop}>
-                    <Text style={[styles.resultTitle, { color: theme.text, flex: 1 }]}>
-                      {n.title}
-                    </Text>
-                    <Text style={[styles.resultSub, { color: theme.textSubtle }]}>{n.time}</Text>
-                  </View>
-                  <Text style={[styles.resultSub, { color: theme.textMuted }]}>{n.detail}</Text>
-                </TouchableOpacity>
-              ))}
+              {notifications.map(n => {
+                const titleColor = !n.read
+                  ? n.severity === 'critical'
+                    ? '#DC2626'
+                    : n.severity === 'warning'
+                    ? '#B45309'
+                    : theme.text
+                  : theme.text;
+                return (
+                  <TouchableOpacity
+                    key={n.id}
+                    onPress={async () => {
+                      setNotifications(prev =>
+                        prev.map(x => (x.id === n.id ? { ...x, read: true } : x)),
+                      );
+                      if (token && !n.id.startsWith('n-')) {
+                        await markNotificationReadApi(n.id);
+                      }
+                      const targetBooking = n.targetEntityId
+                        ? bookings.find(b => b.id === n.targetEntityId)
+                        : undefined;
+                      if (targetBooking) {
+                        setInspectedBookingId(targetBooking.id);
+                      } else {
+                        navigateToTab(n.targetTab);
+                      }
+                      setNotifOpen(false);
+                    }}
+                    style={[
+                      styles.notifRow,
+                      {
+                        borderBottomColor: theme.border,
+                        backgroundColor: n.read ? 'transparent' : theme.brandSoft,
+                      },
+                    ]}
+                  >
+                    <View style={styles.notifTop}>
+                      <Text style={[styles.resultTitle, { color: titleColor, flex: 1 }]}>
+                        {n.title}
+                      </Text>
+                      <Text style={[styles.resultSub, { color: theme.textSubtle }]}>{n.time}</Text>
+                    </View>
+                    <Text style={[styles.resultSub, { color: theme.textMuted }]}>{n.detail}</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
           </View>
         </View>
@@ -1610,6 +1821,15 @@ const styles = StyleSheet.create({
   },
   drawerLabel: { fontSize: 13.5, fontWeight: '700' },
   drawerSub: { fontSize: 10.5 },
+  drawerBadge: {
+    minWidth: 22,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerBadgeText: { fontSize: 10.5, fontWeight: '800' },
   drawerFooter: { borderTopWidth: 1, padding: 14 },
   drawerSignOut: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   centerOverlay: { flex: 1, justifyContent: 'center', padding: 16 },
@@ -1625,6 +1845,12 @@ const styles = StyleSheet.create({
   popupSearchInput: { flex: 1, fontSize: 13.5, paddingVertical: 0 },
   popupTitle: { fontSize: 15, fontWeight: '800', flex: 1 },
   popupHint: { padding: 18, fontSize: 12.5, textAlign: 'center' },
+  popupHintSub: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    fontSize: 11,
+    borderBottomWidth: 1,
+  },
   searchResultRow: { paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, gap: 2 },
   resultTag: { fontSize: 9.5, fontWeight: '800', textTransform: 'uppercase' },
   resultTitle: { fontSize: 13, fontWeight: '700' },

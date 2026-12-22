@@ -152,9 +152,10 @@ async function apiRequest<T>(
     body?: Record<string, unknown>;
     timeoutMs?: number;
     auth?: boolean;
+    retries?: number;
   } = {},
 ): Promise<ApiResult<T>> {
-  const { method = 'GET', body, timeoutMs = 12000, auth = true } = options;
+  const { method = 'GET', body, timeoutMs = 20000, auth = true, retries = 0 } = options;
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'Content-Type': 'application/json',
@@ -174,50 +175,74 @@ async function apiRequest<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const isTransientGateway = (status: number) => status === 502 || status === 503 || status === 504;
 
-  try {
-    const res = await fetch(`${API_BASE_URL}${path}`, {
-      method,
-      headers,
-      body: body ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-    });
-    const text = await res.text();
-    let json: any = null;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = null;
-    }
-    if (!res.ok || (json && json.success === false)) {
+      const res = await fetch(`${API_BASE_URL}${path}`, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+      const text = await res.text();
+      let json: any = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        json = null;
+      }
+      if (!res.ok || (json && json.success === false)) {
+        if (isTransientGateway(res.status) && attempt < retries) {
+          clearTimeout(timer);
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          continue;
+        }
+        const fallbackMsg = isTransientGateway(res.status)
+          ? `Server is waking up or temporarily unavailable (${res.status}). Please wait a few seconds and try again.`
+          : `Request failed (${res.status})`;
+        return {
+          success: false,
+          message: json?.message || fallbackMsg,
+          data: (json?.data ?? null) as T,
+          status: res.status,
+        };
+      }
       return {
-        success: false,
-        message: json?.message || `Request failed (${res.status})`,
-        data: (json?.data ?? null) as T,
+        success: true,
+        message: json?.message || 'OK',
+        data: (json?.data ?? json) as T,
         status: res.status,
       };
+    } catch (err: any) {
+      const isAbort = err?.name === 'AbortError';
+      if (isAbort && attempt < retries) {
+        clearTimeout(timer);
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        continue;
+      }
+      return {
+        success: false,
+        message: isAbort
+          ? 'Server took too long to respond. Please retry.'
+          : 'Unable to reach the FIC server. Check your internet connection.',
+        data: null as unknown as T,
+        offline: true,
+      };
+    } finally {
+      clearTimeout(timer);
     }
-    return {
-      success: true,
-      message: json?.message || 'OK',
-      data: (json?.data ?? json) as T,
-      status: res.status,
-    };
-  } catch (err: any) {
-    const isAbort = err?.name === 'AbortError';
-    return {
-      success: false,
-      message: isAbort
-        ? 'Server took too long to respond. Please retry.'
-        : 'Unable to reach the FIC server. Check your internet connection.',
-      data: null as unknown as T,
-      offline: true,
-    };
-  } finally {
-    clearTimeout(timer);
   }
+
+  return {
+    success: false,
+    message: 'Unable to reach the FIC server. Please retry.',
+    data: null as unknown as T,
+    offline: true,
+  };
 }
 
 /* ---------------- REAL AUTH ONLY ---------------- */
@@ -236,14 +261,19 @@ export async function loginSupervisor(
   }
 
   const isEmail = cleanId.includes('@');
-  const payload = isEmail
-    ? { email: cleanId.toLowerCase(), password: cleanPass }
-    : { phone: cleanId, identifier: cleanId, password: cleanPass };
+  const normalizedId = isEmail ? cleanId.toLowerCase() : cleanId;
+  const payload = {
+    identifier: normalizedId,
+    ...(isEmail ? { email: normalizedId } : { phone: normalizedId }),
+    password: cleanPass,
+  };
 
   const res = await apiRequest<any>('/auth/login', {
     method: 'POST',
     body: payload,
     auth: false,
+    timeoutMs: 25000,
+    retries: 1,
   });
 
   if (!res.success || !res.data) {

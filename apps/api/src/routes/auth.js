@@ -598,12 +598,13 @@ router.post('/register/franchise', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { identifier, password } = req.body || {};
-    if (typeof identifier !== 'string' || typeof password !== 'string' || !identifier.trim() || !password) {
+    const rawId = req.body?.identifier ?? req.body?.email ?? req.body?.phone;
+    const { password } = req.body || {};
+    if (typeof rawId !== 'string' || typeof password !== 'string' || !rawId.trim() || !password) {
       return fail(res, 'Credentials required');
     }
 
-    const cleanId = identifier.trim();
+    const cleanId = rawId.trim();
     const idLower = cleanId.toLowerCase();
 
     if (mongoose.connection.readyState !== 1) {
