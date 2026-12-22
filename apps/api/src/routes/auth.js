@@ -757,7 +757,7 @@ router.post('/login', async (req, res) => {
     }
 
     const token = signToken(user, kycStatus);
-    const safeUser = user.toObject();
+    const safeUser = typeof user.toObject === 'function' ? user.toObject() : { ...user };
     delete safeUser.passwordHash;
 
     return ok(res, 'Login successful', { portalAccessGranted: true, token, user: safeUser, kycStatus, franchise });
