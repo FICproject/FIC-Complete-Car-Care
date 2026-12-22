@@ -36,39 +36,51 @@ function ScreenHeader({ title, onBack }) {
   );
 }
 
-export function FranchiseEmergencyScreen({ bookings = [], onBack }) {
-  const emergencyList = bookings.filter(
-    (b) =>
-      (b.service || '').toLowerCase().includes('towing') ||
-      (b.service || '').toLowerCase().includes('battery') ||
-      (b.service || '').toLowerCase().includes('puncture') ||
-      (b.service || '').toLowerCase().includes('fuel')
-  );
-  const items = emergencyList.length > 0 ? emergencyList : bookings.slice(0, 2);
-
+export function FranchiseEmergencyScreen({ emergencies = [], onAssignEmergency, onBack }) {
   return (
     <View style={styles.container}>
       <ScreenHeader title="Emergency Bookings" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {items.map((b) => (
-          <View key={b.id} style={[styles.card, { borderLeftWidth: 4, borderLeftColor: '#DC2626' }]}>
-            <View style={styles.rowBetween}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <AlertTriangle size={16} color="#DC2626" strokeWidth={2} />
-                <Text style={styles.cardTitle}>#{b.id} • {b.service}</Text>
-              </View>
-              <Text style={styles.amount}>₹{b.amount}</Text>
-            </View>
-            <Text style={styles.subText}>{b.customer} • {b.vehicle}</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <MapPin size={14} color={COLORS.textSecondary} />
-              <Text style={styles.subText}>{b.address || 'Indiranagar, Bengaluru'}</Text>
-            </View>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: '#EA580C' }}>
-              Tech: {b.technician || 'Unassigned'} • {b.status}
-            </Text>
+        {emergencies.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.subText}>No emergency SOS bookings routed to your center right now.</Text>
           </View>
-        ))}
+        ) : (
+          emergencies.map((e) => {
+            const targetId = e.backendId || e.id;
+            const isAssigned = Boolean(e.assignedTechName || e.assignedTechId);
+            const isTerminal = ['resolved', 'completed', 'cancelled'].includes((e.status || '').toLowerCase());
+            return (
+              <View key={targetId} style={[styles.card, { borderLeftWidth: 4, borderLeftColor: '#DC2626' }]}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                    <AlertTriangle size={16} color="#DC2626" strokeWidth={2} />
+                    <Text style={styles.cardTitle}>#{e.id} • {e.issueType}</Text>
+                  </View>
+                  <Text style={styles.amount}>{(e.status || 'pending').replace(/_/g, ' ')}</Text>
+                </View>
+                <Text style={styles.subText}>{e.customer} • {e.vehicle}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <MapPin size={14} color={COLORS.textSecondary} />
+                  <Text style={styles.subText}>{e.locationText || e.pincode || 'Location pending'}</Text>
+                </View>
+                <View style={styles.rowBetween}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#EA580C' }}>
+                    Tech: {e.assignedTechName || 'Unassigned'}
+                  </Text>
+                  {!isAssigned && !isTerminal && onAssignEmergency ? (
+                    <TouchableOpacity
+                      style={{ backgroundColor: '#EA580C', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 }}
+                      onPress={() => onAssignEmergency(targetId, e.id)}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>Assign Tech</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })
+        )}
       </ScrollView>
     </View>
   );
@@ -156,45 +168,63 @@ export function FranchiseCustomersScreen({ bookings = [], onBack }) {
   );
 }
 
-export function FranchiseInventoryScreen({ onBack }) {
-  const [items] = useState([
-    { id: 'INV-1', name: 'Synthetic Engine Oil (5W-30)', stock: 18, unit: 'Liters', low: false },
-    { id: 'INV-2', name: 'OEM Oil Filter', stock: 4, unit: 'Units', low: true },
-    { id: 'INV-3', name: 'Brake Pad Set (Front)', stock: 9, unit: 'Sets', low: false },
-    { id: 'INV-4', name: 'AC Refrigerant R134a', stock: 3, unit: 'Cylinders', low: true },
-  ]);
-
+export function FranchiseInventoryScreen({ inventory = [], onBack }) {
   return (
     <View style={styles.container}>
       <ScreenHeader title="Inventory" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {items.map((item) => (
-          <View key={item.id} style={styles.card}>
-            <View style={styles.rowBetween}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View style={[styles.iconBox, { backgroundColor: item.low ? '#FEF2F2' : '#ECFDF5' }]}>
-                  <Package size={18} color={item.low ? '#DC2626' : '#059669'} strokeWidth={2} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{item.name}</Text>
-                  <Text style={styles.subText}>Stock: {item.stock} {item.unit}</Text>
-                </View>
-              </View>
-              <View style={[styles.badge, { backgroundColor: item.low ? '#FEF2F2' : '#ECFDF5' }]}>
-                <Text style={{ fontSize: 11, fontWeight: '800', color: item.low ? '#DC2626' : '#059669' }}>
-                  {item.low ? 'Low Stock' : 'In Stock'}
-                </Text>
-              </View>
-            </View>
+        {inventory.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.subText}>No inventory records found for your center.</Text>
           </View>
-        ))}
+        ) : (
+          inventory.map((raw) => {
+            const stock = Number(raw.stock ?? raw.quantity ?? 0);
+            const minStock = Number(raw.minStock ?? raw.reorderLevel ?? 5);
+            const low = stock <= minStock;
+            return (
+              <View key={raw._id || raw.id} style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                    <View style={[styles.iconBox, { backgroundColor: low ? '#FEF2F2' : '#ECFDF5' }]}>
+                      <Package size={18} color={low ? '#DC2626' : '#059669'} strokeWidth={2} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle}>{raw.productName || raw.name}</Text>
+                      <Text style={styles.subText}>Stock: {stock} {raw.unit || 'Units'}</Text>
+                    </View>
+                  </View>
+                  <View style={[styles.badge, { backgroundColor: low ? '#FEF2F2' : '#ECFDF5' }]}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: low ? '#DC2626' : '#059669' }}>
+                      {low ? 'Low Stock' : 'In Stock'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            );
+          })
+        )}
       </ScrollView>
     </View>
   );
 }
 
-export function FranchiseReportsScreen({ bookings = [], onBack }) {
-  const completed = bookings.filter((b) => b.status === 'Completed').length;
+export function FranchiseReportsScreen({ bookings = [], reports = null, onBack }) {
+  const totalBookings = Number(reports?.kpis?.totalBookings ?? bookings.length);
+  const completed = Number(
+    reports?.kpis?.completedJobs ??
+      bookings.filter((b) => b.status === 'Completed' || ['completed', 'delivered', 'qc_approved'].includes(b.rawStatus)).length
+  );
+  const completionRate =
+    reports?.completionRate !== undefined
+      ? `${reports.completionRate}%`
+      : totalBookings > 0
+      ? `${Math.round((completed / totalBookings) * 100)}%`
+      : '0%';
+  const cancellationRate = reports?.cancellationRate !== undefined ? `${reports.cancellationRate}%` : '0%';
+  const avgTicket = Number(reports?.avgTicketSize || 0).toLocaleString('en-IN');
+  const procurementSpend = Number(reports?.totalProcurementSpend || 0).toLocaleString('en-IN');
+
   return (
     <View style={styles.container}>
       <ScreenHeader title="Reports & Analytics" onBack={onBack} />
@@ -206,17 +236,25 @@ export function FranchiseReportsScreen({ bookings = [], onBack }) {
             </View>
             <View>
               <Text style={styles.cardTitle}>Monthly Performance</Text>
-              <Text style={styles.subText}>Total Bookings: {bookings.length} • Completed: {completed}</Text>
+              <Text style={styles.subText}>Total Bookings: {totalBookings} • Completed: {completed}</Text>
             </View>
           </View>
           <View style={styles.divider} />
           <View style={styles.rowBetween}>
-            <Text style={styles.subText}>On-Time SLA</Text>
-            <Text style={{ fontSize: 14, fontWeight: '800', color: '#059669' }}>98%</Text>
+            <Text style={styles.subText}>Completion Rate</Text>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: '#059669' }}>{completionRate}</Text>
           </View>
           <View style={styles.rowBetween}>
-            <Text style={styles.subText}>Customer Satisfaction</Text>
-            <Text style={{ fontSize: 14, fontWeight: '800', color: '#EA580C' }}>4.9 / 5.0</Text>
+            <Text style={styles.subText}>Cancellation Rate</Text>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: '#DC2626' }}>{cancellationRate}</Text>
+          </View>
+          <View style={styles.rowBetween}>
+            <Text style={styles.subText}>Avg. Ticket Size</Text>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: '#EA580C' }}>₹{avgTicket}</Text>
+          </View>
+          <View style={styles.rowBetween}>
+            <Text style={styles.subText}>Procurement Spend</Text>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>₹{procurementSpend}</Text>
           </View>
         </View>
       </ScrollView>
@@ -234,24 +272,30 @@ export function FranchiseNotificationsScreen({ notifications = [], onMarkAllRead
             <Text style={{ fontSize: 12, fontWeight: '700', color: '#EA580C' }}>Mark All as Read</Text>
           </TouchableOpacity>
         )}
-        {notifications.map((n) => (
-          <TouchableOpacity
-            key={n.id}
-            onPress={() => onMarkRead && onMarkRead(n.id)}
-            style={[styles.card, !n.read && { borderColor: '#FDBA74', backgroundColor: '#FFF7ED' }]}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <View style={[styles.iconBox, { backgroundColor: '#FFF7ED' }]}>
-                <Bell size={18} color="#EA580C" strokeWidth={2} />
+        {notifications.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.subText}>You are all caught up — no notifications yet.</Text>
+          </View>
+        ) : (
+          notifications.map((n) => (
+            <TouchableOpacity
+              key={n.id}
+              onPress={() => onMarkRead && onMarkRead(n.id)}
+              style={[styles.card, !n.read && { borderColor: '#FDBA74', backgroundColor: '#FFF7ED' }]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={[styles.iconBox, { backgroundColor: '#FFF7ED' }]}>
+                  <Bell size={18} color="#EA580C" strokeWidth={2} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>{n.title}</Text>
+                  <Text style={styles.subText}>{n.desc}</Text>
+                  <Text style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>{n.time}</Text>
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>{n.title}</Text>
-                <Text style={styles.subText}>{n.desc}</Text>
-                <Text style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>{n.time}</Text>
-              </View>
-            </View>
-          </TouchableOpacity>
-        ))}
+            </TouchableOpacity>
+          ))
+        )}
       </ScrollView>
     </View>
   );

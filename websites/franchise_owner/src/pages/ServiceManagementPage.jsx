@@ -16,6 +16,7 @@ import {
   Eye,
   Image as ImageIcon,
 } from 'lucide-react';
+import { franchiseRealtime } from '../services/realtime.js';
 
 const API_BASE = '/api/v1';
 
@@ -90,6 +91,10 @@ export function ServiceManagementPage() {
 
   useEffect(() => {
     loadData();
+    const unsub = franchiseRealtime.subscribe('service:updated', () => {
+      loadData();
+    });
+    return () => unsub();
   }, [loadData]);
 
   const resetUploadState = () => {

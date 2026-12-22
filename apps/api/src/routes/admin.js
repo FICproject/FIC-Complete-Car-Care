@@ -397,6 +397,51 @@ router.post('/staff', authorizeRoles('admin', 'franchise_owner'), async (req, re
   }
 });
 
+// Edit staff/technician details or availability
+router.patch('/staff/:id', authorizeRoles('admin', 'franchise_owner'), async (req, res) => {
+  try {
+    const target = await User.findById(req.params.id);
+    if (!target) return fail(res, 'Staff member not found', 404);
+    if (req.user.role === 'franchise_owner') {
+      if (target.role !== 'technician') {
+        return fail(res, 'Forbidden: Franchise owners can only edit technician accounts', 403);
+      }
+      if (!req.user.franchiseId || String(target.franchiseId) !== String(req.user.franchiseId)) {
+        return fail(res, 'Forbidden: This technician belongs to another franchise', 403);
+      }
+    }
+    const body = req.body || {};
+    if (typeof body.name === 'string' && body.name.trim().length >= 2) target.name = body.name.trim().slice(0, 80);
+    if (typeof body.phone === 'string' && /^[6-9]\d{9}$/.test(body.phone.replace(/\D/g, '').slice(-10))) {
+      target.phone = body.phone.replace(/\D/g, '').slice(-10);
+    }
+    if (typeof body.designation === 'string') target.designation = body.designation.trim().slice(0, 80);
+    if (typeof body.workShift === 'string') target.workShift = body.workShift.trim().slice(0, 60);
+    if (typeof body.payoutUpiId === 'string') target.payoutUpiId = body.payoutUpiId.trim().slice(0, 80);
+    if (Array.isArray(body.skills)) target.skills = body.skills.map((s) => String(s).trim()).filter(Boolean).slice(0, 20);
+    if (body.experienceYears !== undefined && Number.isFinite(Number(body.experienceYears))) {
+      target.experienceYears = Math.max(0, Math.min(50, Number(body.experienceYears)));
+    }
+    if (typeof body.isOnDuty === 'boolean') target.isOnDuty = body.isOnDuty;
+    if (typeof body.availability === 'string') {
+      target.isOnDuty = body.availability.toLowerCase() !== 'off duty' && body.availability.toLowerCase() !== 'offline';
+    }
+    await target.save();
+    const safe = target.toObject();
+    delete safe.passwordHash;
+    emitRealtimeEvent({
+      event: 'technician:updated',
+      data: safe,
+      userIds: [target._id],
+      franchiseIds: target.franchiseId ? [target.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    return ok(res, 'Staff profile updated', safe);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 // User Governance: Suspend / Reactivate / Dismiss
 // Admin: supervisors, franchise owners, customers, technicians
 // Franchise Owner: strictly technicians assigned to their own franchiseId

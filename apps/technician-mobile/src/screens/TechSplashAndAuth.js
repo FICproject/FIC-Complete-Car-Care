@@ -21,9 +21,13 @@ import {
   CheckSquare,
   Square,
   CheckCircle2,
+  User,
+  Phone,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
 import { TechDialog } from '../components/TechDialog';
+import { loginApi } from '../services/api';
 
 const SPLASH_BG = { uri: 'tech_splash_bg' };
 const LOGIN_BG = { uri: 'tech_login_bg' };
@@ -75,28 +79,59 @@ export function TechSplashScreen({ onContinue }) {
   );
 }
 
-export function TechLoginScreen({ onLogin }) {
-  const [email, setEmail] = useState('rajesh.tech@cccp.in');
-  const [password, setPassword] = useState('123456');
+export function TechLoginScreen({ onLogin, initialError = '' }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [resetSent, setResetSent] = useState(false);
-  const [dialog, setDialog] = useState({ visible: false, title: '', message: '', type: 'error' });
+  const [dialog, setDialog] = useState({
+    visible: Boolean(initialError),
+    title: 'Session Notice',
+    message: initialError || '',
+    type: 'error',
+  });
 
-  const handleLogin = () => {
+  useEffect(() => {
+    if (initialError) {
+      setDialog({ visible: true, title: 'Session Notice', message: initialError, type: 'error' });
+    }
+  }, [initialError]);
+
+  const handleLogin = async () => {
+    if (submitting) return;
     if (!email.trim() || !password.trim()) {
-      setDialog({ visible: true, title: 'Invalid Login Credentials', message: 'Please enter your Email Address and Password.', type: 'error' });
+      setDialog({ visible: true, title: 'Invalid Login Credentials', message: 'Please enter your Email Address / Mobile Number and Password.', type: 'error' });
       return;
     }
-    onLogin({
-      name: 'Rajesh Kumar',
-      mobile: '9876543210',
-      email: email.trim(),
-      specialization: 'Engine, AC & Roadside',
-      rating: '4.9',
-    });
+    setSubmitting(true);
+    try {
+      const res = await loginApi(email.trim(), password);
+      const token = res?.data?.token || res?.token;
+      const loggedUser = res?.data?.user || res?.user;
+      if (!token || !loggedUser) {
+        throw new Error('Unexpected login response from server.');
+      }
+      if (loggedUser.role && loggedUser.role !== 'technician') {
+        throw new Error('This app is reserved for approved CCCP Technician accounts.');
+      }
+      if (loggedUser.isActive === false || String(loggedUser.status || '').toLowerCase() === 'suspended') {
+        throw new Error('Your technician account is suspended or inactive. Contact Admin.');
+      }
+      await onLogin(loggedUser, token, rememberMe);
+    } catch (err) {
+      setDialog({
+        visible: true,
+        title: 'Login Failed',
+        message: err?.message || 'Unable to sign in. Please verify your credentials.',
+        type: 'error',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleSendReset = () => {
@@ -132,7 +167,7 @@ export function TechLoginScreen({ onLogin }) {
               <View style={{ backgroundColor: 'rgba(16, 185, 129, 0.15)', borderWidth: 1, borderColor: '#10B981', borderRadius: 12, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <CheckCircle2 size={20} color="#10B981" />
                 <Text style={{ color: '#FFFFFF', fontSize: 13, flex: 1 }}>
-                  Reset link sent to {resetEmail}. Please check your inbox.
+                  Password reset requests for technician accounts are handled by your Franchise Owner or Admin desk. Please contact support for {resetEmail}.
                 </Text>
               </View>
             ) : (
@@ -221,10 +256,11 @@ export function TechLoginScreen({ onLogin }) {
             </View>
 
             <TouchableOpacity
-              style={{ backgroundColor: '#E5091B', borderRadius: 12, height: 48, alignItems: 'center', justifyContent: 'center', marginTop: 6 }}
+              style={{ backgroundColor: '#E5091B', borderRadius: 12, height: 48, alignItems: 'center', justifyContent: 'center', marginTop: 6, opacity: submitting ? 0.7 : 1 }}
+              disabled={submitting}
               onPress={handleLogin}
             >
-              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>Login</Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>{submitting ? 'Signing in...' : 'Login'}</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -261,9 +297,9 @@ export function TechRegisterScreen({ onRegisterSuccess, onBackToLogin }) {
     }
     setRegDialog({
       visible: true,
-      title: 'Registration Submitted',
-      message: 'Your technician account is ready. Please sign in.',
-      type: 'success',
+      title: 'Approval Required',
+      message: 'Technician accounts are created and approved by your Franchise Owner or CCCP Admin. Once approved, sign in with your registered email or mobile number.',
+      type: 'info',
       onConfirm: () => {
         setRegDialog((d) => ({ ...d, visible: false }));
         onRegisterSuccess();
@@ -309,6 +345,13 @@ export function TechRegisterScreen({ onRegisterSuccess, onBackToLogin }) {
           </TouchableOpacity>
         </View>
       </ScrollView>
+      <TechDialog
+        visible={regDialog.visible}
+        title={regDialog.title}
+        message={regDialog.message}
+        type={regDialog.type}
+        onConfirm={regDialog.onConfirm || (() => setRegDialog((d) => ({ ...d, visible: false })))}
+      />
     </SafeAreaView>
   );
 }

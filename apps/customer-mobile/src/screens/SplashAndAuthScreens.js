@@ -86,17 +86,26 @@ export function SplashScreen({ onContinue }) {
 }
 
 export function LoginScreen({ onLogin, onRegisterPress, onForgotPasswordPress }) {
-  const [mobile, setMobile] = useState('9876543210');
-  const [password, setPassword] = useState('password123');
+  const [mobile, setMobile] = useState('');
+  const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
+    if (submitting) return;
     if (!mobile.trim() || !password.trim()) {
-      Alert.alert('Validation', 'Please enter Mobile Number and Password.');
+      Alert.alert('Validation', 'Please enter Mobile Number / Email and Password.');
       return;
     }
-    onLogin({ mobile: mobile.trim(), name: 'Balamurugan' });
+    setSubmitting(true);
+    try {
+      await onLogin({ identifier: mobile.trim(), mobile: mobile.trim(), password: password.trim(), remember });
+    } catch (err) {
+      Alert.alert('Login Failed', err?.message || 'Invalid credentials. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -265,7 +274,7 @@ export function RegisterScreen({ onRegisterSuccess, onLoginPress }) {
     }
   };
 
-  const handleCompleteRegistration = () => {
+  const handleCompleteRegistration = async () => {
     if (submitting) return;
     const nextErrors = {};
     if (!houseNo.trim()) nextErrors.houseNo = 'House / Door Number is required.';
@@ -279,24 +288,24 @@ export function RegisterScreen({ onRegisterSuccess, onLoginPress }) {
     if (Object.keys(nextErrors).length > 0) return;
 
     setSubmitting(true);
-    Alert.alert('Registration Successful', 'Your CCCP account has been created. Please login to continue.', [
-      {
-        text: 'OK',
-        onPress: () => {
-          setSubmitting(false);
-          onRegisterSuccess({
-            name: fullName.trim(),
-            mobile: mobile.trim(),
-            email: email.trim(),
-            address: `${houseNo.trim()}, ${street.trim()}, ${area.trim()}`,
-            city: city.trim(),
-            state: stateName.trim(),
-            pinCode: pinCode.trim(),
-            landmark: landmark.trim(),
-          });
-        },
-      },
-    ]);
+    try {
+      await onRegisterSuccess({
+        name: fullName.trim(),
+        mobile: mobile.trim(),
+        email: email.trim(),
+        password,
+        address: `${houseNo.trim()}, ${street.trim()}, ${area.trim()}`,
+        city: city.trim(),
+        state: stateName.trim(),
+        pinCode: pinCode.trim(),
+        landmark: landmark.trim(),
+      });
+      Alert.alert('Registration Successful', 'Your CCCP account has been created.');
+    } catch (err) {
+      Alert.alert('Registration Failed', err?.message || 'Unable to create account. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (

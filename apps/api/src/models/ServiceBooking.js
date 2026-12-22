@@ -47,8 +47,11 @@ const serviceBookingSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: [
+        'awaiting_payment',
         'booked',
+        'confirmed',
         'assigned',
+        'accepted',
         'in_progress',
         'qc_pending',
         'rework_required',
@@ -60,6 +63,22 @@ const serviceBookingSchema = new mongoose.Schema(
     },
     beforePhotoUrl: { type: String, default: '' },
     afterPhotoUrl: { type: String, default: '' },
+    completionPhotos: { type: [String], default: [] },
+    completionNotes: { type: String, default: '' },
+    completionLocation: {
+      latitude: { type: Number, default: null },
+      longitude: { type: Number, default: null },
+      address: { type: String, default: '' },
+      capturedAt: { type: Date, default: null },
+    },
+    techPayoutAmount: { type: Number, default: 0 },
+    techPayoutStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'paid'],
+      default: 'pending',
+    },
+    techPayoutPaidAt: { type: Date, default: null },
+    techPayoutTxnId: { type: String, default: '' },
     qcChecklist: {
       exteriorWash: { type: Boolean, default: false },
       interiorVac: { type: Boolean, default: false },
@@ -84,9 +103,14 @@ const serviceBookingSchema = new mongoose.Schema(
       supervisorReply: { type: String, default: '' },
       resolvedAt: { type: Date },
     },
+    acceptedAt: { type: Date },
     startedAt: { type: Date },
     completedAt: { type: Date },
     deliveredAt: { type: Date },
+    cancellationReason: { type: String, default: '' },
+    cancelledBy: { type: String, default: '' },
+    cancelledAt: { type: Date },
+    idempotencyKey: { type: String, default: '', index: true },
   },
   { timestamps: true }
 );

@@ -86,7 +86,7 @@ export function TechRequestsPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
-                  {r.rawStatus === 'assigned' && (
+                  {(r.rawStatus === 'assigned' || r.rawStatus === 'dispatched') && (
                     <button
                       type="button"
                       disabled={busyId === r.id}
@@ -101,7 +101,7 @@ export function TechRequestsPage() {
                       className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#109B76] text-white text-xs font-semibold disabled:opacity-60"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      {busyId === r.id ? 'Starting...' : 'Accept & Start'}
+                      {busyId === r.id ? 'Accepting...' : 'Accept Job'}
                     </button>
                   )}
                   <Link
@@ -264,8 +264,8 @@ export function TechJobsPage() {
 
 export function TechJobDetailsPage() {
   const { id } = useParams();
-  const { state, startJob, submitEstimate, submitQc, submitInsuranceReferral, generateReport } = useTech();
-  const job = state.jobs.find((j) => j.id === id || j.backendId === id) || state.jobs[0];
+  const { state, acceptJob, startJob, submitEstimate, submitQc, submitInsuranceReferral, generateReport } = useTech();
+  const job = state.jobs.find((j) => j.id === id || j.backendId === id) || null;
 
   const [qcNotes, setQcNotes] = useState(job?.qcNotes || '');
   const [checklist, setChecklist] = useState([
@@ -306,6 +306,18 @@ export function TechJobDetailsPage() {
     setTimeout(() => setFeedback({ type: '', message: '' }), 5000);
   };
 
+  const handleAccept = async () => {
+    setBusyAction('accept');
+    try {
+      await acceptJob(job.backendId || job.id);
+      showMsg('success', 'Job accepted! Customer and Franchise Owner now see status Accepted.');
+    } catch (err) {
+      showMsg('error', err?.message || 'Unable to accept job.');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   const handleStart = async () => {
     setBusyAction('start');
     try {
@@ -317,6 +329,13 @@ export function TechJobDetailsPage() {
       setBusyAction('');
     }
   };
+
+  const mapsUrl =
+    job.latitude !== null && job.latitude !== undefined && job.longitude !== null && job.longitude !== undefined
+      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${job.latitude},${job.longitude}`)}`
+      : job.address
+      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(job.address)}`
+      : '';
 
   const handleAddEstimate = async (e) => {
     e.preventDefault();
@@ -409,15 +428,35 @@ export function TechJobDetailsPage() {
             <span className="px-3.5 py-1.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm font-medium">
               {job.status}
             </span>
-            {job.rawStatus === 'assigned' && (
+            {(job.rawStatus === 'assigned' || job.rawStatus === 'dispatched') && (
+              <button
+                type="button"
+                disabled={busyAction === 'accept'}
+                onClick={handleAccept}
+                className="px-4 py-2 rounded-xl bg-[#109B76] hover:bg-[#0d8565] disabled:opacity-60 text-white text-xs font-semibold"
+              >
+                {busyAction === 'accept' ? 'Accepting...' : 'Accept Job'}
+              </button>
+            )}
+            {!job.isEmergency && (job.rawStatus === 'assigned' || job.rawStatus === 'accepted') && (
               <button
                 type="button"
                 disabled={busyAction === 'start'}
                 onClick={handleStart}
-                className="px-4 py-2 rounded-xl bg-[#109B76] hover:bg-[#0d8565] disabled:opacity-60 text-white text-xs font-semibold"
+                className="px-4 py-2 rounded-xl bg-[#0B1F3A] hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold"
               >
                 {busyAction === 'start' ? 'Starting...' : 'Start Bay Service'}
               </button>
+            )}
+            {mapsUrl && (
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0B1F3A] text-xs font-semibold"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#109B76]" strokeWidth={1.75} /> Directions
+              </a>
             )}
             <button
               type="button"

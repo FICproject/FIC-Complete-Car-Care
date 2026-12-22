@@ -5,6 +5,7 @@ import { MembershipPlan, Membership, MembershipBooking, MembershipRedemption } f
 import { Vehicle } from '../models/Vehicle.js';
 import { Franchise } from '../models/Franchise.js';
 import { User } from '../models/User.js';
+import { emitRealtimeEvent } from '../services/realtime.js';
 
 const router = express.Router();
 
@@ -110,6 +111,7 @@ function pickPlanFields(body = {}) {
 router.post('/admin/membership-plans', verifyJWT, authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
     const plan = await MembershipPlan.create(pickPlanFields(req.body));
+    emitRealtimeEvent({ event: 'membership_plan:updated', data: plan, isPublic: true });
     return ok(res, 'Membership plan created', plan, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to create plan', 400);
@@ -120,6 +122,7 @@ router.put('/admin/membership-plans/:id', verifyJWT, authorizeRoles('admin', 'se
   try {
     const plan = await MembershipPlan.findByIdAndUpdate(req.params.id, pickPlanFields(req.body), { new: true });
     if (!plan) return fail(res, 'Membership plan not found', 404);
+    emitRealtimeEvent({ event: 'membership_plan:updated', data: plan, isPublic: true });
     return ok(res, 'Membership plan updated', plan);
   } catch (err) {
     return fail(res, err.message || 'Failed to update plan', 400);
@@ -132,6 +135,7 @@ router.patch('/admin/membership-plans/:id/status', verifyJWT, authorizeRoles('ad
     if (!plan) return fail(res, 'Membership plan not found', 404);
     plan.isActive = req.body.isActive !== undefined ? Boolean(req.body.isActive) : !plan.isActive;
     await plan.save();
+    emitRealtimeEvent({ event: 'membership_plan:updated', data: plan, isPublic: true });
     return ok(res, 'Plan status updated', plan);
   } catch (err) {
     return fail(res, err.message || 'Failed to update status', 400);
@@ -179,7 +183,12 @@ router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), asyn
     if (vehicleId) {
       const v = await Vehicle.findOne({ _id: vehicleId, ownerId: req.user._id }).lean();
       if (v) {
-        vehicleSnapshot = { brand: v.brand, model: v.model, regNumber: v.regNumber, fuelType: v.fuelType };
+        vehicleSnapshot = {
+          brand: v.make || v.brand || '',
+          model: v.model || '',
+          regNumber: v.registrationNumber || v.regNumber || '',
+          fuelType: v.fuelType || '',
+        };
       }
     }
 
@@ -219,6 +228,12 @@ router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), asyn
       status: 'Active',
     });
 
+    emitRealtimeEvent({
+      event: 'membership:updated',
+      data: created,
+      userIds: [req.user._id],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Membership activated', created, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to purchase membership', 500);
@@ -476,6 +491,13 @@ router.post('/membership-bookings/:id/approve', verifyJWT, authorizeRoles('servi
     booking.supervisorApproval = { status: 'Approved', reviewedBy: req.user._id, reviewedAt: new Date(), reason: '' };
     await booking.save();
 
+    emitRealtimeEvent({
+      event: 'membership:updated',
+      data: mem,
+      userIds: [booking.customerId],
+      franchiseIds: [booking.franchiseId],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Completion approved and 1 credit deducted', booking);
   } catch (err) {
     return fail(res, err.message || 'Failed to approve completion', 500);
@@ -522,6 +544,12 @@ router.patch('/admin/memberships/:id/status', verifyJWT, authorizeRoles('admin')
     mem.status = req.body.status || mem.status;
     mem.statusReason = String(req.body.reason || '').trim().slice(0, 300);
     await mem.save();
+    emitRealtimeEvent({
+      event: 'membership:updated',
+      data: mem,
+      userIds: [mem.customerId],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Membership status updated', mem);
   } catch (err) {
     return fail(res, err.message || 'Failed to update membership status', 500);

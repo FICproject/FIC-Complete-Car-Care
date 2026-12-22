@@ -26,7 +26,7 @@ export default function FranchiseProfileScreen({ user, onLogout }) {
       action: () =>
         setPopup({
           title: 'Center Notifications',
-          message: 'Push notifications and booking alerts are currently active for CCCP Hub - Indiranagar.',
+          message: `Push notifications and booking alerts are currently active for ${user?.shopName || 'your service center'}.`,
           icon: Bell,
           showCancel: false,
         }),
@@ -37,7 +37,7 @@ export default function FranchiseProfileScreen({ user, onLogout }) {
       action: () =>
         setPopup({
           title: 'Service Center License',
-          message: 'License ID: CCCP-BLR-IND-2026\nStatus: Active & Verified\nValid Until: 31 Dec 2027',
+          message: `License ID: ${user?.franchiseCode || user?.franchiseId || 'Pending'}\nStatus: ${user?.kycStatus === 'verified' ? 'Active & Verified' : (user?.kycStatus || 'Pending')}\nCity: ${user?.city || '—'}`,
           icon: ShieldCheck,
           showCancel: false,
         }),
@@ -67,9 +67,9 @@ export default function FranchiseProfileScreen({ user, onLogout }) {
             <Building2 size={28} color={COLORS.primary} strokeWidth={1.9} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{user?.franchiseName || 'CCCP Hub - Indiranagar'}</Text>
-            <Text style={styles.sub}>Owner: {user?.name || 'Suresh Menon'}</Text>
-            <Text style={styles.sub}>+91 {user?.mobile || '9876500001'}</Text>
+            <Text style={styles.name}>{user?.shopName || user?.franchiseName || 'CCCP Service Center'}</Text>
+            <Text style={styles.sub}>Owner: {user?.name || '—'}</Text>
+            <Text style={styles.sub}>{user?.phone || user?.mobile ? `+91 ${user.phone || user.mobile}` : user?.email || ''}</Text>
           </View>
         </View>
 

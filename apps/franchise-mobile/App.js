@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   SafeAreaView,
   View,
@@ -8,11 +8,35 @@ import {
   StatusBar,
   BackHandler,
   Modal,
-  Alert,
+  TextInput,
+  AppState,
 } from 'react-native';
 import { Home, Calendar, Users, Wallet, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
 import { initPushNotifications } from './src/services/pushNotificationService';
+import {
+  setOnUnauthorized,
+  loadStoredSession,
+  fetchProfileApi,
+  buildMobileUser,
+  logoutFranchiseApi,
+  fetchDashboardApi,
+  fetchBookingsApi,
+  fetchTechniciansApi,
+  fetchEmergencyBookingsApi,
+  fetchInventoryApi,
+  fetchSettlementsApi,
+  fetchReportsApi,
+  fetchNotificationsApi,
+  acceptBookingApi,
+  rejectBookingApi,
+  assignTechnicianApi,
+  updateTechnicianApi,
+  updateEmergencyStatusApi,
+  markNotificationReadApi,
+  markAllNotificationsReadApi,
+} from './src/services/api';
+import { franchiseRealtime } from './src/services/realtime';
 import { FranchiseDialog } from './src/components/FranchiseDialog';
 import {
   FranchiseSplashScreen,
@@ -22,10 +46,12 @@ import {
 import FranchiseDashboardScreen from './src/screens/FranchiseDashboardScreen';
 import FranchiseSidebarDrawer from './src/components/FranchiseSidebarDrawer';
 import FranchiseStoreScreen from './src/screens/FranchiseStoreScreen';
+import ServiceManagementScreen from './src/screens/ServiceManagementScreen';
 import {
   FranchiseEmergencyScreen,
   FranchiseVehiclesScreen,
   FranchiseCustomersScreen,
+  FranchiseInventoryScreen,
   FranchiseReportsScreen,
   FranchiseNotificationsScreen,
   FranchiseSettingsScreen,
@@ -37,7 +63,31 @@ import {
 } from './src/screens/FranchiseOperationsScreens';
 import FranchiseProfileScreen from './src/screens/FranchiseProfileScreen';
 
-const MAIN_SCREENS = ['Home', 'Bookings', 'Technicians', 'Revenue', 'Profile', 'Login'];
+const LIVE_SYNC_EVENTS = [
+  'booking:created',
+  'booking:updated',
+  'booking:accepted',
+  'booking:rejected',
+  'booking:cancelled',
+  'job:assigned',
+  'job:accepted',
+  'job:started',
+  'job:updated',
+  'job:completed',
+  'job:status_changed',
+  'emergency:created',
+  'emergency:assigned',
+  'emergency:updated',
+  'service:updated',
+  'inventory:updated',
+  'order:created',
+  'order:updated',
+  'payment:completed',
+  'payout:updated',
+  'franchise:updated',
+  'technician:updated',
+  'notification:created',
+];
 
 export default function App() {
   const [screen, setScreen] = useState('Splash');
@@ -45,51 +95,20 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [exitModalVisible, setExitModalVisible] = useState(false);
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [rejectModal, setRejectModal] = useState({ visible: false, bookingId: '', code: '', reason: '' });
   const [appDialog, setAppDialog] = useState({ visible: false, title: '', message: '', type: 'info' });
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [notifications, setNotifications] = useState([
-    { id: 'N1', title: 'New Booking #CCCP9042', desc: 'Battery Jump Start requested by Priya Nair', time: '5 mins ago', read: false, target: 'Bookings' },
-    { id: 'N2', title: 'Low Stock Alert', desc: 'OEM Oil Filter stock is below 5 units', time: '1 hr ago', read: false, target: 'Inventory' },
-    { id: 'N3', title: 'Payment Received', desc: '₹1,999 settled for #CCCP9040', time: '2 hrs ago', read: true, target: 'Revenue' },
-  ]);
-  const markAllRead = () => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  const markRead = (id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
 
-  const [bookings, setBookings] = useState([
-    {
-      id: 'CCCP9041',
-      service: 'Periodic Maintenance',
-      customer: 'Arun Sharma',
-      vehicle: 'KA 01 AB 1234',
-      technician: 'Rajesh Kumar',
-      amount: '3,999',
-      status: 'In Progress',
-    },
-    {
-      id: 'CCCP9042',
-      service: 'Battery Jump Start',
-      customer: 'Priya Nair',
-      vehicle: 'KA 05 MN 9876',
-      technician: '',
-      amount: '499',
-      status: 'Pending',
-    },
-    {
-      id: 'CCCP9043',
-      service: 'AC Service',
-      customer: 'Vikram Rao',
-      vehicle: 'KA 03 CD 5544',
-      technician: 'Karthik S',
-      amount: '1,999',
-      status: 'Completed',
-    },
-  ]);
+  const [notifications, setNotifications] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [technicians, setTechnicians] = useState([]);
+  const [emergencies, setEmergencies] = useState([]);
+  const [inventory, setInventory] = useState([]);
+  const [settlements, setSettlements] = useState([]);
+  const [dashboardKpis, setDashboardKpis] = useState(null);
+  const [reports, setReports] = useState(null);
 
-  const [technicians, setTechnicians] = useState([
-    { id: 't1', name: 'Rajesh Kumar', skills: 'Engine, AC & Roadside', rating: '4.9', available: true },
-    { id: 't2', name: 'Karthik S', skills: 'Brakes & Electrical', rating: '4.8', available: true },
-    { id: 't3', name: 'Manoj Gowda', skills: 'Detailing & Tyres', rating: '4.7', available: false },
-  ]);
+  const refreshTimerRef = useRef(null);
 
   const navigate = (nextScreen, resetHistory = false) => {
     if (resetHistory) {
@@ -110,6 +129,134 @@ export default function App() {
     return false;
   };
 
+  const clearSessionState = useCallback(() => {
+    franchiseRealtime.disconnect();
+    setUser(null);
+    setNotifications([]);
+    setBookings([]);
+    setTechnicians([]);
+    setEmergencies([]);
+    setInventory([]);
+    setSettlements([]);
+    setDashboardKpis(null);
+    setReports(null);
+  }, []);
+
+  const refreshLiveData = useCallback(async () => {
+    const [
+      dashRes,
+      bkRes,
+      techRes,
+      emgRes,
+      invRes,
+      settleRes,
+      repRes,
+      notifRes,
+    ] = await Promise.allSettled([
+      fetchDashboardApi(),
+      fetchBookingsApi(),
+      fetchTechniciansApi(),
+      fetchEmergencyBookingsApi(),
+      fetchInventoryApi(),
+      fetchSettlementsApi(),
+      fetchReportsApi(),
+      fetchNotificationsApi(),
+    ]);
+
+    if (dashRes.status === 'fulfilled' && dashRes.value?.kpis) {
+      setDashboardKpis(dashRes.value.kpis);
+    }
+    if (bkRes.status === 'fulfilled') {
+      setBookings(Array.isArray(bkRes.value) ? bkRes.value : []);
+    }
+    if (techRes.status === 'fulfilled') {
+      setTechnicians(Array.isArray(techRes.value) ? techRes.value : []);
+    }
+    if (emgRes.status === 'fulfilled') {
+      setEmergencies(Array.isArray(emgRes.value) ? emgRes.value : []);
+    }
+    if (invRes.status === 'fulfilled') {
+      setInventory(Array.isArray(invRes.value) ? invRes.value : []);
+    }
+    if (settleRes.status === 'fulfilled') {
+      setSettlements(Array.isArray(settleRes.value) ? settleRes.value : []);
+    }
+    if (repRes.status === 'fulfilled' && repRes.value) {
+      setReports(repRes.value);
+    }
+    if (notifRes.status === 'fulfilled' && notifRes.value) {
+      setNotifications(Array.isArray(notifRes.value.items) ? notifRes.value.items : []);
+    }
+  }, []);
+
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      refreshLiveData();
+    }, 250);
+  }, [refreshLiveData]);
+
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      logoutFranchiseApi().catch(() => {});
+      clearSessionState();
+      setHistory([]);
+      setScreen('Login');
+    });
+    return () => setOnUnauthorized(null);
+  }, [clearSessionState]);
+
+  useEffect(() => {
+    let active = true;
+    loadStoredSession()
+      .then(async (session) => {
+        if (!active || !session?.token) return;
+        try {
+          const profileData = await fetchProfileApi();
+          const u = profileData?.user || session.user;
+          const fr = profileData?.franchise || session.franchise;
+          if (!u || u.role !== 'franchise_owner') return;
+          const kyc = fr?.kycStatus || u?.kycStatus || 'verified';
+          if (kyc !== 'verified') return;
+          if (!active) return;
+          setUser(buildMobileUser(u, fr, session.token));
+          setHistory([]);
+          setScreen('Home');
+        } catch {
+          await logoutFranchiseApi().catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user?.token) {
+      franchiseRealtime.disconnect();
+      return undefined;
+    }
+
+    refreshLiveData();
+    franchiseRealtime.connect(user.token);
+    const unsubs = LIVE_SYNC_EVENTS.map((evt) => franchiseRealtime.subscribe(evt, scheduleRefresh));
+    const unsubResync = franchiseRealtime.onResync(scheduleRefresh);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        franchiseRealtime.connect(user.token);
+        scheduleRefresh();
+      }
+    });
+
+    return () => {
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      unsubs.forEach((fn) => fn());
+      unsubResync();
+      appStateSub.remove();
+    };
+  }, [user?.token, refreshLiveData, scheduleRefresh]);
+
   useEffect(() => {
     let cleanup = () => {};
     initPushNotifications((data) => {
@@ -124,6 +271,10 @@ export default function App() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (drawerOpen) {
         setDrawerOpen(false);
+        return true;
+      }
+      if (rejectModal.visible) {
+        setRejectModal({ visible: false, bookingId: '', code: '', reason: '' });
         return true;
       }
       if (exitModalVisible) {
@@ -143,28 +294,165 @@ export default function App() {
       return true;
     });
     return () => sub.remove();
-  }, [screen, history, drawerOpen, exitModalVisible, logoutModalVisible]);
+  }, [screen, history, drawerOpen, rejectModal.visible, exitModalVisible, logoutModalVisible]);
 
-  const handleAssignTech = (bookingId) => {
-    const online = technicians.find((t) => t.available);
-    if (!online) {
+  const markAllRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await markAllNotificationsReadApi();
+    } catch {
+      refreshLiveData();
+    }
+  };
+
+  const markRead = async (id) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    try {
+      await markNotificationReadApi(id);
+    } catch {
+      refreshLiveData();
+    }
+  };
+
+  const handleAcceptBooking = async (bookingId, displayCode) => {
+    try {
+      await acceptBookingApi(bookingId);
       setAppDialog({
         visible: true,
-        title: 'No Technician Online',
-        message: 'Please mark a technician online first.',
+        title: 'Booking Accepted',
+        message: `Booking #${displayCode || bookingId} is now confirmed.`,
+        type: 'success',
+      });
+      await refreshLiveData();
+    } catch (err) {
+      setAppDialog({
+        visible: true,
+        title: 'Accept Failed',
+        message: err?.message || 'Could not accept booking.',
+        type: 'error',
+      });
+    }
+  };
+
+  const openRejectModal = (bookingId, displayCode) => {
+    setRejectModal({ visible: true, bookingId, code: displayCode || bookingId, reason: '' });
+  };
+
+  const confirmRejectBooking = async () => {
+    const trimmed = rejectModal.reason.trim();
+    if (trimmed.length < 3) {
+      setAppDialog({
+        visible: true,
+        title: 'Reason Required',
+        message: 'Please provide a rejection reason (at least 3 characters).',
         type: 'error',
       });
       return;
     }
-    setBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, technician: online.name, status: 'In Progress' } : b))
-    );
-    setAppDialog({
-      visible: true,
-      title: 'Technician Assigned',
-      message: `${online.name} assigned to #${bookingId}.`,
-      type: 'success',
-    });
+    const { bookingId, code } = rejectModal;
+    setRejectModal({ visible: false, bookingId: '', code: '', reason: '' });
+    try {
+      await rejectBookingApi(bookingId, trimmed);
+      setAppDialog({
+        visible: true,
+        title: 'Booking Rejected',
+        message: `Booking #${code} has been cancelled and the customer was notified.`,
+        type: 'info',
+      });
+      await refreshLiveData();
+    } catch (err) {
+      setAppDialog({
+        visible: true,
+        title: 'Reject Failed',
+        message: err?.message || 'Could not reject booking.',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleAssignTech = async (bookingId, displayCode) => {
+    const online = technicians.find((t) => t.isActive && t.available);
+    if (!online) {
+      setAppDialog({
+        visible: true,
+        title: 'No Technician Online',
+        message: 'Please mark an active technician online first.',
+        type: 'error',
+      });
+      return;
+    }
+    try {
+      await assignTechnicianApi(bookingId, online.id);
+      setAppDialog({
+        visible: true,
+        title: 'Technician Assigned',
+        message: `${online.name} assigned to #${displayCode || bookingId}.`,
+        type: 'success',
+      });
+      await refreshLiveData();
+    } catch (err) {
+      setAppDialog({
+        visible: true,
+        title: 'Assignment Failed',
+        message: err?.message || 'Could not assign technician.',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleToggleTech = async (techId, nextOnDuty) => {
+    try {
+      await updateTechnicianApi(techId, { isOnDuty: nextOnDuty });
+      await refreshLiveData();
+    } catch (err) {
+      setAppDialog({
+        visible: true,
+        title: 'Update Failed',
+        message: err?.message || 'Could not update technician status.',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleAssignEmergency = async (ticketId, displayCode) => {
+    const online = technicians.find((t) => t.isActive && t.available);
+    if (!online) {
+      setAppDialog({
+        visible: true,
+        title: 'No Technician Online',
+        message: 'Please mark an active technician online first.',
+        type: 'error',
+      });
+      return;
+    }
+    try {
+      await updateEmergencyStatusApi(ticketId, {
+        status: 'assigned',
+        assignedTechId: online.id,
+        assignedTechName: online.name,
+      });
+      setAppDialog({
+        visible: true,
+        title: 'Emergency Assigned',
+        message: `${online.name} dispatched to emergency #${displayCode || ticketId}.`,
+        type: 'success',
+      });
+      await refreshLiveData();
+    } catch (err) {
+      setAppDialog({
+        visible: true,
+        title: 'Dispatch Failed',
+        message: err?.message || 'Could not assign emergency ticket.',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleLogout = async () => {
+    setLogoutModalVisible(false);
+    await logoutFranchiseApi().catch(() => {});
+    clearSessionState();
+    navigate('Login', true);
   };
 
   if (screen === 'Splash') {
@@ -203,6 +491,7 @@ export default function App() {
     );
   }
 
+  const unreadCount = notifications.filter((n) => !n.read).length;
   const showBottomNav = Boolean(user) && !drawerOpen && !['Splash', 'Login', 'Register'].includes(screen);
 
   return (
@@ -219,29 +508,52 @@ export default function App() {
             user={user}
             bookings={bookings}
             technicians={technicians}
+            dashboardKpis={dashboardKpis}
             onNavigate={(next) => navigate(next)}
           />
         )}
         {screen === 'Bookings' && (
-          <FranchiseBookingsScreen bookings={bookings} onAssignTech={handleAssignTech} />
+          <FranchiseBookingsScreen
+            bookings={bookings}
+            onAcceptBooking={handleAcceptBooking}
+            onRejectBooking={openRejectModal}
+            onAssignTech={handleAssignTech}
+          />
         )}
         {screen === 'Technicians' && (
           <FranchiseTechniciansScreen
             technicians={technicians}
-            onToggleTech={(id) =>
-              setTechnicians((prev) => prev.map((t) => (t.id === id ? { ...t, available: !t.available } : t)))
-            }
+            onToggleTech={handleToggleTech}
           />
         )}
-        {screen === 'Revenue' && <FranchiseRevenueScreen />}
+        {screen === 'Revenue' && (
+          <FranchiseRevenueScreen
+            dashboardKpis={dashboardKpis}
+            bookings={bookings}
+            settlements={settlements}
+          />
+        )}
         {screen === 'Profile' && (
           <FranchiseProfileScreen user={user} onLogout={() => setLogoutModalVisible(true)} />
         )}
-        {screen === 'EmergencyBookings' && <FranchiseEmergencyScreen bookings={bookings} onBack={() => navigate('Home')} />}
+        {screen === 'EmergencyBookings' && (
+          <FranchiseEmergencyScreen
+            emergencies={emergencies}
+            technicians={technicians}
+            onAssignEmergency={handleAssignEmergency}
+            onBack={() => navigate('Home')}
+          />
+        )}
         {screen === 'Vehicles' && <FranchiseVehiclesScreen bookings={bookings} onBack={() => navigate('Home')} />}
         {screen === 'Customers' && <FranchiseCustomersScreen bookings={bookings} onBack={() => navigate('Home')} />}
         {screen === 'Inventory' && <FranchiseStoreScreen user={user} onBack={() => navigate('Home')} />}
-        {screen === 'Reports' && <FranchiseReportsScreen bookings={bookings} onBack={() => navigate('Home')} />}
+        {screen === 'CenterInventory' && <FranchiseInventoryScreen inventory={inventory} onBack={() => navigate('Home')} />}
+        {screen === 'ServiceManagement' && (
+          <ServiceManagementScreen token={user?.token} onBack={() => navigate('Home')} />
+        )}
+        {screen === 'Reports' && (
+          <FranchiseReportsScreen bookings={bookings} reports={reports} onBack={() => navigate('Home')} />
+        )}
         {screen === 'Notifications' && (
           <FranchiseNotificationsScreen
             notifications={notifications}
@@ -280,6 +592,39 @@ export default function App() {
         </View>
       )}
 
+      <Modal
+        visible={rejectModal.visible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRejectModal({ visible: false, bookingId: '', code: '', reason: '' })}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Reject Booking #{rejectModal.code}</Text>
+            <Text style={styles.modalMessage}>Enter a clear reason to share with the customer.</Text>
+            <TextInput
+              style={styles.rejectInput}
+              value={rejectModal.reason}
+              onChangeText={(txt) => setRejectModal((m) => ({ ...m, reason: txt }))}
+              placeholder="e.g. Bay unavailable for selected slot"
+              placeholderTextColor={COLORS.textSecondary}
+              multiline
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setRejectModal({ visible: false, bookingId: '', code: '', reason: '' })}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalConfirmBtn} onPress={confirmRejectBooking}>
+                <Text style={styles.modalConfirmText}>Reject</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={exitModalVisible} transparent animationType="fade" onRequestClose={() => setExitModalVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
@@ -312,30 +657,22 @@ export default function App() {
               <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setLogoutModalVisible(false)}>
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.modalConfirmBtn}
-                onPress={() => {
-                  setLogoutModalVisible(false);
-                  setUser(null);
-                  navigate('Login', true);
-                }}
-              >
+              <TouchableOpacity style={styles.modalConfirmBtn} onPress={handleLogout}>
                 <Text style={styles.modalConfirmText}>Logout</Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
+
       <FranchiseSidebarDrawer
         visible={drawerOpen}
         user={user}
         activeScreen={screen}
+        unreadCount={unreadCount}
         onClose={() => setDrawerOpen(false)}
         onSelectScreen={(target) => navigate(target)}
-        onLogout={() => {
-          setUser(null);
-          navigate('Login');
-        }}
+        onLogout={handleLogout}
       />
       <FranchiseDialog
         visible={appDialog.visible}
@@ -374,6 +711,7 @@ const styles = StyleSheet.create({
   modalCard: { width: '100%', backgroundColor: COLORS.white, borderRadius: 24, padding: 22, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border },
   modalTitle: { fontSize: 19, fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center' },
   modalMessage: { fontSize: 13, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6, marginBottom: 20, lineHeight: 19 },
+  rejectInput: { width: '100%', minHeight: 72, backgroundColor: COLORS.background, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13, color: COLORS.textPrimary, textAlignVertical: 'top', marginBottom: 16 },
   modalActions: { flexDirection: 'row', gap: 12, width: '100%' },
   modalCancelBtn: { flex: 1, borderRadius: 22, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.background },
   modalCancelText: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },

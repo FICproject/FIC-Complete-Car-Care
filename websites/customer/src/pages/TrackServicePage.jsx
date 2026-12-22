@@ -30,19 +30,26 @@ export default function TrackServicePage() {
   const navigate = useNavigate();
 
   const bookingId = searchParams.get('booking') || bookings[0]?.id || '';
-  const booking = bookings.find((b) => b.id === bookingId) || bookings[0];
+  const booking = bookings.find((b) => b.id === bookingId || b._id === bookingId) || bookings[0];
 
   const activeIndex = booking
-    ? booking.status === 'Completed'
-      ? 8
-      : booking.status === 'In Progress'
-      ? 4
-      : booking.status === 'Confirmed'
-      ? 1
-      : 0
-    : 4;
+    ? booking.currentStageIndex ??
+      (booking.rawStatus === 'delivered'
+        ? 8
+        : booking.rawStatus === 'completed' || booking.status === 'Completed'
+        ? 6
+        : booking.rawStatus === 'qc_pending'
+        ? 5
+        : booking.rawStatus === 'in_progress' || booking.rawStatus === 'rework_required' || booking.status === 'In Progress'
+        ? 4
+        : booking.rawStatus === 'assigned'
+        ? 2
+        : booking.rawStatus === 'booked' || booking.rawStatus === 'confirmed' || booking.status === 'Confirmed'
+        ? 1
+        : 0)
+    : 0;
 
-  const progressPct = Math.round(((activeIndex + 1) / STAGES.length) * 100);
+  const progressPct = booking ? Math.round(((activeIndex + 1) / STAGES.length) * 100) : 0;
 
   return (
     <div className="bg-[#F5F5F5] min-h-screen py-10">
@@ -78,7 +85,13 @@ export default function TrackServicePage() {
         </div>
 
         {/* Booking Summary Card */}
-        {booking && (
+        {!booking ? (
+          <div className="bg-white rounded-2xl border border-[#EBEBEB] p-10 text-center space-y-2">
+            <Car className="w-10 h-10 text-[#CCCCCC] mx-auto" strokeWidth={1.75} />
+            <h2 className="text-lg font-bold text-[#171717]">No active service booking</h2>
+            <p className="text-xs text-[#666666]">Book a service to track live workshop status updates here.</p>
+          </div>
+        ) : (
           <div className="bg-[#171717] text-white rounded-2xl p-6 space-y-5 shadow-md">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
@@ -87,7 +100,7 @@ export default function TrackServicePage() {
                     {booking.id}
                   </span>
                   <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#E5091B] text-white">
-                    {STAGES[activeIndex]?.title}
+                    {booking.status || STAGES[activeIndex]?.title}
                   </span>
                 </div>
                 <h2 className="text-xl font-extrabold mt-2">
@@ -96,6 +109,12 @@ export default function TrackServicePage() {
                 <p className="text-xs text-neutral-300 mt-0.5">
                   {booking.serviceName || booking.services?.join(', ') || 'General Car Service'}
                 </p>
+                {booking.technician?.name && (
+                  <p className="text-xs text-emerald-300 mt-1.5 font-semibold">
+                    Assigned Technician: {booking.technician.name}
+                    {booking.technician.phone ? ` • ${booking.technician.phone}` : ''}
+                  </p>
+                )}
               </div>
 
               <div className="text-left sm:text-right text-xs text-neutral-300 space-y-1">

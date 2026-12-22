@@ -70,17 +70,29 @@ const EXTRA_SERVICES = [
 ];
 
 export default function DashboardPage() {
-  const { customer, vehicles, bookings, notifications } = useCustomer();
+  const { customer, vehicles, bookings, notifications, membershipPlans, myMemberships, purchaseMembership } = useCustomer();
 
-  const storageKey = `cccp_wash_membership_${customer?.email || 'guest'}`;
-  const [membership, setMembership] = useState(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const activeBackendMembership = useMemo(() => {
+    const active = (myMemberships || []).find((m) => m.status === 'Active') || (myMemberships || [])[0];
+    if (!active) return null;
+    const total = Number(active.totalCredits?.exteriorWash || 0) + Number(active.totalCredits?.interiorCleaning || 0);
+    const used = Number(active.usedCredits?.exteriorWash || 0) + Number(active.usedCredits?.interiorCleaning || 0);
+    return {
+      id: active.membershipId || active._id,
+      _id: active._id,
+      planId: active.planId,
+      planName: active.planSnapshot?.name || 'Membership',
+      price: active.planSnapshot?.price || 0,
+      summary: (active.planSnapshot?.benefits || []).join(' • '),
+      purchaseDate: active.purchaseDate ? String(active.purchaseDate).slice(0, 10) : '',
+      expiryDate: active.expiryDate ? String(active.expiryDate).slice(0, 10) : '',
+      totalCredits: total,
+      usedCredits: used,
+      status: active.status || 'Active',
+    };
+  }, [myMemberships]);
+
+  const membership = activeBackendMembership;
 
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -94,45 +106,36 @@ export default function DashboardPage() {
   };
 
   const upcomingBookings = useMemo(
-    () => bookings.filter((b) => ['Confirmed', 'Pending'].includes(b.status)),
+    () => bookings.filter((b) => ['Confirmed', 'Pending', 'Assigned'].includes(b.status)),
     [bookings]
   );
   const inProgressBookings = useMemo(
-    () => bookings.filter((b) => b.status === 'In Progress'),
+    () => bookings.filter((b) => b.status === 'In Progress' || b.status === 'QC Inspection'),
     [bookings]
   );
   const completedBookings = useMemo(
-    () => bookings.filter((b) => b.status === 'Completed'),
+    () => bookings.filter((b) => b.status === 'Completed' || b.status === 'Delivered'),
     [bookings]
   );
 
-  const handleActivateMembership = (plan) => {
-    const now = new Date();
-    const expiry = new Date(now);
-    expiry.setMonth(expiry.getMonth() + plan.durationMonths);
-
-    const newMembership = {
-      id: `CCCP-WASH-${Math.floor(100000 + Math.random() * 900000)}`,
-      planId: plan.id,
-      planName: plan.name,
-      price: plan.price,
-      summary: plan.summary,
-      purchaseDate: now.toISOString().split('T')[0],
-      expiryDate: expiry.toISOString().split('T')[0],
-      totalCredits: plan.totalCredits,
-      usedCredits: 0,
-      status: 'Active',
-    };
-
-    setMembership(newMembership);
+  const handleActivateMembership = async (plan) => {
+    setGatewayProcessing(true);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(newMembership));
-    } catch {
-      // ignore storage errors
+      const matchedBackendPlan = (membershipPlans || []).find(
+        (p) => p._id === plan.id || String(p.name || '').toLowerCase() === String(plan.name || '').toLowerCase()
+      );
+      const targetPlanId = matchedBackendPlan?._id || plan.id;
+      const result = await purchaseMembership(targetPlanId, vehicles?.[0]?.id || null, gatewayMethod);
+      if (!result?.success) {
+        showToast(result?.message || 'Unable to activate membership right now.');
+        return;
+      }
+      setShowPaymentModal(false);
+      setSelectedPlan(null);
+      showToast(`${plan.name} Car Wash Membership activated! ID: ${result.data?.membershipId || ''}`);
+    } finally {
+      setGatewayProcessing(false);
     }
-    setShowPaymentModal(false);
-    setSelectedPlan(null);
-    showToast(`${plan.name} Car Wash Membership activated! ID: ${newMembership.id}`);
   };
 
   const handleDownloadCard = () => {

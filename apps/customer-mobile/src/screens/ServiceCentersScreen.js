@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -20,17 +20,61 @@ import {
   Crosshair,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
-import { SERVICE_CENTERS, SERVICES_CATALOG } from '../data/mockData';
+import { fetchServiceCenters, fetchCenterServices } from '../services/api';
 
-export default function ServiceCentersScreen({ onBack, selectedService = null, onBookService }) {
+export default function ServiceCentersScreen({
+  onBack,
+  selectedService = null,
+  onBookService,
+  centers: propCenters = [],
+  services: propServices = [],
+}) {
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'map'
   const [openOnly, setOpenOnly] = useState(false);
   const [selectedCenter, setSelectedCenter] = useState(null);
+  const [liveCenters, setLiveCenters] = useState(propCenters);
+  const [centerServices, setCenterServices] = useState([]);
+
+  useEffect(() => {
+    setLiveCenters(propCenters);
+  }, [propCenters]);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!propCenters || propCenters.length === 0) {
+      fetchServiceCenters()
+        .then((list) => {
+          if (mounted) setLiveCenters(list);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [propCenters]);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!selectedCenter?.id) {
+      setCenterServices([]);
+      return;
+    }
+    fetchCenterServices(selectedCenter.id)
+      .then((list) => {
+        if (mounted) setCenterServices(list);
+      })
+      .catch(() => {
+        if (mounted) setCenterServices([]);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [selectedCenter?.id]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return SERVICE_CENTERS.filter((c) => {
+    return liveCenters.filter((c) => {
       const matchQ =
         !q ||
         (c.name || '').toLowerCase().includes(q) ||
@@ -40,14 +84,20 @@ export default function ServiceCentersScreen({ onBack, selectedService = null, o
       const matchOpen = !openOnly || c.isOpen !== false;
       return matchQ && matchOpen;
     });
-  }, [search, openOnly]);
+  }, [liveCenters, search, openOnly]);
 
   if (selectedCenter) {
     const centerServiceNames = selectedCenter.services || [];
-    const offeredServices = SERVICES_CATALOG.filter(
-      (s) => centerServiceNames.length === 0 || centerServiceNames.some((n) => s.name.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(s.name.toLowerCase()))
+    const fallbackMatched = propServices.filter(
+      (s) =>
+        centerServiceNames.length > 0 &&
+        centerServiceNames.some(
+          (n) =>
+            String(s.name || '').toLowerCase().includes(String(n).toLowerCase()) ||
+            String(n).toLowerCase().includes(String(s.name || '').toLowerCase())
+        )
     );
-    const displayServices = offeredServices.length > 0 ? offeredServices : SERVICES_CATALOG.slice(0, 6);
+    const displayServices = centerServices.length > 0 ? centerServices : fallbackMatched;
 
     return (
       <View style={styles.container}>

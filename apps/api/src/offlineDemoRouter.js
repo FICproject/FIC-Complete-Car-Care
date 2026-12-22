@@ -8,12 +8,111 @@ import {
   serializeLeadForClient,
   validateUploadedPolicyDoc,
 } from './utils/policyPdf.js';
+import { emitRealtimeEvent } from './services/realtime.js';
+import { sanitizeCompletionLocation, sanitizeCompletionPhotos, sanitizeCompletionPhoto } from './utils/completionUpload.js';
 
 const router = express.Router();
+
+const OFFLINE_DEFAULT_SLOTS = [
+  '09:00 AM - 11:00 AM',
+  '11:00 AM - 01:00 PM',
+  '01:00 PM - 03:00 PM',
+  '03:00 PM - 05:00 PM',
+  '05:00 PM - 07:00 PM',
+];
+
+const getOfflineUserId = (user) => String(user?._id || user?.id || user?.role || '');
+
+function addDurationOffline(date, duration, unit = 'months') {
+  const d = new Date(date);
+  if (unit === 'days') d.setDate(d.getDate() + duration);
+  else if (unit === 'years') d.setFullYear(d.getFullYear() + duration);
+  else d.setMonth(d.getMonth() + duration);
+  return d;
+}
+
+function pushOfflineNotification({ userId, targetRole = 'customer', title, body, category = 'service', priority = 'normal', actionPath = '', senderName = 'FIC Operations', senderRole = 'system' }) {
+  if (!userId && !targetRole) return null;
+  const notif = {
+    _id: `notif-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+    userId: userId ? String(userId) : undefined,
+    targetRole,
+    senderName,
+    senderRole,
+    category,
+    priority,
+    title,
+    body,
+    actionPath,
+    readBy: [],
+    dismissedBy: [],
+    createdAt: new Date().toISOString(),
+  };
+  if (!Array.isArray(state.notifications)) state.notifications = [];
+  state.notifications.unshift(notif);
+  emitRealtimeEvent({
+    event: 'notification:created',
+    data: notif,
+    userIds: userId ? [userId] : [],
+    roles: !userId && targetRole ? [targetRole] : [],
+  });
+  return notif;
+}
+
+function pushOfflineCustomerNotification({ userId, title, body, category = 'service', priority = 'normal', actionPath = '' }) {
+  if (!userId) return null;
+  return pushOfflineNotification({ userId, targetRole: 'customer', title, body, category, priority, actionPath });
+}
 
 // In-memory demo store used ONLY when MongoDB is offline (readyState !== 1)
 const state = {
   settlementHoldDays: 3,
+  membershipPlans: [
+    {
+      _id: 'mplan-basic',
+      name: 'Basic',
+      description: 'Essential exterior car wash care for daily drivers.',
+      price: 499,
+      duration: 1,
+      durationUnit: 'months',
+      benefits: ['3 Exterior Car Washes'],
+      serviceCredits: { exteriorWash: 3, interiorCleaning: 0 },
+      eligibleServices: ['Exterior Car Wash', 'Foam Wash'],
+      priorityBooking: false,
+      termsAndConditions: 'Valid for 1 month on the registered vehicle across all participating CCCP hubs.',
+      isActive: true,
+    },
+    {
+      _id: 'mplan-premium',
+      name: 'Premium',
+      description: 'Balanced exterior and interior detailing with priority slots.',
+      price: 999,
+      duration: 3,
+      durationUnit: 'months',
+      benefits: ['6 Exterior Car Washes', '2 Interior Cleaning Sessions', 'Priority Booking'],
+      serviceCredits: { exteriorWash: 6, interiorCleaning: 2 },
+      eligibleServices: ['Exterior Car Wash', 'Foam Wash', 'Interior Cleaning', 'Interior Vacuuming'],
+      priorityBooking: true,
+      termsAndConditions: 'Valid for 3 months on the registered vehicle. Includes priority booking.',
+      isActive: true,
+    },
+    {
+      _id: 'mplan-annual',
+      name: 'Annual',
+      description: 'Year-round complete wash and interior care.',
+      price: 2999,
+      duration: 12,
+      durationUnit: 'months',
+      benefits: ['24 Exterior Car Washes', '6 Interior Cleaning Sessions', 'Priority Booking'],
+      serviceCredits: { exteriorWash: 24, interiorCleaning: 6 },
+      eligibleServices: ['Exterior Car Wash', 'Foam Wash', 'Interior Cleaning', 'Interior Vacuuming'],
+      priorityBooking: true,
+      termsAndConditions: 'Valid for 12 months on the registered vehicle. Includes priority booking.',
+      isActive: true,
+    },
+  ],
+  memberships: [],
+  paymentOrders: new Map(),
   techReferralConfig: {
     isEnabled: true,
     rewardMode: 'fixed',
@@ -892,10 +991,454 @@ const offlineHandler = express.Router();
 // Public catalog & discovery endpoints (no JWT required)
 offlineHandler.get('/public/catalog', (req, res) => ok(res, 'Service catalog fetched', state.catalog));
 
+offlineHandler.get('/services/master', (req, res) => ok(res, 'Master service catalog', state.catalog));
+
+offlineHandler.get('/services/public', (req, res) => {
+  const verified = state.franchises.filter((f) => f.kycStatus === 'verified' && f.isActive !== false);
+  const items = state.catalog
+    .filter((s) => s.isActive !== false)
+    .map((s) => {
+      const centers = verified.map((f) => ({
+        franchiseServiceId: `${f._id}_${s._id}`,
+        franchiseId: f._id,
+        serviceCenterId: f._id,
+        centerName: f.garageName || f.workshopName || 'CCCP Service Hub',
+        city: f.city || '',
+        address: f.address || '',
+        pincode: f.pincode || '',
+        phone: f.phone || '+91 80 4123 9000',
+        price: Number(s.basePrice || s.price || 999),
+        estimatedDuration: `${s.estimatedDurationMins || 90} mins`,
+        availability: true,
+      }));
+      return {
+        id: String(s._id),
+        _id: s._id,
+        masterServiceId: s._id,
+        name: s.serviceName || s.name,
+        category: s.categoryName || s.category || 'General Service',
+        shortDesc: s.description || `${s.categoryName || s.category || 'Car'} service`,
+        description: s.description || '',
+        image: s.image || '/images/service-center.jpg',
+        vehicleType: 'Four Wheeler',
+        duration: `${s.estimatedDurationMins || 90} mins`,
+        startingPrice: Number(s.basePrice || s.price || 999),
+        price: Number(s.basePrice || s.price || 999),
+        doorstepCharge: Number(s.doorstepCharge || 0),
+        centers,
+      };
+    });
+
+  const approvedFrServices = ensureOfflineFranchiseServices().filter(
+    (fs) => fs.approvalStatus === 'Approved' && fs.isActive === true && fs.availability !== false
+  );
+  approvedFrServices.forEach((fs) => {
+    const f = verified.find((x) => x._id === fs.franchiseId);
+    if (!f) return;
+    items.push({
+      id: String(fs._id),
+      _id: fs._id,
+      masterServiceId: fs.masterServiceId || fs._id,
+      name: fs.serviceName,
+      category: fs.category || 'General Service',
+      shortDesc: fs.description || `${fs.category || 'Car'} service`,
+      description: fs.description || '',
+      image: fs.serviceImage || '/images/service-center.jpg',
+      vehicleType: fs.vehicleType || 'Four Wheeler',
+      duration: fs.estimatedDuration || '90 mins',
+      startingPrice: Number(fs.price || 0),
+      price: Number(fs.price || 0),
+      doorstepCharge: 0,
+      centers: [{
+        franchiseServiceId: String(fs._id),
+        franchiseId: f._id,
+        serviceCenterId: f._id,
+        centerName: f.garageName || f.workshopName || 'CCCP Service Hub',
+        city: f.city || '',
+        address: f.address || '',
+        pincode: f.pincode || '',
+        phone: f.phone || '+91 80 4123 9000',
+        price: Number(fs.price || 0),
+        estimatedDuration: fs.estimatedDuration || '90 mins',
+        availability: true,
+      }],
+    });
+  });
+  return ok(res, 'Published services', items);
+});
+
+offlineHandler.get('/services/center/:centerId', (req, res) => {
+  const { centerId } = req.params;
+  const franchise = state.franchises.find(
+    (f) => String(f._id) === String(centerId) && f.kycStatus === 'verified' && f.isActive !== false
+  );
+  if (!franchise) return ok(res, 'Center services', []);
+  const rows = state.catalog
+    .filter((s) => s.isActive !== false)
+    .map((s) => ({
+      _id: `${franchise._id}_${s._id}`,
+      id: `${franchise._id}_${s._id}`,
+      masterServiceId: s._id,
+      franchiseId: franchise._id,
+      serviceCenterId: franchise._id,
+      serviceName: s.serviceName || s.name,
+      name: s.serviceName || s.name,
+      category: s.categoryName || s.category || 'General Service',
+      description: s.description || '',
+      price: Number(s.basePrice || s.price || 999),
+      estimatedDuration: `${s.estimatedDurationMins || 90} mins`,
+      estimatedDurationMins: s.estimatedDurationMins || 90,
+      serviceImage: s.image || '/images/service-center.jpg',
+      approvalStatus: 'Approved',
+      isActive: true,
+      availability: true,
+    }));
+  return ok(res, 'Center services', rows);
+});
+
+// Franchise-managed Services (Offline Demo parity with routes/services.js)
+function ensureOfflineFranchiseServices() {
+  if (!Array.isArray(state.franchiseServices)) {
+    state.franchiseServices = [];
+    const fr = state.franchises[0];
+    if (fr) {
+      state.catalog.slice(0, 4).forEach((s, idx) => {
+        state.franchiseServices.push({
+          _id: `fsrv-${fr._id}-${idx + 1}`,
+          franchiseId: fr._id,
+          masterServiceId: s._id,
+          serviceName: s.serviceName || s.name,
+          category: s.categoryName || s.category || 'Periodic Maintenance',
+          description: s.description || '',
+          price: Number(s.basePrice || s.price || 999),
+          vehicleType: 'Four Wheeler',
+          estimatedDuration: `${s.estimatedDurationMins || 90} mins`,
+          serviceImage: s.image || '',
+          approvalStatus: 'Approved',
+          isActive: true,
+          availability: true,
+          rejectionReason: '',
+          createdAt: new Date(Date.now() - 86400000 * (idx + 2)).toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+      });
+    }
+  }
+  return state.franchiseServices;
+}
+
+function buildFranchiseServiceStats(list) {
+  return {
+    total: list.length,
+    active: list.filter((s) => s.approvalStatus === 'Approved' && s.isActive !== false && s.availability !== false).length,
+    pending: list.filter((s) => s.approvalStatus === 'Pending').length,
+    inactive: list.filter((s) => s.isActive === false || s.availability === false).length,
+    rejected: list.filter((s) => s.approvalStatus === 'Rejected').length,
+  };
+}
+
+offlineHandler.get('/services/franchise', verifyJWT, authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const fId = req.user.role === 'franchise_owner' ? req.user.franchiseId : (req.query.franchiseId || req.user.franchiseId || null);
+  const franchise = fId ? state.franchises.find((f) => f._id === fId) : state.franchises[0];
+  const services = fId ? all.filter((s) => s.franchiseId === fId) : all;
+  return ok(res, 'Franchise services', {
+    franchise: franchise || null,
+    services,
+    stats: buildFranchiseServiceStats(services),
+  });
+});
+
+offlineHandler.post('/services/franchise', verifyJWT, authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const fId = req.user.role === 'franchise_owner' ? req.user.franchiseId : (req.body?.franchiseId || req.user.franchiseId || state.franchises[0]?._id);
+  if (!fId) return fail(res, 'No franchise linked to this account', 403);
+  const body = req.body || {};
+  const serviceName = String(body.serviceName || body.name || '').trim();
+  const price = Number(body.price);
+  if (!serviceName || !Number.isFinite(price) || price <= 0) {
+    return fail(res, 'Service name and a positive price are required', 400);
+  }
+  const isDraft = Boolean(body.isDraft);
+  const created = {
+    _id: `fsrv-${Date.now()}-${Math.floor(Math.random() * 99)}`,
+    franchiseId: fId,
+    masterServiceId: body.masterServiceId || null,
+    serviceName,
+    category: String(body.category || 'Periodic Maintenance').trim(),
+    description: String(body.description || '').trim(),
+    price,
+    vehicleType: String(body.vehicleType || 'Four Wheeler').trim(),
+    estimatedDuration: String(body.estimatedDuration || '90 mins').trim(),
+    serviceImage: String(body.serviceImage || '').trim(),
+    approvalStatus: isDraft ? 'Draft' : 'Pending',
+    isActive: false,
+    availability: body.availability !== false,
+    rejectionReason: '',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  all.unshift(created);
+  emitRealtimeEvent({
+    event: 'service:updated',
+    data: { action: 'created', service: created },
+    franchiseIds: [fId],
+    roles: ['admin', 'service_sup'],
+  });
+  return ok(res, isDraft ? 'Service saved as draft' : 'Service submitted for approval', created, 201);
+});
+
+offlineHandler.patch('/services/franchise/:id', verifyJWT, authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const srv = all.find((s) => s._id === req.params.id);
+  if (!srv) return fail(res, 'Service not found', 404);
+  if (req.user.role === 'franchise_owner' && req.user.franchiseId && srv.franchiseId !== req.user.franchiseId) {
+    return fail(res, 'Forbidden: Service belongs to another franchise', 403);
+  }
+  const body = req.body || {};
+  if (typeof body.serviceName === 'string' && body.serviceName.trim()) srv.serviceName = body.serviceName.trim();
+  if (typeof body.category === 'string' && body.category.trim()) srv.category = body.category.trim();
+  if (typeof body.description === 'string') srv.description = body.description.trim();
+  if (body.price !== undefined && Number.isFinite(Number(body.price)) && Number(body.price) > 0) srv.price = Number(body.price);
+  if (typeof body.vehicleType === 'string' && body.vehicleType.trim()) srv.vehicleType = body.vehicleType.trim();
+  if (typeof body.estimatedDuration === 'string' && body.estimatedDuration.trim()) srv.estimatedDuration = body.estimatedDuration.trim();
+  if (typeof body.availability === 'boolean') srv.availability = body.availability;
+  if (body.isDraft) {
+    srv.approvalStatus = 'Draft';
+    srv.isActive = false;
+  } else if (body.resubmit || srv.approvalStatus === 'Approved') {
+    if (body.resubmit) {
+      srv.approvalStatus = 'Pending';
+      srv.isActive = false;
+      srv.rejectionReason = '';
+    }
+  }
+  srv.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({
+    event: 'service:updated',
+    data: { action: 'updated', service: srv },
+    franchiseIds: [srv.franchiseId],
+    roles: ['admin', 'service_sup'],
+  });
+  return ok(res, 'Service updated', srv);
+});
+
+offlineHandler.patch('/services/franchise/:id/availability', verifyJWT, authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const srv = all.find((s) => s._id === req.params.id);
+  if (!srv) return fail(res, 'Service not found', 404);
+  if (req.user.role === 'franchise_owner' && req.user.franchiseId && srv.franchiseId !== req.user.franchiseId) {
+    return fail(res, 'Forbidden: Service belongs to another franchise', 403);
+  }
+  srv.availability = Boolean(req.body?.availability);
+  srv.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({
+    event: 'service:updated',
+    data: { action: 'availability', service: srv },
+    franchiseIds: [srv.franchiseId],
+    roles: ['admin', 'service_sup', 'customer'],
+  });
+  return ok(res, 'Service availability updated', srv);
+});
+
+offlineHandler.delete('/services/franchise/:id', verifyJWT, authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const idx = all.findIndex((s) => s._id === req.params.id);
+  if (idx === -1) return fail(res, 'Service not found', 404);
+  const srv = all[idx];
+  if (req.user.role === 'franchise_owner' && req.user.franchiseId && srv.franchiseId !== req.user.franchiseId) {
+    return fail(res, 'Forbidden: Service belongs to another franchise', 403);
+  }
+  all.splice(idx, 1);
+  emitRealtimeEvent({
+    event: 'service:updated',
+    data: { action: 'deleted', serviceId: srv._id },
+    franchiseIds: [srv.franchiseId],
+    roles: ['admin', 'service_sup'],
+  });
+  return ok(res, 'Service deleted', { _id: srv._id });
+});
+
+offlineHandler.get('/services/admin', verifyJWT, authorizeRoles('admin', 'service_sup'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const statusFilter = String(req.query.status || '').trim();
+  const list = statusFilter ? all.filter((s) => s.approvalStatus === statusFilter) : all;
+  return ok(res, 'All franchise services', list);
+});
+
+offlineHandler.patch('/services/admin/:id/approve', verifyJWT, authorizeRoles('admin', 'service_sup'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const srv = all.find((s) => s._id === req.params.id);
+  if (!srv) return fail(res, 'Service not found', 404);
+  srv.approvalStatus = 'Approved';
+  srv.isActive = true;
+  srv.rejectionReason = '';
+  srv.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({
+    event: 'service:updated',
+    data: { action: 'approved', service: srv },
+    franchiseIds: [srv.franchiseId],
+    roles: ['admin', 'service_sup', 'customer'],
+  });
+  pushOfflineNotification({
+    targetRole: 'franchise_owner',
+    title: `Service Approved (${srv.serviceName})`,
+    body: `Your service "${srv.serviceName}" is now live for customers.`,
+    category: 'service',
+  });
+  return ok(res, 'Service approved and published', srv);
+});
+
+offlineHandler.patch('/services/admin/:id/reject', verifyJWT, authorizeRoles('admin', 'service_sup'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const srv = all.find((s) => s._id === req.params.id);
+  if (!srv) return fail(res, 'Service not found', 404);
+  srv.approvalStatus = 'Rejected';
+  srv.isActive = false;
+  srv.rejectionReason = String(req.body?.reason || req.body?.rejectionReason || 'Needs more detail').trim();
+  srv.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({
+    event: 'service:updated',
+    data: { action: 'rejected', service: srv },
+    franchiseIds: [srv.franchiseId],
+    roles: ['admin', 'service_sup'],
+  });
+  pushOfflineNotification({
+    targetRole: 'franchise_owner',
+    title: `Service Rejected (${srv.serviceName})`,
+    body: `Reason: ${srv.rejectionReason}`,
+    category: 'service',
+  });
+  return ok(res, 'Service rejected', srv);
+});
+
+offlineHandler.patch('/services/admin/:id/status', verifyJWT, authorizeRoles('admin', 'service_sup'), (req, res) => {
+  const all = ensureOfflineFranchiseServices();
+  const srv = all.find((s) => s._id === req.params.id);
+  if (!srv) return fail(res, 'Service not found', 404);
+  if (srv.approvalStatus !== 'Approved') return fail(res, 'Only approved services can be activated or deactivated', 400);
+  srv.isActive = Boolean(req.body?.isActive);
+  srv.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({
+    event: 'service:updated',
+    data: { action: 'status', service: srv },
+    franchiseIds: [srv.franchiseId],
+    roles: ['admin', 'service_sup', 'customer'],
+  });
+  return ok(res, 'Service status updated', srv);
+});
+
+offlineHandler.get('/services/available-centers', (req, res) => {
+  const pincode = String(req.query.pincode || '').replace(/\D/g, '').slice(0, 6);
+  const serviceName = String(req.query.serviceName || '').trim().toLowerCase();
+  const city = String(req.query.city || '').trim().toLowerCase();
+  const verified = state.franchises.filter((f) => f.kycStatus === 'verified' && f.isActive !== false);
+  const matchedSvc = state.catalog.find(
+    (s) => serviceName && String(s.serviceName || s.name || '').toLowerCase() === serviceName
+  );
+  const centers = verified
+    .filter((f) => {
+      if (!pincode && !city) return true;
+      const pins = [f.pincode, ...(f.approvedPincodes || [])].map((p) => String(p || '').trim());
+      if (pincode && pins.includes(pincode)) return true;
+      if (city && String(f.city || '').toLowerCase() === city) return true;
+      return !pincode;
+    })
+    .map((f) => {
+      const pins = [f.pincode, ...(f.approvedPincodes || [])].map((p) => String(p || '').trim());
+      return {
+        id: String(f._id),
+        franchiseServiceId: matchedSvc ? `${f._id}_${matchedSvc._id}` : String(f._id),
+        name: f.garageName || f.workshopName || 'CCCP Service Hub',
+        address: f.address || '',
+        city: f.city || '',
+        district: f.district || '',
+        state: f.state || '',
+        pincode: f.pincode || '',
+        phone: f.phone || '+91 80 4123 9000',
+        serviceName: matchedSvc?.serviceName || matchedSvc?.name || serviceName || 'Car Service',
+        price: Number(matchedSvc?.basePrice || 1499),
+        estimatedDuration: `${matchedSvc?.estimatedDurationMins || 90} mins`,
+        exactPincodeMatch: Boolean(pincode && pins.includes(pincode)),
+      };
+    });
+  centers.sort((a, b) => Number(b.exactPincodeMatch) - Number(a.exactPincodeMatch));
+  return ok(res, 'Available centers for service', centers);
+});
+
+offlineHandler.get('/public/service-centers', (req, res) => {
+  const pincode = String(req.query.pincode || '').trim();
+  const city = String(req.query.city || '').trim().toLowerCase();
+  const franchises = state.franchises.filter((f) => f.kycStatus === 'verified' && f.isActive !== false);
+  const mapped = franchises.map((f) => ({
+    id: String(f._id),
+    _id: f._id,
+    name: f.garageName || f.workshopName || 'CCCP Service Hub',
+    address: f.address || '',
+    city: f.city || '',
+    district: f.district || '',
+    state: f.state || '',
+    pincode: f.pincode || '',
+    phone: f.phone || '+91 80 4123 9000',
+    rating: f.rating || 4.8,
+    hours: f.hours || '08:30 AM - 08:00 PM',
+    pickupDrop: Array.isArray(f.supportedModes) ? f.supportedModes.includes('doorstep') : true,
+    services: f.authorizedServices || [],
+    isOpen: true,
+    distanceKm: pincode && f.pincode === pincode ? 1.5 : null,
+  }));
+  if (pincode || city) {
+    mapped.sort((a, b) => {
+      const aScore = (pincode && a.pincode === pincode ? 3 : 0) + (city && a.city.toLowerCase() === city ? 1 : 0);
+      const bScore = (pincode && b.pincode === pincode ? 3 : 0) + (city && b.city.toLowerCase() === city ? 1 : 0);
+      return bScore - aScore;
+    });
+  }
+  return ok(res, 'Service centers fetched', mapped);
+});
+
+offlineHandler.get('/public/available-slots', (req, res) => {
+  const franchiseId = String(req.query.franchiseId || '').trim();
+  const date = String(req.query.date || '').trim();
+  if (!franchiseId || !date) {
+    return fail(res, 'franchiseId and date are required', 400);
+  }
+  const bookedSet = new Set(
+    state.bookings
+      .filter(
+        (b) =>
+          String(b.franchiseId?._id || b.franchiseId || '') === franchiseId &&
+          String(b.scheduledDate || '') === date &&
+          !['cancelled', 'awaiting_payment'].includes(b.status)
+      )
+      .map((b) => String(b.timeSlot || b.scheduledSlot || '').trim())
+      .filter(Boolean)
+  );
+  const slots = OFFLINE_DEFAULT_SLOTS.map((slot) => ({ slot, available: !bookedSet.has(slot) }));
+  return ok(res, 'Available slots fetched', {
+    franchiseId,
+    date,
+    bookedSlots: Array.from(bookedSet),
+    availableSlots: slots.filter((s) => s.available).map((s) => s.slot),
+    slots,
+  });
+});
+
+offlineHandler.get('/membership-plans', (req, res) => {
+  const active = (state.membershipPlans || []).filter((p) => p.isActive !== false);
+  return ok(res, 'Membership plans', active);
+});
+
+offlineHandler.get('/membership-plans/:id', (req, res) => {
+  const plan = (state.membershipPlans || []).find((p) => p._id === req.params.id);
+  if (!plan) return fail(res, 'Membership plan not found', 404);
+  return ok(res, 'Membership plan', plan);
+});
+
 offlineHandler.get('/public/franchises-by-pincode', (req, res) => {
   const pincode = String(req.query.pincode || '').trim();
   const mode = String(req.query.mode || '').trim();
-  const verified = state.franchises.filter((f) => f.kycStatus === 'verified');
+  const verified = state.franchises.filter((f) => f.kycStatus === 'verified' && f.isActive !== false);
   let matched = verified;
   if (pincode) {
     matched = verified.filter(
@@ -1019,33 +1562,63 @@ offlineHandler.post('/public/insurance-applications', (req, res) => {
 
 offlineHandler.post('/emergency-bookings', (req, res) => {
   const body = req.body || {};
-  const customerName = String(body.customerName || '').trim();
-  const customerPhone = String(body.customerPhone || body.phone || '').trim();
-  const vehicleModel = String(body.vehicleModel || '').trim();
-  const locationText = String(body.locationText || body.location || '').trim();
-  const pincode = String(body.pincode || '').replace(/\D/g, '').slice(0, 6);
+  const customerName = String(body.customerName || req.user?.name || '').trim();
+  const customerPhone = String(body.customerPhone || body.phone || req.user?.mobile || req.user?.phone || '').trim();
+  const vehicleModel = String(body.vehicleModel || [body.vehicleMake, body.vehicleModel].filter(Boolean).join(' ') || '').trim();
+  const locationText = String(body.locationText || body.location || body.address || '').trim();
+  const pincode = String(body.pincode || body.pinCode || '').replace(/\D/g, '').slice(0, 6);
+  const vehicleRegNo = String(body.vehicleRegNo || body.vehicleReg || '').trim().toUpperCase();
+  const issueType = String(body.issueType || body.serviceType || 'Engine Breakdown');
+  const idempotencyKey = String(body.idempotencyKey || req.headers['idempotency-key'] || '').trim().slice(0, 128);
+  const latitude = body.latitude !== undefined && body.latitude !== null && Number.isFinite(Number(body.latitude)) ? Number(body.latitude) : null;
+  const longitude = body.longitude !== undefined && body.longitude !== null && Number.isFinite(Number(body.longitude)) ? Number(body.longitude) : null;
+
   if (!customerName || !customerPhone || !vehicleModel || !locationText) {
     return fail(res, 'Name, phone, vehicle model, and location are required');
   }
+
+  if (idempotencyKey) {
+    const existingByKey = state.emergencyBookings.find((e) => e.idempotencyKey === idempotencyKey);
+    if (existingByKey) {
+      return ok(res, 'Emergency roadside assistance ticket already submitted', existingByKey);
+    }
+  }
+
+  const twoMinsAgo = Date.now() - 2 * 60 * 1000;
+  const recentDup = state.emergencyBookings.find(
+    (e) =>
+      e.customerPhone === customerPhone &&
+      e.issueType === issueType &&
+      String(e.vehicleRegNo || '') === vehicleRegNo &&
+      ['pending', 'accepted', 'dispatched'].includes(e.status) &&
+      new Date(e.createdAt).getTime() >= twoMinsAgo
+  );
+  if (recentDup) {
+    return ok(res, 'Duplicate emergency request ignored; returning active ticket', recentDup);
+  }
+
   const matchedFranchise =
     state.franchises.find(
-      (f) => f.kycStatus === 'verified' && (f.pincode === pincode || (f.approvedPincodes || []).includes(pincode))
-    ) || state.franchises.find((f) => f.kycStatus === 'verified') || state.franchises[0];
+      (f) => f.kycStatus === 'verified' && f.isActive !== false && (f.pincode === pincode || (f.approvedPincodes || []).includes(pincode))
+    ) || state.franchises.find((f) => f.kycStatus === 'verified' && f.isActive !== false) || state.franchises[0];
 
   const created = {
     _id: `sos-${Date.now()}`,
     ticketCode: `SOS-2026-${String(101 + state.emergencyBookings.length).padStart(3, '0')}`,
-    customerId: body.customerId || null,
+    customerId: req.user?._id || body.customerId || null,
     customerName,
     customerPhone,
     vehicleModel,
-    vehicleRegNo: String(body.vehicleRegNo || body.vehicleReg || '').trim().toUpperCase(),
-    issueType: String(body.issueType || 'Engine Breakdown'),
+    vehicleRegNo,
+    issueType,
     locationText,
     pincode,
+    latitude,
+    longitude,
+    idempotencyKey,
     notes: String(body.notes || '').trim(),
     franchiseId: matchedFranchise
-      ? { _id: matchedFranchise._id, garageName: matchedFranchise.garageName, franchiseCode: matchedFranchise.franchiseCode }
+      ? { _id: matchedFranchise._id, garageName: matchedFranchise.garageName, franchiseCode: matchedFranchise.franchiseCode, pincode: matchedFranchise.pincode, address: matchedFranchise.address }
       : null,
     assignedTechId: null,
     assignedTechName: '',
@@ -1055,6 +1628,22 @@ offlineHandler.post('/emergency-bookings', (req, res) => {
     updatedAt: new Date().toISOString(),
   };
   state.emergencyBookings.unshift(created);
+  emitRealtimeEvent({
+    event: 'emergency:created',
+    data: created,
+    userIds: created.customerId ? [created.customerId] : [],
+    franchiseIds: matchedFranchise?._id ? [matchedFranchise._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  if (created.customerId) {
+    pushOfflineCustomerNotification({
+      userId: created.customerId,
+      title: `SOS Ticket ${created.ticketCode} Created`,
+      body: `Dispatched to ${matchedFranchise?.garageName || 'nearest CCCP hub'}. ETA ~${created.etaMinutes} mins.`,
+      category: 'alert',
+      priority: 'urgent',
+    });
+  }
   return ok(res, 'Emergency roadside ticket created & routed to nearest verified hub', created, 201);
 });
 
@@ -1145,6 +1734,7 @@ offlineHandler.patch('/admin/franchises/:id/kyc', authorizeRoles('admin'), async
     createdAt: new Date().toISOString(),
   });
 
+  emitRealtimeEvent({ event: 'center:updated', data: f, isPublic: true });
   return ok(
     res,
     f.kycStatus === 'verified'
@@ -1195,6 +1785,7 @@ offlineHandler.patch('/admin/franchises/:id/status', authorizeRoles('admin'), (r
     createdAt: new Date().toISOString(),
   });
 
+  emitRealtimeEvent({ event: 'center:updated', data: f, isPublic: true });
   return ok(res, `Franchise ${nextFranchiseStatus} successfully`, f);
 });
 
@@ -1387,6 +1978,46 @@ offlineHandler.post('/admin/staff', authorizeRoles('admin', 'franchise_owner'), 
   return ok(res, 'Staff account created', created, 201);
 });
 
+offlineHandler.patch('/admin/staff/:id', authorizeRoles('admin', 'franchise_owner'), (req, res) => {
+  const target = state.staff.find((s) => s._id === req.params.id);
+  if (!target) return fail(res, 'Staff member not found', 404);
+  const tFrId = target.franchiseId?._id || target.franchiseId;
+  if (req.user.role === 'franchise_owner') {
+    if (target.role !== 'technician') return fail(res, 'Forbidden: Franchise owners can only edit technician accounts', 403);
+    if (req.user.franchiseId && tFrId !== req.user.franchiseId) {
+      return fail(res, 'Forbidden: This technician belongs to another franchise', 403);
+    }
+  }
+  const body = req.body || {};
+  if (typeof body.name === 'string' && body.name.trim().length >= 2) target.name = body.name.trim().slice(0, 80);
+  if (typeof body.phone === 'string') {
+    const cleanPhone = body.phone.replace(/\D/g, '').slice(-10);
+    if (/^[6-9]\d{9}$/.test(cleanPhone)) target.phone = cleanPhone;
+  }
+  if (typeof body.designation === 'string') target.designation = body.designation.trim().slice(0, 80);
+  if (typeof body.workShift === 'string') target.workShift = body.workShift.trim().slice(0, 60);
+  if (typeof body.specialization === 'string') target.specialization = body.specialization.trim().slice(0, 120);
+  if (typeof body.payoutUpiId === 'string') target.payoutUpiId = body.payoutUpiId.trim().slice(0, 80);
+  if (Array.isArray(body.skills)) target.skills = body.skills.map((s) => String(s).trim()).filter(Boolean).slice(0, 20);
+  if (body.experienceYears !== undefined && Number.isFinite(Number(body.experienceYears))) {
+    target.experienceYears = Math.max(0, Math.min(50, Number(body.experienceYears)));
+  }
+  if (typeof body.isOnDuty === 'boolean') target.isOnDuty = body.isOnDuty;
+  if (typeof body.availability === 'string') {
+    target.isOnDuty = !['off duty', 'offline', 'unavailable'].includes(body.availability.toLowerCase());
+    target.availability = body.availability;
+  }
+  target.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({
+    event: 'technician:updated',
+    data: target,
+    userIds: [target._id],
+    franchiseIds: tFrId ? [tFrId] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  return ok(res, 'Staff profile updated', target);
+});
+
 // User Governance: Suspend / Reactivate / Dismiss (Offline Demo)
 offlineHandler.patch('/admin/users/:id/status', authorizeRoles('admin', 'franchise_owner'), (req, res) => {
   const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
@@ -1500,7 +2131,7 @@ offlineHandler.patch('/reports/:id', (req, res) => {
 
 // Vehicles (My Garage)
 offlineHandler.get('/vehicles', (req, res) => {
-  const list = state.vehicles.filter((v) => v.ownerId === req.user._id || (req.user.role === 'customer' && req.user._id === 'demo-customer' && v.ownerId === 'demo-customer'));
+  const list = state.vehicles.filter((v) => String(v.ownerId) === String(req.user._id));
   return ok(res, 'Vehicles fetched', list);
 });
 offlineHandler.post('/vehicles', (req, res) => {
@@ -1509,20 +2140,58 @@ offlineHandler.post('/vehicles', (req, res) => {
   const make = String(body.make || body.brand || '').trim();
   const model = String(body.model || '').trim();
   if (!registrationNumber || !model) return fail(res, 'Vehicle registration number and model are required');
+  const duplicate = state.vehicles.find(
+    (v) => String(v.ownerId) === String(req.user._id) && String(v.registrationNumber || '').toUpperCase() === registrationNumber
+  );
+  if (duplicate) return fail(res, 'A vehicle with this registration number already exists in your garage', 409);
   const created = {
-    _id: `veh-${Date.now()}`,
+    _id: `veh-${Date.now()}-${Math.floor(Math.random() * 999)}`,
     ownerId: req.user._id,
     registrationNumber,
     make: make || 'Car',
     model,
+    variant: String(body.variant || '').trim(),
     year: Number(body.year) || new Date().getFullYear(),
     fuelType: String(body.fuelType || 'Petrol'),
     transmission: String(body.transmission || 'Manual'),
     color: String(body.color || '').trim(),
+    odometerKm: Number(body.odometerKm || 0),
+    insuranceExpiry: String(body.insuranceExpiry || '').trim(),
+    pucExpiry: String(body.pucExpiry || '').trim(),
+    chassisNumber: String(body.chassisNumber || '').trim(),
+    engineNumber: String(body.engineNumber || '').trim(),
+    isDefault: Boolean(body.isDefault),
+    notes: String(body.notes || '').trim(),
     createdAt: new Date().toISOString(),
   };
   state.vehicles.unshift(created);
+  emitRealtimeEvent({ event: 'vehicle:updated', data: { action: 'created', vehicle: created }, userIds: [req.user._id] });
   return ok(res, 'Vehicle added to My Garage', created, 201);
+});
+
+offlineHandler.patch('/vehicles/:id', (req, res) => {
+  const v = state.vehicles.find((x) => x._id === req.params.id && String(x.ownerId) === String(req.user._id));
+  if (!v) return fail(res, 'Vehicle not found', 404);
+  const body = req.body || {};
+  const allowed = ['registrationNumber', 'make', 'model', 'variant', 'fuelType', 'transmission', 'year', 'color', 'odometerKm', 'insuranceExpiry', 'pucExpiry', 'chassisNumber', 'engineNumber', 'isDefault', 'notes'];
+  for (const key of allowed) {
+    if (body[key] !== undefined) {
+      v[key] = key === 'registrationNumber' ? String(body[key]).trim().toUpperCase() : body[key];
+    }
+  }
+  if (body.brand !== undefined && body.make === undefined) v.make = String(body.brand).trim();
+  if (body.regNo !== undefined && body.registrationNumber === undefined) v.registrationNumber = String(body.regNo).trim().toUpperCase();
+  v.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({ event: 'vehicle:updated', data: { action: 'updated', vehicle: v }, userIds: [req.user._id] });
+  return ok(res, 'Vehicle updated', v);
+});
+
+offlineHandler.delete('/vehicles/:id', (req, res) => {
+  const idx = state.vehicles.findIndex((x) => x._id === req.params.id && String(x.ownerId) === String(req.user._id));
+  if (idx === -1) return fail(res, 'Vehicle not found', 404);
+  state.vehicles.splice(idx, 1);
+  emitRealtimeEvent({ event: 'vehicle:updated', data: { action: 'deleted', vehicleId: String(req.params.id) }, userIds: [req.user._id] });
+  return ok(res, 'Vehicle deleted', { id: req.params.id });
 });
 
 // Bookings & full cross-portal lifecycle
@@ -1542,23 +2211,286 @@ offlineHandler.get('/bookings', (req, res) => {
   return ok(res, 'Bookings fetched', { bookings: list, estimates });
 });
 
+function resolveOfflineServiceAndPrice(body = {}) {
+  const rawSid = String(body.serviceId || '').trim();
+  const sidPart = rawSid.includes('_') ? rawSid.split('_').pop() : rawSid;
+  const service =
+    state.catalog.find((c) => String(c._id) === rawSid || String(c._id) === sidPart) ||
+    state.catalog.find((c) => String(c.serviceName || c.name || '').toLowerCase() === String(body.serviceName || '').trim().toLowerCase()) ||
+    state.catalog[0];
+  const basePrice = Number(service?.basePrice || service?.price || body.price || 1499);
+  const doorstepFee = body.serviceMode === 'doorstep' ? Number(service?.doorstepCharge || 0) : 0;
+  return { service, computedTotal: Math.max(0, basePrice + doorstepFee) };
+}
+
+offlineHandler.post('/bookings/create-payment-order', authorizeRoles('customer'), (req, res) => {
+  const body = req.body || {};
+  const effectiveIdemKey = String(body.idempotencyKey || req.headers['idempotency-key'] || '').trim().slice(0, 128);
+  if (effectiveIdemKey) {
+    const existing = state.bookings.find(
+      (b) => b.idempotencyKey === effectiveIdemKey && String(b.customerId?._id || b.customerId) === String(req.user._id)
+    );
+    if (existing) {
+      const ord = state.paymentOrders.get(existing._id);
+      const adv = Number(existing.advanceAmount || ord?.amount || 0);
+      return ok(res, 'Existing payment order returned', {
+        booking: existing,
+        orderId: ord?.orderId || `ORD_${existing.bookingCode}`,
+        razorpayOrderId: '',
+        razorpayKeyId: '',
+        amountPaise: Math.round(adv * 100),
+        totalAmount: existing.totalAmount || existing.price,
+        advanceAmount: adv,
+        remainingBalance: Math.max(0, (existing.totalAmount || existing.price) - adv),
+      });
+    }
+  }
+
+  const { service, computedTotal } = resolveOfflineServiceAndPrice(body);
+  const franchise =
+    state.franchises.find((f) => f._id === body.franchiseId && f.kycStatus === 'verified') ||
+    state.franchises.find((f) => f.kycStatus === 'verified' && (f.pincode === body.servicePincode || (f.approvedPincodes || []).includes(body.servicePincode))) ||
+    state.franchises.find((f) => f.kycStatus === 'verified') ||
+    state.franchises[0];
+  const vehicle = state.vehicles.find((v) => v._id === body.vehicleId && String(v.ownerId) === String(req.user._id));
+  if (!franchise) return fail(res, 'No active service center available', 404);
+
+  const scheduledDate = String(body.scheduledDate || new Date().toISOString().slice(0, 10)).trim();
+  const timeSlot = String(body.timeSlot || body.scheduledSlot || OFFLINE_DEFAULT_SLOTS[0]).trim();
+
+  const slotConflict = state.bookings.find(
+    (b) =>
+      String(b.franchiseId?._id || b.franchiseId) === String(franchise._id) &&
+      String(b.scheduledDate) === scheduledDate &&
+      String(b.timeSlot || b.scheduledSlot) === timeSlot &&
+      !['cancelled', 'awaiting_payment'].includes(b.status)
+  );
+  if (slotConflict) {
+    return fail(res, 'Selected time slot is already booked. Please choose another slot.', 409);
+  }
+
+  const advanceAmount = Math.max(100, Math.round(computedTotal * 0.25));
+  const remainingBalance = Math.max(0, computedTotal - advanceAmount);
+  const bookingCode = `BK-2026-${String(1045 + state.bookings.length)}`;
+  const orderId = `ORD_${bookingCode}_${Date.now()}`;
+
+  const booking = {
+    _id: `bk-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    bookingCode,
+    customerId: { _id: req.user._id, name: req.user.name, phone: req.user.phone, email: req.user.email },
+    customerName: req.user.name,
+    customerPhone: req.user.phone,
+    vehicleId: vehicle?._id || body.vehicleId || null,
+    vehicleSnapshot: vehicle
+      ? { registrationNumber: vehicle.registrationNumber, make: vehicle.make, model: vehicle.model, fuelType: vehicle.fuelType }
+      : {
+          registrationNumber: String(body.vehicleRegNo || 'CAR').toUpperCase(),
+          make: String(body.vehicleBrand || '').trim(),
+          model: String(body.vehicleModel || 'Vehicle').trim(),
+          fuelType: String(body.fuelType || 'Petrol'),
+        },
+    vehicleRegNo: vehicle ? vehicle.registrationNumber : String(body.vehicleRegNo || 'CAR').toUpperCase(),
+    vehicleModel: vehicle ? `${vehicle.make} ${vehicle.model}`.trim() : String(body.vehicleModel || 'Vehicle').trim(),
+    servicePackage: { serviceId: service?._id, serviceName: body.serviceName || service?.serviceName || service?.name || 'Car Service', categoryName: service?.categoryName || service?.category || 'Periodic Maintenance' },
+    serviceName: body.serviceName || service?.serviceName || service?.name || 'Car Service',
+    services: Array.isArray(body.services) ? body.services : [],
+    serviceImage: body.serviceImage || service?.image || '',
+    serviceMode: body.serviceMode === 'doorstep' ? 'doorstep' : 'shop_visit',
+    servicePincode: String(body.servicePincode || franchise.pincode || ''),
+    serviceAddress: String(body.serviceAddress || franchise.address || '').trim(),
+    scheduledDate,
+    scheduledSlot: timeSlot,
+    timeSlot,
+    slaDeadline: new Date(Date.now() + 3600000 * 6).toISOString(),
+    status: 'awaiting_payment',
+    slaStatus: 'on_track',
+    price: computedTotal,
+    totalAmount: computedTotal,
+    advanceAmount,
+    balanceAmount: remainingBalance,
+    advancePaid: 0,
+    advancePaidFlag: false,
+    balanceDue: remainingBalance,
+    balancePaid: false,
+    paymentMethod: String(body.paymentMethod || 'UPI'),
+    paymentStatus: 'UNPAID',
+    franchiseId: {
+      _id: franchise._id,
+      garageName: franchise.garageName,
+      franchiseCode: franchise.franchiseCode,
+      pincode: franchise.pincode,
+      address: franchise.address,
+      phone: franchise.phone,
+    },
+    assignedTechId: null,
+    idempotencyKey: effectiveIdemKey,
+    notes: String(body.notes || '').trim(),
+    qcPhotos: { before: [], after: [] },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  state.bookings.unshift(booking);
+  state.paymentOrders.set(booking._id, { orderId, amount: advanceAmount, paymentStatus: 'pending' });
+
+  return ok(res, 'Payment order created. Complete advance payment to confirm booking.', {
+    booking,
+    orderId,
+    razorpayOrderId: '',
+    razorpayKeyId: '',
+    amountPaise: Math.round(advanceAmount * 100),
+    totalAmount: computedTotal,
+    advanceAmount,
+    remainingBalance,
+  }, 201);
+});
+
+offlineHandler.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), (req, res) => {
+  const { orderId, transactionId, paidAmount } = req.body || {};
+  const booking = state.bookings.find(
+    (b) => (b._id === req.params.id || b.bookingCode === req.params.id) && String(b.customerId?._id || b.customerId) === String(req.user._id)
+  );
+  if (!booking) return fail(res, 'Booking not found', 404);
+  if (booking.status === 'booked' || booking.advancePaidFlag) {
+    return ok(res, 'Booking already confirmed', {
+      booking,
+      transactionId: booking.advanceTxnId,
+      advancePaid: booking.advancePaid,
+      remainingBalance: booking.balanceDue,
+    });
+  }
+  const order = state.paymentOrders.get(booking._id);
+  if (!order || (orderId && order.orderId !== orderId)) {
+    return fail(res, 'Invalid payment order reference', 400);
+  }
+  if (paidAmount !== undefined && Number(paidAmount) < Number(order.amount)) {
+    return fail(res, 'Paid amount does not match required advance payment', 400);
+  }
+  const txnId = String(transactionId || `TXN-${Date.now().toString(36).toUpperCase()}`);
+  order.paymentStatus = 'paid';
+  order.providerRef = txnId;
+  booking.status = 'booked';
+  booking.advancePaid = Number(order.amount);
+  booking.advancePaidFlag = true;
+  booking.advanceTxnId = txnId;
+  booking.balanceDue = Math.max(0, Number(booking.totalAmount || booking.price || 0) - Number(order.amount));
+  booking.paymentStatus = 'PARTIAL';
+  booking.updatedAt = new Date().toISOString();
+
+  emitRealtimeEvent({
+    event: 'booking:created',
+    data: booking,
+    userIds: [req.user._id],
+    franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  emitRealtimeEvent({
+    event: 'payment:completed',
+    data: { bookingId: booking._id, bookingCode: booking.bookingCode, paymentStatus: 'PARTIAL', advancePaid: booking.advancePaid, balanceDue: booking.balanceDue, amount: booking.advancePaid, kind: 'advance' },
+    userIds: [req.user._id],
+    franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  emitRealtimeEvent({
+    event: 'payment:updated',
+    data: { bookingId: booking._id, bookingCode: booking.bookingCode, paymentStatus: 'PARTIAL', advancePaid: booking.advancePaid, balanceDue: booking.balanceDue },
+    userIds: [req.user._id],
+    franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  pushOfflineNotification({
+    targetRole: 'franchise_owner',
+    title: `New Confirmed Booking (${booking.bookingCode})`,
+    body: `${booking.serviceName || 'Car Service'} on ${booking.scheduledDate} (${booking.timeSlot}). Advance ₹${booking.advancePaid} verified.`,
+    category: 'service',
+    priority: 'high',
+    actionPath: '/bookings',
+  });
+  pushOfflineCustomerNotification({
+    userId: req.user._id,
+    title: `Booking ${booking.bookingCode} Confirmed`,
+    body: `Advance of ₹${booking.advancePaid} verified. Scheduled for ${booking.scheduledDate} (${booking.timeSlot}).`,
+    category: 'service',
+    priority: 'high',
+    actionPath: '/my-bookings',
+  });
+
+  return ok(res, 'Advance payment verified and booking confirmed', {
+    booking,
+    transactionId: txnId,
+    advancePaid: booking.advancePaid,
+    remainingBalance: booking.balanceDue,
+  });
+});
+
+offlineHandler.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), (req, res) => {
+  const { transactionId, paidAmount } = req.body || {};
+  const booking = state.bookings.find(
+    (b) => (b._id === req.params.id || b.bookingCode === req.params.id) && String(b.customerId?._id || b.customerId) === String(req.user._id)
+  );
+  if (!booking) return fail(res, 'Booking not found', 404);
+  if (booking.paymentStatus === 'PAID' || booking.balancePaid) {
+    return ok(res, 'Balance already paid', { booking, remainingBalance: 0, paymentStatus: 'paid' });
+  }
+  const total = Number(booking.totalAmount || booking.price || 0);
+  const remaining = Math.max(0, total - Number(booking.advancePaid || 0));
+  if (paidAmount !== undefined && Number(paidAmount) < remaining) {
+    return fail(res, 'Paid amount does not match remaining balance', 400);
+  }
+  booking.advancePaid = total;
+  booking.balanceDue = 0;
+  booking.balancePaid = true;
+  booking.balanceTxnId = String(transactionId || `TXN-BAL-${Date.now().toString(36).toUpperCase()}`);
+  booking.paymentStatus = 'PAID';
+  booking.updatedAt = new Date().toISOString();
+
+  emitRealtimeEvent({
+    event: 'payment:updated',
+    data: { bookingId: booking._id, bookingCode: booking.bookingCode, paymentStatus: 'PAID', balanceDue: 0 },
+    userIds: [req.user._id],
+    franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  emitRealtimeEvent({
+    event: 'booking:updated',
+    data: booking,
+    userIds: [req.user._id],
+    franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+
+  return ok(res, 'Final balance payment verified', {
+    booking,
+    remainingBalance: 0,
+    paymentStatus: 'paid',
+  });
+});
+
 offlineHandler.post('/bookings', authorizeRoles('customer'), (req, res) => {
   const body = req.body || {};
-  const service = state.catalog.find((c) => c._id === body.serviceId) || state.catalog.find((c) => c.name === body.serviceName) || state.catalog[0];
+  const effectiveIdemKey = String(body.idempotencyKey || req.headers['idempotency-key'] || '').trim().slice(0, 128);
+  if (effectiveIdemKey) {
+    const existing = state.bookings.find(
+      (b) => b.idempotencyKey === effectiveIdemKey && String(b.customerId?._id || b.customerId) === String(req.user._id)
+    );
+    if (existing) return ok(res, 'Booking already exists', existing);
+  }
+  const { service, computedTotal } = resolveOfflineServiceAndPrice(body);
   const franchise =
     state.franchises.find((f) => f._id === body.franchiseId && f.kycStatus === 'verified') ||
     state.franchises.find((f) => f.kycStatus === 'verified' && (f.pincode === body.servicePincode || (f.approvedPincodes || []).includes(body.servicePincode))) ||
     state.franchises.find((f) => f.kycStatus === 'verified') ||
     state.franchises[0];
   const vehicle = state.vehicles.find((v) => v._id === body.vehicleId);
-  const price = Number(body.price || service?.basePrice || 1999);
+  const timeSlot = String(body.timeSlot || body.scheduledSlot || OFFLINE_DEFAULT_SLOTS[0]);
 
   const created = {
-    _id: `bk-${Date.now()}`,
+    _id: `bk-${Date.now()}-${Math.floor(Math.random() * 999)}`,
     bookingCode: `BK-2026-${String(1045 + state.bookings.length)}`,
     customerId: { _id: req.user._id, name: req.user.name, phone: req.user.phone, email: req.user.email },
     customerName: req.user.name,
     customerPhone: req.user.phone,
+    vehicleId: vehicle?._id || body.vehicleId || null,
     vehicleSnapshot: vehicle
       ? { registrationNumber: vehicle.registrationNumber, make: vehicle.make, model: vehicle.model, fuelType: vehicle.fuelType }
       : {
@@ -1575,23 +2507,199 @@ offlineHandler.post('/bookings', authorizeRoles('customer'), (req, res) => {
     servicePincode: String(body.servicePincode || franchise?.pincode || '560038'),
     serviceAddress: String(body.serviceAddress || franchise?.address || '').trim(),
     scheduledDate: String(body.scheduledDate || new Date().toISOString().slice(0, 10)),
-    scheduledSlot: String(body.timeSlot || body.scheduledSlot || '10:00 AM - 12:00 PM'),
+    scheduledSlot: timeSlot,
+    timeSlot,
     slaDeadline: new Date(Date.now() + 3600000 * 6).toISOString(),
-    status: 'confirmed',
+    status: 'awaiting_payment',
     slaStatus: 'on_track',
-    price,
-    totalAmount: price,
+    price: computedTotal,
+    totalAmount: computedTotal,
+    advancePaid: 0,
+    balanceDue: computedTotal,
+    paymentStatus: 'UNPAID',
     franchiseId: franchise
       ? { _id: franchise._id, garageName: franchise.garageName, franchiseCode: franchise.franchiseCode, pincode: franchise.pincode, address: franchise.address }
       : null,
     assignedTechId: null,
+    idempotencyKey: effectiveIdemKey,
     notes: String(body.notes || '').trim(),
     qcPhotos: { before: [], after: [] },
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
   state.bookings.unshift(created);
-  return ok(res, 'Service booking confirmed & locked to selected workshop', created, 201);
+  return ok(res, 'Booking created and locked to selected franchise', created, 201);
+});
+
+offlineHandler.patch('/bookings/:id/cancel', authorizeRoles('customer'), (req, res) => {
+  const b = state.bookings.find(
+    (x) => (x._id === req.params.id || x.bookingCode === req.params.id) && String(x.customerId?._id || x.customerId) === String(req.user._id)
+  );
+  if (!b) return fail(res, 'Booking not found', 404);
+  if (['completed', 'delivered', 'cancelled'].includes(b.status)) {
+    return fail(res, 'This booking can no longer be cancelled', 400);
+  }
+  b.status = 'cancelled';
+  b.cancellationReason = String(req.body?.reason || req.body?.cancellationReason || 'Cancelled by customer').trim();
+  b.cancelledBy = 'Customer';
+  b.cancelledAt = new Date().toISOString();
+  b.updatedAt = new Date().toISOString();
+  const cancelUserIds = [b.customerId?._id || b.customerId, b.assignedTechId?._id || b.assignedTechId].filter(Boolean);
+  const cancelFrIds = b.franchiseId?._id ? [b.franchiseId._id] : [];
+  emitRealtimeEvent({
+    event: 'booking:updated',
+    data: b,
+    userIds: cancelUserIds,
+    franchiseIds: cancelFrIds,
+    roles: ['admin', 'service_sup'],
+  });
+  emitRealtimeEvent({
+    event: 'job:cancelled',
+    data: b,
+    userIds: cancelUserIds,
+    franchiseIds: cancelFrIds,
+    roles: ['admin', 'service_sup'],
+  });
+  if (b.assignedTechId?._id || b.assignedTechId) {
+    pushOfflineNotification({
+      userId: b.assignedTechId?._id || b.assignedTechId,
+      targetRole: 'technician',
+      title: `Job Cancelled (${b.bookingCode})`,
+      body: `Booking ${b.bookingCode} has been cancelled by the customer.`,
+      category: 'alert',
+    });
+  }
+  return ok(res, 'Booking cancelled', b);
+});
+
+offlineHandler.patch('/bookings/:id/reschedule', authorizeRoles('customer'), (req, res) => {
+  const b = state.bookings.find(
+    (x) => (x._id === req.params.id || x.bookingCode === req.params.id) && String(x.customerId?._id || x.customerId) === String(req.user._id)
+  );
+  if (!b) return fail(res, 'Booking not found', 404);
+  if (['completed', 'delivered', 'cancelled'].includes(b.status)) {
+    return fail(res, 'This booking can no longer be rescheduled', 400);
+  }
+  const scheduledDate = String(req.body?.scheduledDate || req.body?.date || '').trim();
+  const timeSlot = String(req.body?.timeSlot || req.body?.slot || '').trim();
+  if (!scheduledDate || !timeSlot) {
+    return fail(res, 'New date and time slot are required', 400);
+  }
+  const conflict = state.bookings.find(
+    (x) =>
+      x._id !== b._id &&
+      String(x.franchiseId?._id || x.franchiseId) === String(b.franchiseId?._id || b.franchiseId) &&
+      String(x.scheduledDate) === scheduledDate &&
+      String(x.timeSlot || x.scheduledSlot) === timeSlot &&
+      !['cancelled', 'awaiting_payment'].includes(x.status)
+  );
+  if (conflict) {
+    return fail(res, 'Selected time slot is already booked. Please choose another slot.', 409);
+  }
+  b.scheduledDate = scheduledDate;
+  b.timeSlot = timeSlot;
+  b.scheduledSlot = timeSlot;
+  b.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({
+    event: 'booking:updated',
+    data: b,
+    userIds: [b.customerId?._id || b.customerId, b.assignedTechId?._id || b.assignedTechId].filter(Boolean),
+    franchiseIds: b.franchiseId?._id ? [b.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  return ok(res, 'Booking rescheduled successfully', b);
+});
+
+offlineHandler.delete('/bookings/:id', authorizeRoles('customer'), (req, res) => {
+  const idx = state.bookings.findIndex(
+    (x) => (x._id === req.params.id || x.bookingCode === req.params.id) && String(x.customerId?._id || x.customerId) === String(req.user._id)
+  );
+  if (idx === -1) return fail(res, 'Booking not found', 404);
+  const [removed] = state.bookings.splice(idx, 1);
+  emitRealtimeEvent({
+    event: 'booking:updated',
+    data: { action: 'deleted', bookingId: removed._id },
+    userIds: [req.user._id],
+    franchiseIds: removed.franchiseId?._id ? [removed.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  return ok(res, 'Booking deleted', { id: req.params.id });
+});
+
+offlineHandler.patch('/bookings/:id', authorizeRoles('customer'), (req, res) => {
+  const b = state.bookings.find(
+    (x) => (x._id === req.params.id || x.bookingCode === req.params.id) && String(x.customerId?._id || x.customerId) === String(req.user._id)
+  );
+  if (!b) return fail(res, 'Booking not found', 404);
+  const protectedPaymentFields = ['advancePaid', 'paidAmount', 'balanceDue', 'remainingAmount', 'paymentStatus', 'transactionId', 'finalPaidAt'];
+  if (protectedPaymentFields.some((field) => req.body?.[field] !== undefined)) {
+    return fail(res, 'Payment fields can only be updated through verified payment endpoints', 403);
+  }
+  if (req.body?.paymentMethod && ['UPI', 'Card', 'Net Banking', 'Cash'].includes(req.body.paymentMethod)) {
+    b.paymentMethod = req.body.paymentMethod;
+  }
+  if (typeof req.body?.serviceAddress === 'string') {
+    b.serviceAddress = req.body.serviceAddress.trim().slice(0, 300);
+  }
+  b.updatedAt = new Date().toISOString();
+  return ok(res, 'Booking updated', b);
+});
+
+offlineHandler.patch('/bookings/:id/franchise-accept', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const b = state.bookings.find((x) => x._id === req.params.id || x.bookingCode === req.params.id);
+  if (!b) return fail(res, 'Booking not found', 404);
+  const bookingFrId = b.franchiseId?._id || b.franchiseId;
+  if (req.user.role === 'franchise_owner' && req.user.franchiseId && bookingFrId !== req.user.franchiseId) {
+    return fail(res, 'Forbidden: Booking belongs to another franchise', 403);
+  }
+  if (['cancelled', 'completed', 'delivered'].includes(b.status)) {
+    return fail(res, `Cannot accept a ${b.status} booking`, 409);
+  }
+  if (b.status === 'confirmed') return ok(res, 'Booking already confirmed', b);
+  b.status = 'confirmed';
+  b.acceptedAt = new Date().toISOString();
+  b.updatedAt = new Date().toISOString();
+  const custId = b.customerId?._id || b.customerId;
+  const frIds = bookingFrId ? [bookingFrId] : [];
+  emitRealtimeEvent({ event: 'booking:accepted', data: b, userIds: [custId, req.user._id].filter(Boolean), franchiseIds: frIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({ event: 'booking:updated', data: b, userIds: [custId, req.user._id].filter(Boolean), franchiseIds: frIds, roles: ['admin', 'service_sup'] });
+  pushOfflineCustomerNotification({
+    userId: custId,
+    title: `Booking Confirmed (${b.bookingCode})`,
+    body: `${b.franchiseId?.garageName || 'Your service center'} accepted your ${b.serviceName || 'car service'} booking.`,
+    category: 'service',
+  });
+  return ok(res, 'Booking accepted by franchise', b);
+});
+
+offlineHandler.patch('/bookings/:id/reject', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const reason = String(req.body?.reason || req.body?.rejectReason || '').trim();
+  if (reason.length < 3) return fail(res, 'Rejection reason is required (min 3 characters)', 400);
+  const b = state.bookings.find((x) => x._id === req.params.id || x.bookingCode === req.params.id);
+  if (!b) return fail(res, 'Booking not found', 404);
+  const bookingFrId = b.franchiseId?._id || b.franchiseId;
+  if (req.user.role === 'franchise_owner' && req.user.franchiseId && bookingFrId !== req.user.franchiseId) {
+    return fail(res, 'Forbidden: Booking belongs to another franchise', 403);
+  }
+  if (['completed', 'delivered', 'cancelled'].includes(b.status)) {
+    return fail(res, `Cannot reject a ${b.status} booking`, 409);
+  }
+  b.status = 'cancelled';
+  b.cancelledBy = req.user.role;
+  b.cancellationReason = reason;
+  b.cancelledAt = new Date().toISOString();
+  b.updatedAt = new Date().toISOString();
+  const custId = b.customerId?._id || b.customerId;
+  const frIds = bookingFrId ? [bookingFrId] : [];
+  emitRealtimeEvent({ event: 'booking:rejected', data: { booking: b, reason }, userIds: [custId, req.user._id].filter(Boolean), franchiseIds: frIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({ event: 'booking:updated', data: b, userIds: [custId, req.user._id].filter(Boolean), franchiseIds: frIds, roles: ['admin', 'service_sup'] });
+  pushOfflineCustomerNotification({
+    userId: custId,
+    title: `Booking Declined (${b.bookingCode})`,
+    body: `${b.franchiseId?.garageName || 'Service center'} declined your booking. Reason: ${reason}`,
+    category: 'service',
+  });
+  return ok(res, 'Booking rejected', b);
 });
 
 offlineHandler.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
@@ -1600,36 +2708,227 @@ offlineHandler.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', '
   if (req.user.role === 'franchise_owner' && req.user.franchiseId && (b.franchiseId?._id || b.franchiseId) !== req.user.franchiseId) {
     return fail(res, 'Forbidden: Booking belongs to another franchise', 403);
   }
-  const tech = state.staff.find((s) => s._id === req.body?.technicianId) || {
-    _id: req.body?.technicianId || 'demo-tech',
-    name: req.body?.technicianName || 'Rajesh Kumar',
-    phone: '9000000006',
-  };
-  b.assignedTechId = { _id: tech._id, name: tech.name, phone: tech.phone || '9000000006' };
+  if (['completed', 'delivered', 'cancelled'].includes(b.status)) {
+    return fail(res, 'Cannot reassign a completed, delivered, or cancelled booking', 409);
+  }
+  const requestedTechId = req.body?.technicianId;
+  if (!requestedTechId) return fail(res, 'technicianId is required', 400);
+  const tech = state.staff.find((s) => s._id === requestedTechId && s.role === 'technician');
+  if (!tech) return fail(res, 'Selected technician account not found', 404);
+  if (tech.isActive === false || tech.accountStatus === 'suspended' || tech.accountStatus === 'dismissed') {
+    return fail(res, 'Cannot assign job to an inactive or suspended technician', 400);
+  }
+  const techFrId = tech.franchiseId?._id || tech.franchiseId;
+  const bookingFrId = b.franchiseId?._id || b.franchiseId;
+  if (req.user.role === 'franchise_owner' && techFrId && bookingFrId && techFrId !== bookingFrId) {
+    return fail(res, 'Technician belongs to a different franchise', 403);
+  }
+
+  const previousTechId = b.assignedTechId?._id || b.assignedTechId || null;
+  const isReassignment = Boolean(previousTechId && String(previousTechId) !== String(tech._id));
+
+  b.assignedTechId = { _id: tech._id, name: tech.name, phone: tech.phone || '', employeeCode: tech.employeeCode || '' };
   b.status = 'assigned';
+  b.acceptedAt = null;
   b.updatedAt = new Date().toISOString();
-  return ok(res, `Technician ${tech.name} assigned`, b);
+
+  const recipients = [b.customerId?._id || b.customerId, tech._id, ...(isReassignment ? [previousTechId] : [])].filter(Boolean);
+  const franchiseIds = bookingFrId ? [bookingFrId] : [];
+  emitRealtimeEvent({
+    event: 'booking:updated',
+    data: b,
+    userIds: recipients,
+    franchiseIds,
+    roles: ['admin', 'service_sup'],
+  });
+  emitRealtimeEvent({
+    event: isReassignment ? 'job:reassigned' : 'job:assigned',
+    data: {
+      booking: b,
+      bookingId: String(b._id),
+      previousTechId: previousTechId ? String(previousTechId) : null,
+      newTechId: String(tech._id),
+    },
+    userIds: recipients,
+    franchiseIds,
+    roles: ['admin', 'service_sup'],
+  });
+  pushOfflineNotification({
+    userId: tech._id,
+    targetRole: 'technician',
+    title: `${isReassignment ? 'Reassigned Job' : 'New Job Assigned'} (${b.bookingCode})`,
+    body: `${b.serviceName || 'Car Service'} scheduled for ${b.scheduledDate || 'today'}.`,
+    category: 'service',
+    actionPath: `/jobs/${b.bookingCode || b._id}`,
+  });
+  if (isReassignment && previousTechId) {
+    pushOfflineNotification({
+      userId: previousTechId,
+      targetRole: 'technician',
+      title: `Job Reassigned (${b.bookingCode})`,
+      body: `Booking ${b.bookingCode} has been reassigned to another technician.`,
+      category: 'service',
+    });
+  }
+  pushOfflineCustomerNotification({
+    userId: b.customerId?._id || b.customerId,
+    title: `Technician Assigned (${b.bookingCode})`,
+    body: `${tech.name} has been assigned to your ${b.serviceName || 'service'} booking.`,
+    category: 'service',
+  });
+  return ok(res, isReassignment ? `Technician reassigned to ${tech.name}` : `Technician ${tech.name} assigned`, b);
+});
+
+offlineHandler.patch('/bookings/:id/accept', authorizeRoles('technician'), (req, res) => {
+  const b = state.bookings.find((x) => x._id === req.params.id);
+  if (!b) return fail(res, 'Booking not found', 404);
+  const assignedId = b.assignedTechId?._id || b.assignedTechId;
+  if (!assignedId || String(assignedId) !== String(req.user._id)) {
+    return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+  }
+  if (['cancelled', 'completed', 'delivered'].includes(b.status)) {
+    return fail(res, `Cannot accept a ${b.status} booking`, 409);
+  }
+  if (b.status === 'accepted' || b.status === 'in_progress') {
+    return ok(res, 'Job already accepted', b);
+  }
+  b.status = 'accepted';
+  b.acceptedAt = new Date().toISOString();
+  b.updatedAt = b.acceptedAt;
+  const userIds = [b.customerId?._id || b.customerId, req.user._id].filter(Boolean);
+  const franchiseIds = (b.franchiseId?._id || b.franchiseId) ? [b.franchiseId?._id || b.franchiseId] : [];
+  emitRealtimeEvent({ event: 'booking:updated', data: b, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({ event: 'job:accepted', data: b, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  pushOfflineCustomerNotification({
+    userId: b.customerId?._id || b.customerId,
+    title: `Job Accepted (${b.bookingCode})`,
+    body: `${req.user.name || 'Your technician'} accepted your service booking.`,
+    category: 'service',
+  });
+  return ok(res, 'Job accepted', b);
 });
 
 offlineHandler.patch('/bookings/:id/start', authorizeRoles('technician'), (req, res) => {
   const b = state.bookings.find((x) => x._id === req.params.id);
   if (!b) return fail(res, 'Booking not found', 404);
+  const assignedId = b.assignedTechId?._id || b.assignedTechId;
+  if (!assignedId || String(assignedId) !== String(req.user._id)) {
+    return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+  }
+  if (['cancelled', 'completed', 'delivered'].includes(b.status)) {
+    return fail(res, `Cannot start a ${b.status} booking`, 409);
+  }
+  const safeBefore = req.body?.beforePhotoUrl ? sanitizeCompletionPhoto(req.body.beforePhotoUrl) : '';
+  if (safeBefore) b.beforePhotoUrl = safeBefore;
+  if (!b.acceptedAt) b.acceptedAt = new Date().toISOString();
   b.status = 'in_progress';
-  b.startedAt = new Date().toISOString();
+  if (!b.startedAt) b.startedAt = new Date().toISOString();
   b.updatedAt = new Date().toISOString();
+  const userIds = [b.customerId?._id || b.customerId, req.user._id].filter(Boolean);
+  const franchiseIds = (b.franchiseId?._id || b.franchiseId) ? [b.franchiseId?._id || b.franchiseId] : [];
+  emitRealtimeEvent({ event: 'booking:updated', data: b, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({ event: 'job:started', data: b, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
   return ok(res, 'Service job started', b);
+});
+
+offlineHandler.patch('/bookings/:id/complete', authorizeRoles('technician'), (req, res) => {
+  const b = state.bookings.find((x) => x._id === req.params.id);
+  if (!b) return fail(res, 'Booking not found', 404);
+  const assignedId = b.assignedTechId?._id || b.assignedTechId;
+  if (!assignedId || String(assignedId) !== String(req.user._id)) {
+    return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+  }
+  if (b.status === 'cancelled') return fail(res, 'Cannot complete a cancelled booking', 409);
+  if (['completed', 'delivered'].includes(b.status) && b.completedAt) {
+    return fail(res, 'This job has already been marked as completed', 409);
+  }
+
+  const body = req.body || {};
+  const photos = sanitizeCompletionPhotos(body.completionPhotos || body.photos || body.afterPhotos || body.afterPhotoUrl || body.photoUrl);
+  const loc = sanitizeCompletionLocation(body.completionLocation || body.location || { latitude: body.latitude, longitude: body.longitude, address: body.address });
+  const notes = String(body.completionNotes || body.qcNotes || body.notes || '').trim().slice(0, 600);
+  if (photos.length > 0) {
+    b.completionPhotos = photos;
+    b.afterPhotoUrl = photos[0];
+  }
+  if (loc.latitude !== null && loc.longitude !== null) {
+    b.completionLocation = {
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      address: loc.address,
+      capturedAt: loc.capturedAt ? loc.capturedAt.toISOString() : new Date().toISOString(),
+    };
+  }
+  if (notes) {
+    b.completionNotes = notes;
+    b.qcNotes = notes;
+  }
+  if (body.qcChecklist) b.qcChecklist = body.qcChecklist;
+  const now = new Date().toISOString();
+  b.status = 'completed';
+  b.completedAt = now;
+  if (!b.startedAt) b.startedAt = now;
+  if (!b.acceptedAt) b.acceptedAt = now;
+  b.updatedAt = now;
+  if (!b.techPayoutAmount || b.techPayoutAmount <= 0) {
+    b.techPayoutAmount = Math.max(0, Math.round(Number(b.totalAmount || b.price || 0) * 0.25));
+    b.techPayoutStatus = b.techPayoutStatus || 'pending';
+  }
+
+  const userIds = [b.customerId?._id || b.customerId, req.user._id].filter(Boolean);
+  const franchiseIds = (b.franchiseId?._id || b.franchiseId) ? [b.franchiseId?._id || b.franchiseId] : [];
+  emitRealtimeEvent({ event: 'booking:updated', data: b, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({ event: 'job:completed', data: b, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({
+    event: 'payout:updated',
+    data: {
+      bookingId: String(b._id),
+      bookingCode: b.bookingCode,
+      techPayoutAmount: b.techPayoutAmount,
+      techPayoutStatus: b.techPayoutStatus,
+    },
+    userIds: [req.user._id],
+    franchiseIds,
+    roles: ['admin'],
+  });
+  pushOfflineCustomerNotification({
+    userId: b.customerId?._id || b.customerId,
+    title: `Service Completed (${b.bookingCode})`,
+    body: `${req.user.name || 'Technician'} has completed your vehicle service.`,
+    category: 'service',
+  });
+  return ok(res, 'Job completed and synced', b);
 });
 
 offlineHandler.post('/bookings/:id/estimates', authorizeRoles('technician'), (req, res) => {
   const b = state.bookings.find((x) => x._id === req.params.id);
   if (!b) return fail(res, 'Booking not found', 404);
-  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-  if (rawItems.length === 0) return fail(res, 'At least one extra-work item is required');
-  const items = rawItems.map((it) => ({
-    name: String(it.name || 'Additional Part / Service').trim(),
-    price: Math.max(0, Number(it.price || 0)),
-    qty: Math.max(1, Number(it.qty || 1)),
-  }));
+  const assignedId = b.assignedTechId?._id || b.assignedTechId;
+  if (!assignedId || String(assignedId) !== String(req.user._id)) {
+    return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+  }
+  const { items: rawItems, lineItems, description, amount, reason } = req.body || {};
+  let items = [];
+  if (Array.isArray(rawItems) && rawItems.length > 0) {
+    items = rawItems.map((it) => ({
+      name: String(it.name || it.label || 'Additional Part / Service').trim(),
+      price: Math.max(0, Number(it.price ?? it.amount ?? 0)),
+      qty: Math.max(1, Number(it.qty || 1)),
+    }));
+  } else if (Array.isArray(lineItems) && lineItems.length > 0) {
+    items = lineItems.map((it) => ({
+      name: String(it.label || it.name || 'Additional Part / Service').trim(),
+      price: Math.max(0, Number(it.amount ?? it.price ?? 0)),
+      qty: 1,
+    }));
+  } else if (description && Number(amount) > 0) {
+    items = [{
+      name: `${String(description).trim()}${reason ? ` (${String(reason).trim()})` : ''}`,
+      price: Math.max(0, Number(amount)),
+      qty: 1,
+    }];
+  }
+  if (items.length === 0) return fail(res, 'At least one extra-work item is required');
   const totalAmount = items.reduce((sum, it) => sum + it.price * it.qty, 0);
   const created = {
     _id: `est-${Date.now()}`,
@@ -1637,47 +2936,217 @@ offlineHandler.post('/bookings/:id/estimates', authorizeRoles('technician'), (re
     technicianId: req.user._id,
     technicianName: req.user.name,
     items,
+    lineItems: items.map((i) => ({ label: i.name, amount: i.price * i.qty })),
     totalAmount,
-    notes: String(req.body?.notes || '').trim(),
+    notes: String(req.body?.notes || reason || '').trim(),
     status: 'pending',
+    customerDecision: 'pending',
     createdAt: new Date().toISOString(),
   };
   state.estimates.unshift(created);
+  emitRealtimeEvent({
+    event: 'estimate:created',
+    data: created,
+    userIds: [b.customerId?._id || b.customerId].filter(Boolean),
+    franchiseIds: (b.franchiseId?._id || b.franchiseId) ? [b.franchiseId?._id || b.franchiseId] : [],
+    roles: ['admin', 'service_sup'],
+  });
   return ok(res, 'Extra-work estimate sent to customer for approval', created, 201);
 });
 
 offlineHandler.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer'), (req, res) => {
   const est = state.estimates.find((e) => e._id === req.params.estId && e.bookingId === req.params.id);
   if (!est) return fail(res, 'Estimate not found', 404);
-  const decision = req.body?.decision === 'approved' ? 'approved' : 'rejected';
-  est.status = decision;
-  est.decidedAt = new Date().toISOString();
-  if (decision === 'approved') {
-    const b = state.bookings.find((x) => x._id === req.params.id);
-    if (b) {
-      b.totalAmount = Number(b.totalAmount || b.price || 0) + Number(est.totalAmount || 0);
-      b.updatedAt = new Date().toISOString();
-    }
+  const rawDecision = String(req.body?.customerDecision || req.body?.decision || '').trim().toLowerCase();
+  if (!['approved', 'rejected'].includes(rawDecision)) {
+    return fail(res, 'Decision must be approved or rejected', 400);
   }
-  return ok(res, `Estimate ${decision}`, est);
+  est.status = rawDecision;
+  est.customerDecision = rawDecision;
+  est.decidedAt = new Date().toISOString();
+  const b = state.bookings.find((x) => x._id === req.params.id);
+  if (rawDecision === 'approved' && b) {
+    b.totalAmount = Number(b.totalAmount || b.price || 0) + Number(est.totalAmount || 0);
+    b.balanceDue = Math.max(0, Number(b.totalAmount) - Number(b.advancePaid || 0));
+    b.updatedAt = new Date().toISOString();
+  }
+  emitRealtimeEvent({
+    event: 'estimate:updated',
+    data: est,
+    userIds: [req.user._id, b?.assignedTechId?._id || b?.assignedTechId].filter(Boolean),
+    franchiseIds: b?.franchiseId?._id ? [b.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  return ok(res, `Estimate ${rawDecision}`, est);
 });
 
 offlineHandler.patch('/bookings/:id/submit-qc', authorizeRoles('technician'), (req, res) => {
   const b = state.bookings.find((x) => x._id === req.params.id);
   if (!b) return fail(res, 'Booking not found', 404);
-  b.status = 'qc_pending';
-  b.qcNotes = String(req.body?.notes || req.body?.qcNotes || 'All checklist items verified.').trim();
-  if (Array.isArray(req.body?.afterPhotos)) {
-    b.qcPhotos = { ...(b.qcPhotos || {}), after: req.body.afterPhotos };
+  const assignedId = b.assignedTechId?._id || b.assignedTechId;
+  if (!assignedId || String(assignedId) !== String(req.user._id)) {
+    return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+  }
+  if (b.status === 'cancelled') return fail(res, 'Cannot submit QC for a cancelled booking', 409);
+  const body = req.body || {};
+  b.status = 'completed';
+  b.qcNotes = String(body.notes || body.qcNotes || 'All checklist items verified.').trim();
+  b.completionNotes = b.qcNotes;
+  const photos = sanitizeCompletionPhotos(body.completionPhotos || body.photos || body.afterPhotos || body.afterPhotoUrl);
+  if (photos.length > 0) {
+    b.completionPhotos = photos;
+    b.afterPhotoUrl = photos[0];
+    b.qcPhotos = { ...(b.qcPhotos || {}), after: photos };
+  }
+  const loc = sanitizeCompletionLocation(body.completionLocation || body.location);
+  if (loc.latitude !== null && loc.longitude !== null) {
+    b.completionLocation = {
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      address: loc.address,
+      capturedAt: loc.capturedAt ? loc.capturedAt.toISOString() : new Date().toISOString(),
+    };
+  }
+  if (!b.completedAt) b.completedAt = new Date().toISOString();
+  if (!b.techPayoutAmount || b.techPayoutAmount <= 0) {
+    b.techPayoutAmount = Math.max(0, Math.round(Number(b.totalAmount || b.price || 0) * 0.25));
+    b.techPayoutStatus = b.techPayoutStatus || 'pending';
   }
   b.updatedAt = new Date().toISOString();
+  const userIds = [b.customerId?._id || b.customerId, req.user._id].filter(Boolean);
+  const franchiseIds = (b.franchiseId?._id || b.franchiseId) ? [b.franchiseId?._id || b.franchiseId] : [];
+  emitRealtimeEvent({ event: 'booking:updated', data: b, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({ event: 'job:completed', data: b, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({
+    event: 'payout:updated',
+    data: {
+      bookingId: String(b._id),
+      bookingCode: b.bookingCode,
+      techPayoutAmount: b.techPayoutAmount,
+      techPayoutStatus: b.techPayoutStatus,
+    },
+    userIds: [req.user._id],
+    franchiseIds,
+    roles: ['admin'],
+  });
   return ok(res, 'Submitted to Service Supervisor for QC sign-off', b);
+});
+
+offlineHandler.patch('/bookings/:id/payout-status', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const b = state.bookings.find((x) => x._id === req.params.id);
+  if (!b) return fail(res, 'Booking not found', 404);
+  if (req.user.role === 'franchise_owner' && req.user.franchiseId && (b.franchiseId?._id || b.franchiseId) !== req.user.franchiseId) {
+    return fail(res, 'Forbidden: Booking belongs to another franchise', 403);
+  }
+  const techId = b.assignedTechId?._id || b.assignedTechId;
+  if (!techId) return fail(res, 'No technician assigned to this booking', 400);
+  const status = String(req.body?.status || '').trim().toLowerCase();
+  if (!['pending', 'approved', 'paid'].includes(status)) return fail(res, 'Invalid payout status', 400);
+  if (b.techPayoutStatus === 'paid' && status === 'paid') return ok(res, 'Payout already marked as paid', b);
+  if (!b.techPayoutAmount || b.techPayoutAmount <= 0) {
+    b.techPayoutAmount = Math.max(0, Math.round(Number(b.totalAmount || b.price || 0) * 0.25));
+  }
+  b.techPayoutStatus = status;
+  if (status === 'paid') {
+    b.techPayoutPaidAt = new Date().toISOString();
+    b.techPayoutTxnId = String(req.body?.txnId || `TECHPAY-${Date.now()}`).slice(0, 80);
+  }
+  b.updatedAt = new Date().toISOString();
+  const franchiseIds = (b.franchiseId?._id || b.franchiseId) ? [b.franchiseId?._id || b.franchiseId] : [];
+  emitRealtimeEvent({
+    event: 'payout:updated',
+    data: {
+      bookingId: String(b._id),
+      bookingCode: b.bookingCode,
+      techPayoutAmount: b.techPayoutAmount,
+      techPayoutStatus: b.techPayoutStatus,
+      techPayoutPaidAt: b.techPayoutPaidAt,
+      techPayoutTxnId: b.techPayoutTxnId,
+    },
+    userIds: [techId],
+    franchiseIds,
+    roles: ['admin'],
+  });
+  if (status === 'paid') {
+    pushOfflineNotification({
+      userId: techId,
+      targetRole: 'technician',
+      title: `Payout Credited (${b.bookingCode})`,
+      body: `₹${b.techPayoutAmount.toLocaleString('en-IN')} has been paid for job ${b.bookingCode}.`,
+      category: 'payout',
+      actionPath: '/earnings',
+    });
+  }
+  return ok(res, `Technician payout marked as ${status}`, b);
+});
+
+offlineHandler.get('/technician/earnings', authorizeRoles('technician'), (req, res) => {
+  const completedBookings = state.bookings.filter(
+    (b) => (b.assignedTechId?._id || b.assignedTechId) === req.user._id && ['completed', 'delivered'].includes(b.status)
+  );
+  const jobEarnings = completedBookings.map((b) => {
+    const amount = b.techPayoutAmount > 0 ? b.techPayoutAmount : Math.round(Number(b.totalAmount || b.price || 0) * 0.25);
+    const pStatus = b.techPayoutStatus || 'pending';
+    return {
+      _id: `job-earn-${b._id}`,
+      bookingId: String(b._id),
+      jobId: b.bookingCode,
+      service: b.serviceName || 'Car Service',
+      serviceAmount: Number(b.totalAmount || b.price || 0),
+      amount,
+      status: pStatus === 'paid' ? 'Paid' : pStatus === 'approved' ? 'Approved' : 'Pending',
+      payoutStatus: pStatus,
+      paidAt: b.techPayoutPaidAt || null,
+      txnId: b.techPayoutTxnId || '',
+      date: b.completedAt || b.deliveredAt || b.scheduledDate,
+      source: 'Workshop Payout',
+    };
+  });
+  const referrals = state.referralPayouts.filter((p) => (p.technicianId?._id || p.technicianId) === req.user._id);
+  const jobPaid = jobEarnings.filter((e) => e.payoutStatus === 'paid').reduce((s, e) => s + e.amount, 0);
+  const jobPending = jobEarnings.filter((e) => e.payoutStatus !== 'paid').reduce((s, e) => s + e.amount, 0);
+  const refEarned = referrals.reduce((s, p) => s + Number(p.rewardAmount || 0), 0);
+  const refPaid = referrals.filter((p) => p.payoutStatus === 'paid').reduce((s, p) => s + Number(p.rewardAmount || 0), 0);
+  return ok(res, 'Technician earnings fetched', {
+    summary: {
+      totalEarned: jobPaid + jobPending + refEarned,
+      paidAmount: jobPaid + refPaid,
+      pendingAmount: jobPending + Math.max(0, refEarned - refPaid),
+      completedJobsCount: jobEarnings.length,
+      referralTotal: refEarned,
+    },
+    jobEarnings,
+    referralEarnings: referrals,
+  });
+});
+
+offlineHandler.patch('/technician/availability', authorizeRoles('technician'), (req, res) => {
+  const isOnDuty = req.body?.isOnDuty !== undefined ? Boolean(req.body.isOnDuty) : Boolean(req.body?.available);
+  const tech = state.staff.find((s) => s._id === req.user._id);
+  if (tech) tech.isOnDuty = isOnDuty;
+  const userPayload = tech ? { ...tech } : { ...req.user, isOnDuty };
+  delete userPayload.passwordHash;
+  emitRealtimeEvent({
+    event: 'technician:updated',
+    data: userPayload,
+    userIds: [req.user._id],
+    franchiseIds: userPayload.franchiseId ? [userPayload.franchiseId?._id || userPayload.franchiseId] : [],
+    roles: ['admin', 'service_sup'],
+  });
+  return ok(res, `Availability updated to ${isOnDuty ? 'Online' : 'Offline'}`, { user: userPayload, isOnDuty });
 });
 
 offlineHandler.patch('/bookings/:id/delay-update', authorizeRoles('service_sup', 'admin', 'franchise_owner'), (req, res) => {
   const b = state.bookings.find((x) => x._id === req.params.id);
   if (!b) return fail(res, 'Booking not found', 404);
   Object.assign(b, req.body, { slaStatus: 'delayed', updatedAt: new Date().toISOString() });
+  emitRealtimeEvent({
+    event: 'booking:updated',
+    data: b,
+    userIds: [b.customerId?._id || b.customerId, b.assignedTechId?._id || b.assignedTechId].filter(Boolean),
+    franchiseIds: b.franchiseId?._id ? [b.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
   return ok(res, 'Delay update saved', b);
 });
 
@@ -1688,6 +3157,13 @@ offlineHandler.patch('/bookings/:id/qc-review', authorizeRoles('service_sup', 'a
   b.qcRemarks = String(req.body?.remarks || '').trim();
   b.serviceSupRemarks = b.qcRemarks;
   b.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({
+    event: 'booking:updated',
+    data: b,
+    userIds: [b.customerId?._id || b.customerId, b.assignedTechId?._id || b.assignedTechId].filter(Boolean),
+    franchiseIds: b.franchiseId?._id ? [b.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
   return ok(res, 'QC review recorded', b);
 });
 
@@ -1729,7 +3205,91 @@ offlineHandler.patch('/bookings/:id/deliver', authorizeRoles('franchise_owner', 
     notes: `Delivered booking ${b.bookingCode}`,
     createdAt: new Date().toISOString(),
   });
+  emitRealtimeEvent({
+    event: 'booking:updated',
+    data: b,
+    userIds: [b.customerId?._id || b.customerId, b.assignedTechId?._id || b.assignedTechId].filter(Boolean),
+    franchiseIds: b.franchiseId?._id ? [b.franchiseId._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
   return ok(res, 'Vehicle delivered & royalty settlement recorded', b);
+});
+
+// Memberships (Protected Customer)
+offlineHandler.get('/memberships/my-memberships', authorizeRoles('customer'), (req, res) => {
+  const list = (state.memberships || []).filter((m) => String(m.customerId) === String(req.user._id));
+  return ok(res, 'My memberships', list);
+});
+
+offlineHandler.post('/memberships/purchase', authorizeRoles('customer'), (req, res) => {
+  const { planId, vehicleId, paymentTransactionId, razorpay_payment_id } = req.body || {};
+  if (!planId) return fail(res, 'planId is required', 400);
+  const effectiveTxnId = razorpay_payment_id || paymentTransactionId;
+  if (effectiveTxnId) {
+    const existing = (state.memberships || []).find((m) => m.paymentTransactionId === effectiveTxnId);
+    if (existing) {
+      if (String(existing.customerId) !== String(req.user._id)) {
+        return fail(res, 'Payment reference is already associated with another account', 409);
+      }
+      return ok(res, 'Membership already activated for this transaction', existing);
+    }
+  }
+  const plan = (state.membershipPlans || []).find((p) => p._id === planId && p.isActive !== false);
+  if (!plan) return fail(res, 'Selected membership plan is unavailable', 404);
+  let vehicleSnapshot = {};
+  if (vehicleId) {
+    const v = state.vehicles.find((x) => x._id === vehicleId && String(x.ownerId) === String(req.user._id));
+    if (v) {
+      vehicleSnapshot = { brand: v.make || '', model: v.model || '', regNumber: v.registrationNumber || '', fuelType: v.fuelType || '' };
+    }
+  }
+  const now = new Date();
+  const expiryDate = addDurationOffline(now, plan.duration, plan.durationUnit);
+  const totalCredits = {
+    exteriorWash: plan.serviceCredits?.exteriorWash || 0,
+    interiorCleaning: plan.serviceCredits?.interiorCleaning || 0,
+  };
+  const created = {
+    _id: `mem-${Date.now()}`,
+    membershipId: `MEM-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
+    customerId: req.user._id,
+    planId: plan._id,
+    planSnapshot: {
+      name: plan.name,
+      price: plan.price,
+      duration: plan.duration,
+      durationUnit: plan.durationUnit,
+      benefits: plan.benefits,
+      priorityBooking: plan.priorityBooking,
+    },
+    vehicleId: vehicleId || null,
+    vehicleSnapshot,
+    purchaseDate: now.toISOString(),
+    activationDate: now.toISOString(),
+    expiryDate: expiryDate.toISOString(),
+    totalCredits,
+    usedCredits: { exteriorWash: 0, interiorCleaning: 0 },
+    reservedCredits: { exteriorWash: 0, interiorCleaning: 0 },
+    remainingCredits: { ...totalCredits },
+    paymentTransactionId: effectiveTxnId || `TXN-${Date.now().toString(36).toUpperCase()}`,
+    status: 'Active',
+    createdAt: now.toISOString(),
+  };
+  if (!Array.isArray(state.memberships)) state.memberships = [];
+  state.memberships.unshift(created);
+  emitRealtimeEvent({
+    event: 'membership:updated',
+    data: created,
+    userIds: [req.user._id],
+    roles: ['admin', 'service_sup'],
+  });
+  pushOfflineCustomerNotification({
+    userId: req.user._id,
+    title: `${plan.name} Membership Activated`,
+    body: `Membership ID ${created.membershipId} is active until ${expiryDate.toLocaleDateString('en-IN')}.`,
+    category: 'service',
+  });
+  return ok(res, 'Membership activated', created, 201);
 });
 
 // Emergency Roadside Bookings (Protected GET + PATCH)
@@ -1738,7 +3298,14 @@ offlineHandler.get('/emergency-bookings', (req, res) => {
   if (req.user.role === 'franchise_owner' && req.user.franchiseId) {
     list = state.emergencyBookings.filter((e) => !e.franchiseId || (e.franchiseId?._id || e.franchiseId) === req.user.franchiseId);
   } else if (req.user.role === 'customer') {
-    list = state.emergencyBookings.filter((e) => e.customerId === req.user._id || e.customerPhone === req.user.phone);
+    const userPhone = String(req.user.phone || '').replace(/\D/g, '').slice(-10);
+    list = state.emergencyBookings.filter((e) => {
+      if (e.customerId && String(e.customerId) === String(req.user._id)) return true;
+      const ePhone = String(e.customerPhone || '').replace(/\D/g, '').slice(-10);
+      return userPhone.length === 10 && ePhone === userPhone;
+    });
+  } else if (req.user.role === 'technician') {
+    list = state.emergencyBookings.filter((e) => (e.assignedTechId?._id || e.assignedTechId) === req.user._id);
   }
   return ok(res, 'Emergency bookings fetched', list);
 });
@@ -1746,23 +3313,232 @@ offlineHandler.get('/emergency-bookings', (req, res) => {
 offlineHandler.patch('/emergency-bookings/:id/status', authorizeRoles('franchise_owner', 'service_sup', 'admin'), (req, res) => {
   const t = state.emergencyBookings.find((x) => x._id === req.params.id);
   if (!t) return fail(res, 'Emergency ticket not found', 404);
-  const { status, assignedTechName, etaMinutes } = req.body || {};
+  if (req.user.role === 'franchise_owner' && req.user.franchiseId && t.franchiseId && (t.franchiseId?._id || t.franchiseId) !== req.user.franchiseId) {
+    return fail(res, 'Forbidden: Ticket belongs to another franchise', 403);
+  }
+  const previousTechId = t.assignedTechId?._id || t.assignedTechId || null;
+  const { status, assignedTechId, assignedTechName, etaMinutes } = req.body || {};
+  let newTech = null;
+  if (assignedTechId) {
+    newTech = state.staff.find((s) => s._id === assignedTechId && s.role === 'technician');
+    if (!newTech) return fail(res, 'Assigned technician not found', 404);
+    if (newTech.isActive === false || newTech.accountStatus === 'suspended' || newTech.accountStatus === 'dismissed') {
+      return fail(res, 'Cannot assign to an inactive or suspended technician', 400);
+    }
+    t.assignedTechId = { _id: newTech._id, name: newTech.name, phone: newTech.phone || '' };
+    t.assignedTechName = newTech.name;
+  } else if (typeof assignedTechName === 'string' && assignedTechName.trim()) {
+    t.assignedTechName = assignedTechName.trim();
+  }
   if (status) t.status = status;
-  if (typeof assignedTechName === 'string' && assignedTechName.trim()) t.assignedTechName = assignedTechName.trim();
   if (etaMinutes !== undefined && !Number.isNaN(Number(etaMinutes))) t.etaMinutes = Number(etaMinutes);
   t.updatedAt = new Date().toISOString();
+
+  const currentTechId = t.assignedTechId?._id || t.assignedTechId || null;
+  const isReassigned = Boolean(currentTechId && previousTechId && String(previousTechId) !== String(currentTechId));
+  const userIds = [t.customerId, currentTechId, ...(isReassigned ? [previousTechId] : [])].filter(Boolean);
+  const franchiseIds = (t.franchiseId?._id || t.franchiseId) ? [t.franchiseId?._id || t.franchiseId] : [];
+  emitRealtimeEvent({ event: 'emergency:updated', data: t, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  if (newTech && (isReassigned || !previousTechId)) {
+    emitRealtimeEvent({
+      event: isReassigned ? 'job:reassigned' : 'emergency:assigned',
+      data: {
+        emergency: t,
+        bookingId: String(t._id),
+        previousTechId: previousTechId ? String(previousTechId) : null,
+        newTechId: String(currentTechId),
+      },
+      userIds,
+      franchiseIds,
+      roles: ['admin', 'service_sup'],
+    });
+    pushOfflineNotification({
+      userId: currentTechId,
+      targetRole: 'technician',
+      title: `Emergency Dispatch (${t.ticketCode})`,
+      body: `${t.issueType} for ${t.vehicleModel} at ${t.locationText}.`,
+      category: 'alert',
+      priority: 'high',
+      actionPath: '/jobs',
+    });
+  }
   return ok(res, 'Emergency ticket updated', t);
 });
 
+offlineHandler.patch('/emergency-bookings/:id/accept', authorizeRoles('technician'), (req, res) => {
+  const t = state.emergencyBookings.find((x) => x._id === req.params.id);
+  if (!t) return fail(res, 'Emergency ticket not found', 404);
+  const assignedId = t.assignedTechId?._id || t.assignedTechId;
+  if (!assignedId || String(assignedId) !== String(req.user._id)) {
+    return fail(res, 'Forbidden: Emergency job is not assigned to you', 403);
+  }
+  if (['resolved', 'cancelled'].includes(t.status)) return fail(res, `Cannot accept a ${t.status} emergency ticket`, 409);
+  t.status = 'accepted';
+  if (!t.acceptedAt) t.acceptedAt = new Date().toISOString();
+  t.updatedAt = t.acceptedAt;
+  const userIds = [t.customerId, req.user._id].filter(Boolean);
+  const franchiseIds = (t.franchiseId?._id || t.franchiseId) ? [t.franchiseId?._id || t.franchiseId] : [];
+  emitRealtimeEvent({ event: 'emergency:updated', data: t, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({ event: 'job:accepted', data: t, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  return ok(res, 'Emergency job accepted', t);
+});
+
+offlineHandler.patch('/emergency-bookings/:id/complete', authorizeRoles('technician'), (req, res) => {
+  const t = state.emergencyBookings.find((x) => x._id === req.params.id);
+  if (!t) return fail(res, 'Emergency ticket not found', 404);
+  const assignedId = t.assignedTechId?._id || t.assignedTechId;
+  if (!assignedId || String(assignedId) !== String(req.user._id)) {
+    return fail(res, 'Forbidden: Emergency job is not assigned to you', 403);
+  }
+  if (t.status === 'cancelled') return fail(res, 'Cannot complete a cancelled ticket', 409);
+  if (t.status === 'resolved' && t.completedAt) return fail(res, 'Emergency job already completed', 409);
+  const body = req.body || {};
+  const photos = sanitizeCompletionPhotos(body.completionPhotos || body.photos || body.afterPhotos || body.photoUrl);
+  const loc = sanitizeCompletionLocation(body.completionLocation || body.location || { latitude: body.latitude, longitude: body.longitude, address: body.address });
+  if (photos.length > 0) t.completionPhotos = photos;
+  if (loc.latitude !== null && loc.longitude !== null) {
+    t.completionLocation = {
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      address: loc.address,
+      capturedAt: loc.capturedAt ? loc.capturedAt.toISOString() : new Date().toISOString(),
+    };
+  }
+  if (body.completionNotes || body.notes) {
+    t.completionNotes = String(body.completionNotes || body.notes).trim().slice(0, 600);
+  }
+  const now = new Date().toISOString();
+  t.status = 'resolved';
+  t.completedAt = now;
+  if (!t.acceptedAt) t.acceptedAt = now;
+  t.updatedAt = now;
+  const userIds = [t.customerId, req.user._id].filter(Boolean);
+  const franchiseIds = (t.franchiseId?._id || t.franchiseId) ? [t.franchiseId?._id || t.franchiseId] : [];
+  emitRealtimeEvent({ event: 'emergency:updated', data: t, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  emitRealtimeEvent({ event: 'job:completed', data: t, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+  return ok(res, 'Emergency job resolved', t);
+});
+
 // Franchise Owner dedicated endpoints
+function computeOfflineFranchiseKpis(fId) {
+  const bookings = fId ? state.bookings.filter((b) => (b.franchiseId?._id || b.franchiseId) === fId) : state.bookings;
+  const staff = fId ? state.staff.filter((s) => (s.franchiseId?._id || s.franchiseId) === fId) : state.staff;
+  const technicians = staff.filter((s) => s.role === 'technician');
+  const availableTechnicians = technicians.filter(
+    (t) => t.isActive !== false && t.accountStatus !== 'suspended' && t.accountStatus !== 'dismissed' && t.isOnDuty !== false
+  );
+  const services = ensureOfflineFranchiseServices().filter((s) => !fId || s.franchiseId === fId);
+  const emergencies = fId ? state.emergencyBookings.filter((e) => (e.franchiseId?._id || e.franchiseId) === fId) : state.emergencyBookings;
+  const storeOrders = fId ? state.storeOrders.filter((o) => (o.franchiseId?._id || o.franchiseId) === fId) : state.storeOrders;
+  const activeStatuses = new Set(['assigned', 'accepted', 'in_progress', 'qc_pending', 'rework_required']);
+  const completedStatuses = new Set(['completed', 'delivered']);
+  const pendingStatuses = new Set(['booked', 'pending', 'awaiting_payment']);
+  const revenue = bookings.reduce((s, b) => (b.status === 'cancelled' ? s : s + Number(b.totalAmount || b.price || 0)), 0);
+  const collectedAmount = bookings.reduce((s, b) => s + Number(b.advancePaid || 0) + (b.balancePaid ? Number(b.balanceDue || 0) : 0), 0);
+  const pendingPayments = bookings.reduce((s, b) => {
+    if (b.status === 'cancelled' || b.paymentStatus === 'PAID' || b.paymentStatus === 'paid') return s;
+    return s + Math.max(0, Number(b.balanceDue ?? (Number(b.totalAmount || b.price || 0) - Number(b.advancePaid || 0))));
+  }, 0);
+  return {
+    bookings,
+    staff,
+    services,
+    emergencies,
+    storeOrders,
+    kpis: {
+      totalBookings: bookings.length,
+      pendingBookings: bookings.filter((b) => pendingStatuses.has(b.status)).length,
+      confirmedBookings: bookings.filter((b) => b.status === 'confirmed').length,
+      activeJobs: bookings.filter((b) => activeStatuses.has(b.status)).length,
+      completedJobs: bookings.filter((b) => completedStatuses.has(b.status)).length,
+      cancelledBookings: bookings.filter((b) => b.status === 'cancelled').length,
+      totalTechnicians: technicians.length,
+      availableTechnicians: availableTechnicians.length,
+      totalServices: services.length,
+      emergencyBookings: emergencies.length,
+      activeEmergencies: emergencies.filter((e) => !['resolved', 'completed', 'cancelled'].includes(e.status)).length,
+      revenue,
+      collectedAmount,
+      pendingPayments,
+      storeOrders: storeOrders.length,
+      pendingStoreOrders: storeOrders.filter((o) => ['pending_verification', 'pending', 'processing'].includes(o.status)).length,
+    },
+  };
+}
+
 offlineHandler.get('/franchise/dashboard', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
   const fId = req.user.franchiseId;
   const franchise = fId ? state.franchises.find((f) => f._id === fId) : state.franchises[0];
-  const bookings = fId ? state.bookings.filter((b) => (b.franchiseId?._id || b.franchiseId) === fId) : state.bookings;
-  const staff = fId ? state.staff.filter((s) => (s.franchiseId?._id || s.franchiseId) === fId) : state.staff;
   const inventory = fId ? state.franchiseInventory.filter((i) => i.franchiseId === fId) : state.franchiseInventory;
-  return ok(res, 'Franchise dashboard loaded', { franchise, bookings, staff, inventory });
+  const { bookings, staff, emergencies, storeOrders, kpis } = computeOfflineFranchiseKpis(fId);
+  return ok(res, 'Franchise dashboard loaded', { franchise, bookings, staff, inventory, emergencies, storeOrders, kpis });
 });
+
+offlineHandler.get('/franchise/reports', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const fId = req.user.franchiseId;
+  const { bookings, staff, storeOrders, kpis } = computeOfflineFranchiseKpis(fId);
+  const technicians = staff.filter((s) => s.role === 'technician');
+  const completionRate = kpis.totalBookings > 0 ? Math.round((kpis.completedJobs / kpis.totalBookings) * 100) : 0;
+  const cancellationRate = kpis.totalBookings > 0 ? Math.round((kpis.cancelledBookings / kpis.totalBookings) * 100) : 0;
+  const avgTicketSize = kpis.totalBookings > 0 ? Math.round(kpis.revenue / Math.max(1, kpis.totalBookings - kpis.cancelledBookings)) : 0;
+  const totalProcurementSpend = storeOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+  const byCategory = {};
+  bookings.forEach((b) => {
+    const cat = b.servicePackage?.category || b.servicePackage?.categoryName || b.serviceName || 'General Service';
+    byCategory[cat] = byCategory[cat] || { category: cat, count: 0, revenue: 0 };
+    byCategory[cat].count += 1;
+    if (b.status !== 'cancelled') byCategory[cat].revenue += Number(b.totalAmount || b.price || 0);
+  });
+  const techPerformance = technicians.map((t) => {
+    const assigned = bookings.filter((b) => (b.assignedTechId?._id || b.assignedTechId) === t._id);
+    const completed = assigned.filter((b) => ['completed', 'delivered'].includes(b.status));
+    return {
+      technicianId: t._id,
+      name: t.name,
+      code: t.employeeCode || '',
+      assignedJobs: assigned.length,
+      completedJobs: completed.length,
+      revenue: completed.reduce((s, b) => s + Number(b.totalAmount || b.price || 0), 0),
+      payoutTotal: completed.reduce((s, b) => s + Number(b.techPayoutAmount || 0), 0),
+    };
+  });
+  return ok(res, 'Franchise reports generated', {
+    kpis,
+    completionRate,
+    cancellationRate,
+    avgTicketSize,
+    totalProcurementSpend,
+    byCategory: Object.values(byCategory).sort((a, b) => b.revenue - a.revenue),
+    techPerformance,
+    generatedAt: new Date().toISOString(),
+  });
+});
+
+offlineHandler.get('/franchise/center', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
+  const fId = req.user.franchiseId;
+  const franchise = fId ? state.franchises.find((f) => f._id === fId) : state.franchises[0];
+  if (!franchise) return fail(res, 'Franchise not found', 404);
+  return ok(res, 'Service center profile fetched', franchise);
+});
+
+const updateOfflineCenter = (req, res) => {
+  const fId = req.user.franchiseId;
+  const franchise = fId ? state.franchises.find((f) => f._id === fId) : state.franchises[0];
+  if (!franchise) return fail(res, 'Franchise not found', 404);
+  const body = req.body || {};
+  ['garageName', 'address', 'city', 'state', 'district', 'pincode', 'phone', 'operatingHours', 'partnerProfile'].forEach((k) => {
+    if (typeof body[k] === 'string' && body[k].trim()) franchise[k] = body[k].trim().slice(0, 300);
+  });
+  if (body.latitude !== undefined && Number.isFinite(Number(body.latitude))) franchise.latitude = Number(body.latitude);
+  if (body.longitude !== undefined && Number.isFinite(Number(body.longitude))) franchise.longitude = Number(body.longitude);
+  if (Array.isArray(body.supportedModes)) franchise.supportedModes = body.supportedModes.filter((m) => ['shop_visit', 'doorstep'].includes(m));
+  if (typeof body.isOpen === 'boolean') franchise.isActive = body.isOpen;
+  franchise.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({ event: 'franchise:updated', data: franchise, userIds: [req.user._id], franchiseIds: [franchise._id], roles: ['admin', 'service_sup'] });
+  return ok(res, 'Service center updated', franchise);
+};
+offlineHandler.put('/franchise/center', authorizeRoles('franchise_owner', 'admin'), updateOfflineCenter);
+offlineHandler.patch('/franchise/center', authorizeRoles('franchise_owner', 'admin'), updateOfflineCenter);
 
 offlineHandler.get('/franchise/inventory', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
   const fId = req.user.franchiseId;
@@ -1774,27 +3550,42 @@ offlineHandler.post('/franchise/inventory', authorizeRoles('franchise_owner', 'a
   const body = req.body || {};
   const productName = String(body.productName || body.name || '').trim();
   if (!productName) return fail(res, 'Product name is required');
+  const targetFr = req.user.franchiseId || 'fr-01';
   const created = {
     _id: `inv-${Date.now()}`,
-    franchiseId: req.user.franchiseId || 'fr-01',
+    franchiseId: targetFr,
     productName,
     category: String(body.category || 'Consumables'),
     quantity: Math.max(0, Number(body.quantity ?? body.stock ?? 0)),
     unit: String(body.unit || 'pcs'),
-    purchasePrice: Math.max(0, Number(body.purchasePrice ?? body.price ?? 0)),
+    purchasePrice: Math.max(0, Number(body.purchasePrice ?? body.unitPrice ?? body.price ?? 0)),
     supplier: String(body.supplier || 'FIC Central Supply'),
     minStock: Math.max(0, Number(body.minStock ?? 5)),
     updatedAt: new Date().toISOString(),
   };
   state.franchiseInventory.unshift(created);
+  emitRealtimeEvent({ event: 'inventory:updated', data: { action: 'created', item: created }, franchiseIds: [targetFr], roles: ['admin', 'service_sup'] });
   return ok(res, 'Inventory item added', created, 201);
 });
 
 offlineHandler.patch('/franchise/inventory/:id', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
   const item = state.franchiseInventory.find((i) => i._id === req.params.id);
   if (!item) return fail(res, 'Inventory item not found', 404);
-  item.quantity = Math.max(0, Number(item.quantity || 0) + Number(req.body?.delta || 0));
+  if (req.user.role === 'franchise_owner' && req.user.franchiseId && item.franchiseId !== req.user.franchiseId) {
+    return fail(res, 'Forbidden: Inventory item belongs to another franchise', 403);
+  }
+  const body = req.body || {};
+  if (body.stock !== undefined && Number.isFinite(Number(body.stock))) {
+    item.quantity = Math.max(0, Number(body.stock));
+  } else if (body.delta !== undefined) {
+    item.quantity = Math.max(0, Number(item.quantity || 0) + Number(body.delta || 0));
+  }
+  if (body.unitPrice !== undefined && Number.isFinite(Number(body.unitPrice))) item.purchasePrice = Math.max(0, Number(body.unitPrice));
+  if (body.purchasePrice !== undefined && Number.isFinite(Number(body.purchasePrice))) item.purchasePrice = Math.max(0, Number(body.purchasePrice));
+  if (body.minStock !== undefined && Number.isFinite(Number(body.minStock))) item.minStock = Math.max(0, Number(body.minStock));
+  if (typeof body.productName === 'string' && body.productName.trim()) item.productName = body.productName.trim();
   item.updatedAt = new Date().toISOString();
+  emitRealtimeEvent({ event: 'inventory:updated', data: { action: 'updated', item }, franchiseIds: [item.franchiseId], roles: ['admin', 'service_sup'] });
   return ok(res, 'Inventory stock updated', item);
 });
 
@@ -1935,12 +3726,19 @@ offlineHandler.post('/insurance/leads', (req, res) => {
     updatedAt: new Date().toISOString(),
   };
   state.insuranceLeads.unshift(created);
+  const serialized = serializeLeadForClient(created);
+  emitRealtimeEvent({
+    event: 'insurance:updated',
+    data: { action: 'created', lead: serialized },
+    userIds: [created.customerId, created.referredBy].filter(Boolean),
+    roles: ['admin', 'insurance_sup'],
+  });
   return ok(
     res,
     isTech
       ? `Insurance referral logged (locked reward: ₹${lockedReward} upon policy issuance)`
       : 'Insurance request submitted to Insurance Supervisor',
-    serializeLeadForClient(created),
+    serialized,
     201
   );
 });
@@ -2005,7 +3803,14 @@ offlineHandler.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admi
       createdAt: new Date().toISOString(),
     });
   }
-  return ok(res, 'Insurance lead updated', serializeLeadForClient(lead));
+  const serialized = serializeLeadForClient(lead);
+  emitRealtimeEvent({
+    event: 'insurance:updated',
+    data: { action: 'updated', lead: serialized },
+    userIds: [lead.customerId, lead.referredBy].filter(Boolean),
+    roles: ['admin', 'insurance_sup'],
+  });
+  return ok(res, 'Insurance lead updated', serialized);
 });
 
 offlineHandler.post('/insurance/leads/:id/pay', authorizeRoles('customer'), (req, res) => {
@@ -2038,7 +3843,14 @@ offlineHandler.post('/insurance/leads/:id/pay', authorizeRoles('customer'), (req
   }
   lead.updatedAt = new Date().toISOString();
 
-  return ok(res, 'Insurance payment completed successfully', serializeLeadForClient(lead));
+  const serialized = serializeLeadForClient(lead);
+  emitRealtimeEvent({
+    event: 'insurance:updated',
+    data: { action: 'paid', lead: serialized },
+    userIds: [lead.customerId, lead.referredBy].filter(Boolean),
+    roles: ['admin', 'insurance_sup'],
+  });
+  return ok(res, 'Insurance payment completed successfully', serialized);
 });
 
 offlineHandler.post('/insurance/leads/:id/document', authorizeRoles('insurance_sup', 'admin'), (req, res) => {
@@ -2088,7 +3900,14 @@ offlineHandler.post('/insurance/leads/:id/document', authorizeRoles('insurance_s
     });
   }
 
-  return ok(res, 'Car insurance document uploaded and shared with customer', serializeLeadForClient(lead));
+  const serialized = serializeLeadForClient(lead);
+  emitRealtimeEvent({
+    event: 'insurance:updated',
+    data: { action: 'document_uploaded', lead: serialized },
+    userIds: [lead.customerId, lead.referredBy].filter(Boolean),
+    roles: ['admin', 'insurance_sup'],
+  });
+  return ok(res, 'Car insurance document uploaded and shared with customer', serialized);
 });
 
 offlineHandler.get('/insurance/leads/:id/document', (req, res) => {
@@ -2284,22 +4103,31 @@ offlineHandler.get('/service-sup/revenue-summary', authorizeRoles('service_sup',
 );
 
 // Store products & orders
-offlineHandler.get('/store/products', authorizeRoles('admin', 'service_sup', 'franchise_owner'), (req, res) => ok(res, 'Store products fetched', state.storeProducts));
+offlineHandler.get('/store/products', authorizeRoles('admin', 'service_sup', 'franchise_owner'), (req, res) => {
+  const list = ['admin', 'service_sup'].includes(req.user.role)
+    ? state.storeProducts
+    : state.storeProducts.filter((p) => p.isActive !== false);
+  return ok(res, 'Store products fetched', list);
+});
 offlineHandler.post('/store/products', authorizeRoles('admin', 'service_sup'), (req, res) => {
-  const created = { _id: `prod-${Date.now()}`, isActive: true, ...req.body };
+  const created = { _id: `prod-${Date.now()}`, isActive: true, gstPercent: 18, minOrderQty: 1, ...req.body };
   state.storeProducts.unshift(created);
+  emitRealtimeEvent({ event: 'inventory:updated', data: { scope: 'store', action: 'created', product: created }, roles: ['admin', 'service_sup', 'franchise_owner'] });
   return ok(res, 'Product added', created, 201);
 });
 offlineHandler.put('/store/products/:id', authorizeRoles('admin', 'service_sup'), (req, res) => {
   const p = state.storeProducts.find((x) => x._id === req.params.id);
   if (!p) return fail(res, 'Product not found', 404);
   Object.assign(p, req.body);
+  emitRealtimeEvent({ event: 'inventory:updated', data: { scope: 'store', action: 'updated', product: p }, roles: ['admin', 'service_sup', 'franchise_owner'] });
   return ok(res, 'Product updated', p);
 });
 offlineHandler.patch('/store/products/:id/stock', authorizeRoles('admin', 'service_sup'), (req, res) => {
   const p = state.storeProducts.find((x) => x._id === req.params.id);
   if (!p) return fail(res, 'Product not found', 404);
-  p.stockQty = Math.max(0, Number(p.stockQty || 0) + Number(req.body.adjustment || 0));
+  if (req.body.stockQty !== undefined) p.stockQty = Math.max(0, Number(req.body.stockQty));
+  else p.stockQty = Math.max(0, Number(p.stockQty || 0) + Number(req.body.adjustment || 0));
+  emitRealtimeEvent({ event: 'inventory:updated', data: { scope: 'store', action: 'stock', product: p }, roles: ['admin', 'service_sup', 'franchise_owner'] });
   return ok(res, 'Stock adjusted', p);
 });
 offlineHandler.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_owner'), (req, res) => {
@@ -2312,33 +4140,109 @@ offlineHandler.get('/store/orders', authorizeRoles('admin', 'service_sup', 'fran
 offlineHandler.post('/store/orders', authorizeRoles('franchise_owner', 'admin'), (req, res) => {
   const body = req.body || {};
   const rawItems = Array.isArray(body.items) ? body.items : [];
-  if (rawItems.length === 0) return fail(res, 'At least one item is required');
+  if (rawItems.length === 0) return fail(res, 'At least one item is required', 400);
+  const cleanRef = String(body.paymentRef || '').trim().slice(0, 120);
+  if (!cleanRef || cleanRef.length < 4) return fail(res, 'A valid payment reference is required', 400);
+  const dup = state.storeOrders.find((o) => o.paymentRef && String(o.paymentRef).trim().toLowerCase() === cleanRef.toLowerCase());
+  if (dup) {
+    return fail(res, `Duplicate payment reference "${cleanRef}" already submitted for order ${dup.orderCode}`, 409);
+  }
+
+  let subtotal = 0;
+  let gstAmount = 0;
+  const items = [];
+  for (const it of rawItems) {
+    const qty = Math.floor(Number(it.qty ?? it.quantity ?? 0));
+    if (!Number.isFinite(qty) || qty < 1) return fail(res, 'Each item quantity must be at least 1', 400);
+    const prodId = it.productId || it._id;
+    const prod = state.storeProducts.find((p) => p._id === prodId);
+    if (!prod || prod.isActive === false) return fail(res, `Product ${it.name || ''} is unavailable`, 400);
+    const moq = Math.max(1, Number(prod.minOrderQty || 1));
+    if (qty < moq) return fail(res, `Minimum order quantity for ${prod.name} is ${moq}`, 400);
+    if (qty > Number(prod.stockQty || 0)) return fail(res, `Insufficient stock for ${prod.name}. Available: ${prod.stockQty}`, 400);
+    const unitPrice = Math.max(0, Number(prod.b2bPrice ?? prod.unitPrice ?? prod.price ?? 0));
+    const gstRate = Number.isFinite(Number(prod.gstPercent)) ? Number(prod.gstPercent) : 18;
+    const lineSub = unitPrice * qty;
+    subtotal += lineSub;
+    gstAmount += Math.round((lineSub * gstRate) / 100);
+    items.push({ productId: prod._id, sku: prod.sku || '', name: prod.name, qty, unitPrice, price: unitPrice });
+  }
+  const deliveryCharge = subtotal > 0 && subtotal < 15000 ? 450 : 0;
+  const totalAmount = subtotal + gstAmount + deliveryCharge;
   const franchiseObj = state.franchises.find((f) => f._id === req.user.franchiseId) || state.franchises[0];
-  const items = rawItems.map((it) => ({
-    productId: it.productId || it._id,
-    name: String(it.name || 'Supply Item'),
-    qty: Math.max(1, Number(it.qty || 1)),
-    price: Math.max(0, Number(it.price || 0)),
-  }));
-  const totalAmount = items.reduce((sum, it) => sum + it.qty * it.price, 0);
   const created = {
     _id: `ord-${Date.now()}`,
     orderCode: `ORD-2026-${String(101 + state.storeOrders.length)}`,
     franchiseId: franchiseObj ? { _id: franchiseObj._id, garageName: franchiseObj.garageName, franchiseCode: franchiseObj.franchiseCode } : null,
+    orderedBy: req.user._id,
     items,
+    subtotal,
+    gstAmount,
+    deliveryCharge,
     totalAmount,
+    paymentRef: cleanRef,
     paymentStatus: 'pending_verification',
     fulfillmentStatus: 'processing',
-    status: 'pending',
+    status: 'pending_verification',
     createdAt: new Date().toISOString(),
   };
   state.storeOrders.unshift(created);
+  pushOfflineNotification({
+    targetRole: 'admin',
+    title: `New Store Order (${created.orderCode})`,
+    body: `${franchiseObj?.garageName || 'Franchise'} placed order worth ₹${totalAmount.toLocaleString('en-IN')} (Ref: ${cleanRef}).`,
+    category: 'payment',
+  });
+  emitRealtimeEvent({
+    event: 'order:created',
+    data: { order: created, subtotal, gstAmount, deliveryCharge, totalAmount },
+    userIds: [req.user._id],
+    franchiseIds: franchiseObj ? [franchiseObj._id] : [],
+    roles: ['admin', 'service_sup'],
+  });
   return ok(res, 'Procurement order submitted to FIC Central Store', created, 201);
 });
 offlineHandler.patch('/store/orders/:id', authorizeRoles('admin', 'service_sup'), (req, res) => {
   const o = state.storeOrders.find((x) => x._id === req.params.id);
   if (!o) return fail(res, 'Order not found', 404);
-  Object.assign(o, req.body);
+  const allowed = new Set(['pending_verification', 'pending', 'processing', 'dispatched', 'delivered', 'cancelled', 'rejected']);
+  const nextStatus = req.body?.status ? String(req.body.status).trim().toLowerCase() : '';
+  if (nextStatus && !allowed.has(nextStatus)) return fail(res, 'Invalid order status', 400);
+  const prevStatus = o.status;
+  Object.assign(o, req.body, nextStatus ? { status: nextStatus } : {});
+  o.updatedAt = new Date().toISOString();
+  const frId = o.franchiseId?._id || o.franchiseId;
+
+  if (['pending_verification', 'pending'].includes(prevStatus) && ['processing', 'dispatched'].includes(nextStatus)) {
+    o.paymentStatus = 'verified';
+    (o.items || []).forEach((it) => {
+      const prod = state.storeProducts.find((p) => p._id === it.productId);
+      if (prod) {
+        prod.stockQty = Math.max(0, Number(prod.stockQty || 0) - Number(it.qty || 0));
+        emitRealtimeEvent({ event: 'inventory:updated', data: { scope: 'store', action: 'stock', product: prod }, roles: ['admin', 'service_sup', 'franchise_owner'] });
+      }
+    });
+    emitRealtimeEvent({
+      event: 'payment:completed',
+      data: { kind: 'store_order', orderId: o._id, orderCode: o.orderCode, amount: o.totalAmount, paymentRef: o.paymentRef },
+      userIds: o.orderedBy ? [o.orderedBy] : [],
+      franchiseIds: frId ? [frId] : [],
+      roles: ['admin', 'service_sup'],
+    });
+  }
+  pushOfflineNotification({
+    targetRole: 'franchise_owner',
+    title: `Store Order ${o.orderCode} ${String(o.status || '').replace(/_/g, ' ')}`,
+    body: `Your parts store order ${o.orderCode} is now ${String(o.status || '').replace(/_/g, ' ')}.`,
+    category: 'order',
+  });
+  emitRealtimeEvent({
+    event: 'order:updated',
+    data: o,
+    userIds: o.orderedBy ? [o.orderedBy] : [],
+    franchiseIds: frId ? [frId] : [],
+    roles: ['admin', 'service_sup'],
+  });
   return ok(res, 'Order updated', o);
 });
 
@@ -2350,159 +4254,25 @@ function notifMatchesRole(targetRole, userRole) {
   return false;
 }
 
-const offlineNotifPrefs = new Map();
-const offlinePushTokens = new Map();
-const OFFLINE_NOTIF_CATEGORIES = ['alert', 'approval', 'service', 'insurance', 'payout', 'notice'];
-
-function getOfflineNotifPrefs(userKey) {
-  return (
-    offlineNotifPrefs.get(userKey) || {
-      pushEnabled: true,
-      categories: {
-        alert: true,
-        approval: true,
-        service: true,
-        insurance: true,
-        payout: true,
-        notice: true,
-      },
-    }
-  );
-}
-
 offlineHandler.get(
   '/notifications',
   authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
   (req, res) => {
-    const userId = String(req.user.id || req.user.role);
+    const userId = getOfflineUserId(req.user);
     const role = req.user.role;
-    const includeAll = req.query?.includeAll === 'true';
-    const preferences = getOfflineNotifPrefs(userId);
-    const allItems = (state.notifications || [])
-      .filter((n) => notifMatchesRole(n.targetRole, role) && !(n.dismissedBy || []).includes(userId))
+    const items = (state.notifications || [])
+      .filter((n) => {
+        if ((n.dismissedBy || []).includes(userId)) return false;
+        if (n.userId) return String(n.userId) === userId;
+        return notifMatchesRole(n.targetRole, role);
+      })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .map((n) => ({
         ...n,
         isRead: (n.readBy || []).includes(userId),
       }));
-    const items = includeAll
-      ? allItems
-      : allItems.filter((n) => {
-          const cat = OFFLINE_NOTIF_CATEGORIES.includes(n.category) ? n.category : 'notice';
-          return preferences.categories[cat] !== false;
-        });
     const unreadCount = items.filter((n) => !n.isRead).length;
-    return ok(res, 'Notifications fetched', {
-      items,
-      unreadCount,
-      totalCount: allItems.length,
-      preferences,
-      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
-      registeredDeviceCount: (offlinePushTokens.get(userId) || []).length,
-      backendSource: 'demo_memory',
-    });
-  }
-);
-
-offlineHandler.get(
-  '/notifications/preferences',
-  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
-  (req, res) => {
-    const userId = String(req.user.id || req.user.role);
-    return ok(res, 'Notification preferences fetched', {
-      preferences: getOfflineNotifPrefs(userId),
-      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
-      registeredDeviceCount: (offlinePushTokens.get(userId) || []).length,
-      categories: OFFLINE_NOTIF_CATEGORIES,
-    });
-  }
-);
-
-offlineHandler.patch(
-  '/notifications/preferences',
-  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
-  (req, res) => {
-    const userId = String(req.user.id || req.user.role);
-    const current = getOfflineNotifPrefs(userId);
-    const next = {
-      pushEnabled: typeof req.body?.pushEnabled === 'boolean' ? req.body.pushEnabled : current.pushEnabled,
-      categories: { ...current.categories },
-    };
-    if (req.body?.categories && typeof req.body.categories === 'object') {
-      for (const cat of OFFLINE_NOTIF_CATEGORIES) {
-        if (typeof req.body.categories[cat] === 'boolean') {
-          next.categories[cat] = req.body.categories[cat];
-        }
-      }
-    }
-    offlineNotifPrefs.set(userId, next);
-    return ok(res, 'Notification preferences saved', {
-      preferences: next,
-      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
-      registeredDeviceCount: (offlinePushTokens.get(userId) || []).length,
-    });
-  }
-);
-
-offlineHandler.post(
-  '/notifications/device-token',
-  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
-  (req, res) => {
-    const userId = String(req.user.id || req.user.role);
-    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    if (token.length < 10) return fail(res, 'A valid device push token is required.', 400);
-    const list = (offlinePushTokens.get(userId) || []).filter((t) => t !== token);
-    list.unshift(token);
-    offlinePushTokens.set(userId, list.slice(0, 5));
-    return ok(res, 'Push device registered', {
-      registeredDeviceCount: list.slice(0, 5).length,
-      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
-    });
-  }
-);
-
-offlineHandler.delete(
-  '/notifications/device-token',
-  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
-  (req, res) => {
-    const userId = String(req.user.id || req.user.role);
-    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
-    if (token) {
-      offlinePushTokens.set(userId, (offlinePushTokens.get(userId) || []).filter((t) => t !== token));
-    }
-    return ok(res, 'Push device removed', { removed: true });
-  }
-);
-
-offlineHandler.post(
-  '/notifications/test-push',
-  authorizeRoles('admin', 'service_sup', 'insurance_sup'),
-  (req, res) => {
-    const category = OFFLINE_NOTIF_CATEGORIES.includes(req.body?.category) ? req.body.category : 'notice';
-    const created = {
-      _id: `notif-test-${Date.now()}`,
-      targetRole: req.user.role,
-      senderName: 'FIC System Check',
-      senderRole: 'system',
-      category,
-      priority: 'normal',
-      title: 'FIC Test Notification',
-      body: `Demo-mode backend check delivered at ${new Date().toLocaleTimeString('en-IN')}.`,
-      readBy: [],
-      dismissedBy: [],
-      createdAt: new Date().toISOString(),
-    };
-    state.notifications.unshift(created);
-    return ok(
-      res,
-      'In-app test notification delivered (demo mode). Connect MongoDB and Firebase FCM for device push.',
-      {
-        notification: created,
-        pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
-        pushResult: { configured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON), sent: 0 },
-      },
-      201
-    );
+    return ok(res, 'Notifications fetched', { items, unreadCount });
   }
 );
 
@@ -2523,6 +4293,7 @@ offlineHandler.post(
     if (cleanTitle.length < 3 || cleanBody.length < 3) {
       return fail(res, 'Please enter both a short title and a message.', 400);
     }
+    const uid = getOfflineUserId(req.user);
     const created = {
       _id: `notif-${Date.now()}`,
       targetRole,
@@ -2533,11 +4304,18 @@ offlineHandler.post(
       title: cleanTitle,
       body: cleanBody,
       actionPath: String(actionPath || '').trim().slice(0, 160),
-      readBy: [String(req.user.id || req.user.role)],
+      readBy: [uid],
       dismissedBy: [],
       createdAt: new Date().toISOString(),
     };
     state.notifications.unshift(created);
+    const targetRoles =
+      targetRole === 'all'
+        ? ['admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer']
+        : targetRole === 'all_supervisors'
+        ? ['service_sup', 'insurance_sup']
+        : [targetRole];
+    emitRealtimeEvent({ event: 'notification:created', data: created, roles: targetRoles });
     return ok(res, 'Notification sent successfully', created, 201);
   }
 );
@@ -2546,10 +4324,11 @@ offlineHandler.patch(
   '/notifications/read-all',
   authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
   (req, res) => {
-    const userId = String(req.user.id || req.user.role);
+    const userId = getOfflineUserId(req.user);
     const role = req.user.role;
     for (const n of state.notifications || []) {
-      if (notifMatchesRole(n.targetRole, role)) {
+      const visible = n.userId ? String(n.userId) === userId : notifMatchesRole(n.targetRole, role);
+      if (visible) {
         if (!Array.isArray(n.readBy)) n.readBy = [];
         if (!n.readBy.includes(userId)) n.readBy.push(userId);
       }
@@ -2562,9 +4341,10 @@ offlineHandler.patch(
   '/notifications/:id/read',
   authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
   (req, res) => {
-    const userId = String(req.user.id || req.user.role);
+    const userId = getOfflineUserId(req.user);
     const n = (state.notifications || []).find((x) => x._id === req.params.id);
     if (!n) return ok(res, 'Notification acknowledged', { _id: req.params.id, isRead: true });
+    if (n.userId && String(n.userId) !== userId) return fail(res, 'Access denied', 403);
     if (!Array.isArray(n.readBy)) n.readBy = [];
     if (!n.readBy.includes(userId)) n.readBy.push(userId);
     return ok(res, 'Notification marked as read', { _id: n._id, isRead: true });
@@ -2575,9 +4355,10 @@ offlineHandler.delete(
   '/notifications/:id',
   authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
   (req, res) => {
-    const userId = String(req.user.id || req.user.role);
+    const userId = getOfflineUserId(req.user);
     const n = (state.notifications || []).find((x) => x._id === req.params.id);
     if (n) {
+      if (n.userId && String(n.userId) !== userId) return fail(res, 'Access denied', 403);
       if (!Array.isArray(n.dismissedBy)) n.dismissedBy = [];
       if (!n.dismissedBy.includes(userId)) n.dismissedBy.push(userId);
     }
@@ -2613,6 +4394,20 @@ export function addOfflineCustomer(customerRecord) {
     accountStatus: customerRecord.accountStatus || 'active',
     createdAt: customerRecord.createdAt || new Date().toISOString(),
   });
+}
+
+export function getOfflineStaffByIdentifier(identifier) {
+  const clean = String(identifier || '').trim();
+  const lower = clean.toLowerCase();
+  if (!clean) return null;
+  const match = state.staff.find(
+    (s) => (s.email && s.email.toLowerCase() === lower) || (s.phone && s.phone === clean)
+  );
+  if (!match) return null;
+  return {
+    ...match,
+    franchiseId: match.franchiseId?._id || match.franchiseId || null,
+  };
 }
 
 export function getOfflineUserAccountStatus({ id, email, phone } = {}) {

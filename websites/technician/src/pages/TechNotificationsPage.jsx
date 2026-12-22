@@ -54,7 +54,7 @@ function getCategoryIcon(category) {
 }
 
 export default function TechNotificationsPage() {
-  const { state, updateState } = useTech();
+  const { state, markNotificationRead, markAllNotificationsRead, deleteNotification: removeNotif } = useTech();
   const navigate = useNavigate();
   const { notifications } = state;
 
@@ -80,31 +80,19 @@ export default function TechNotificationsPage() {
   }, [notifications, statusFilter, categoryFilter, search]);
 
   const markRead = (id) => {
-    updateState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
-    }));
+    markNotificationRead(id);
   };
 
   const markAllRead = () => {
-    updateState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
-    }));
+    markAllNotificationsRead();
   };
 
   const deleteNotification = (id) => {
-    updateState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.filter((n) => n.id !== id),
-    }));
+    removeNotif(id);
   };
 
   const clearAll = () => {
-    updateState((prev) => ({
-      ...prev,
-      notifications: [],
-    }));
+    notifications.forEach((n) => removeNotif(n.id));
   };
 
   return (

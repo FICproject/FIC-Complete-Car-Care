@@ -2,10 +2,14 @@ import express from 'express';
 import { verifyJWT, authorizeRoles, ok, fail } from '../middleware/auth.js';
 import { Franchise } from '../models/Franchise.js';
 import { ServiceBooking } from '../models/ServiceBooking.js';
+import { FranchiseService } from '../models/FranchiseService.js';
+import { EmergencyBooking } from '../models/EmergencyBooking.js';
+import { StoreOrder } from '../models/StoreOrder.js';
 import { User } from '../models/User.js';
 import Inventory from '../models/Inventory.js';
 import PurchaseOrder from '../models/PurchaseOrder.js';
 import { InsuranceLead } from '../models/InsuranceLead.js';
+import { emitRealtimeEvent } from '../services/realtime.js';
 
 const router = express.Router();
 
@@ -13,44 +17,218 @@ const router = express.Router();
 router.use(verifyJWT, authorizeRoles('franchise_owner', 'admin'));
 
 // Helper to resolve franchise filter safely
-function resolveFranchiseScope(req) {
+async function resolveOwnerFranchiseId(req) {
+  if (req.user.franchiseId) return req.user.franchiseId;
   if (req.user.role === 'franchise_owner') {
-    return req.user.franchiseId ? { franchiseId: req.user.franchiseId } : { _id: null };
+    const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id').lean();
+    return owned?._id || null;
   }
-  return req.user.franchiseId ? { franchiseId: req.user.franchiseId } : {};
+  return null;
+}
+
+async function resolveFranchiseScope(req) {
+  const fId = await resolveOwnerFranchiseId(req);
+  if (req.user.role === 'franchise_owner') {
+    return fId ? { franchiseId: fId } : { _id: null };
+  }
+  return fId ? { franchiseId: fId } : {};
+}
+
+function computeFranchiseKpis({ bookings = [], staff = [], servicesCount = 0, emergencies = [], storeOrders = [] }) {
+  const technicians = staff.filter((s) => s.role === 'technician');
+  const availableTechnicians = technicians.filter(
+    (t) => t.isActive !== false && t.accountStatus !== 'suspended' && t.accountStatus !== 'dismissed' && t.isOnDuty !== false
+  );
+  const activeStatuses = new Set(['assigned', 'accepted', 'in_progress', 'qc_pending', 'rework_required']);
+  const completedStatuses = new Set(['completed', 'delivered']);
+  const pendingStatuses = new Set(['booked', 'pending', 'awaiting_payment']);
+
+  const revenue = bookings.reduce((sum, b) => {
+    if (b.status === 'cancelled') return sum;
+    return sum + Number(b.totalAmount || b.price || 0);
+  }, 0);
+  const collectedAmount = bookings.reduce((sum, b) => sum + Number(b.advancePaid || 0) + (b.balancePaid ? Number(b.balanceDue || 0) : 0), 0);
+  const pendingPayments = bookings.reduce((sum, b) => {
+    if (b.status === 'cancelled') return sum;
+    if (b.paymentStatus === 'PAID' || b.paymentStatus === 'paid') return sum;
+    return sum + Math.max(0, Number(b.balanceDue ?? (Number(b.totalAmount || b.price || 0) - Number(b.advancePaid || 0))));
+  }, 0);
+
+  return {
+    totalBookings: bookings.length,
+    pendingBookings: bookings.filter((b) => pendingStatuses.has(b.status)).length,
+    confirmedBookings: bookings.filter((b) => b.status === 'confirmed').length,
+    activeJobs: bookings.filter((b) => activeStatuses.has(b.status)).length,
+    completedJobs: bookings.filter((b) => completedStatuses.has(b.status)).length,
+    cancelledBookings: bookings.filter((b) => b.status === 'cancelled').length,
+    totalTechnicians: technicians.length,
+    availableTechnicians: availableTechnicians.length,
+    totalServices: servicesCount,
+    emergencyBookings: emergencies.length,
+    activeEmergencies: emergencies.filter((e) => !['resolved', 'completed', 'cancelled'].includes(e.status)).length,
+    revenue,
+    collectedAmount,
+    pendingPayments,
+    storeOrders: storeOrders.length,
+    pendingStoreOrders: storeOrders.filter((o) => ['pending_verification', 'pending', 'processing'].includes(o.status)).length,
+  };
 }
 
 // GET /api/v1/franchise/dashboard
 router.get('/dashboard', async (req, res) => {
   try {
-    const fId = req.user.role === 'franchise_owner' ? req.user.franchiseId : req.user.franchiseId || null;
+    const fId = await resolveOwnerFranchiseId(req);
     if (req.user.role === 'franchise_owner' && !fId) {
       return fail(res, 'No franchise linked to this account', 403);
     }
-    const [franchise, bookings, staff, inventory] = await Promise.all([
+    const filter = fId ? { franchiseId: fId } : {};
+    const [franchise, bookings, staff, inventory, servicesCount, emergencies, storeOrders] = await Promise.all([
       fId ? Franchise.findById(fId).lean() : null,
-      ServiceBooking.find(fId ? { franchiseId: fId } : {})
+      ServiceBooking.find(filter)
         .populate('customerId', 'name phone email')
-        .populate('assignedTechId', 'name phone')
+        .populate('assignedTechId', 'name phone employeeCode')
         .sort({ createdAt: -1 })
-        .limit(50)
+        .limit(100)
         .lean(),
       User.find(fId ? { franchiseId: fId, role: { $in: ['technician', 'service_sup'] } } : { role: 'technician' })
         .select('-passwordHash')
         .lean(),
-      Inventory.find(fId ? { franchiseId: fId } : {}).lean(),
+      Inventory.find(filter).lean(),
+      FranchiseService.countDocuments(filter),
+      EmergencyBooking.find(filter).sort({ createdAt: -1 }).limit(50).lean(),
+      StoreOrder.find(filter).sort({ createdAt: -1 }).limit(50).lean(),
     ]);
 
-    return ok(res, 'Franchise dashboard loaded', { franchise, bookings, staff, inventory });
+    const kpis = computeFranchiseKpis({ bookings, staff, servicesCount, emergencies, storeOrders });
+
+    return ok(res, 'Franchise dashboard loaded', {
+      franchise,
+      bookings,
+      staff,
+      inventory,
+      emergencies,
+      storeOrders,
+      kpis,
+    });
   } catch (err) {
     return fail(res, err.message, 500);
   }
 });
 
+// GET /api/v1/franchise/reports
+router.get('/reports', async (req, res) => {
+  try {
+    const fId = await resolveOwnerFranchiseId(req);
+    if (req.user.role === 'franchise_owner' && !fId) {
+      return fail(res, 'No franchise linked to this account', 403);
+    }
+    const filter = fId ? { franchiseId: fId } : {};
+    const [bookings, staff, emergencies, storeOrders, servicesCount] = await Promise.all([
+      ServiceBooking.find(filter).populate('assignedTechId', 'name employeeCode').lean(),
+      User.find(fId ? { franchiseId: fId, role: 'technician' } : { role: 'technician' }).select('-passwordHash').lean(),
+      EmergencyBooking.find(filter).lean(),
+      StoreOrder.find(filter).lean(),
+      FranchiseService.countDocuments(filter),
+    ]);
+
+    const kpis = computeFranchiseKpis({ bookings, staff, servicesCount, emergencies, storeOrders });
+    const completionRate = kpis.totalBookings > 0 ? Math.round((kpis.completedJobs / kpis.totalBookings) * 100) : 0;
+    const cancellationRate = kpis.totalBookings > 0 ? Math.round((kpis.cancelledBookings / kpis.totalBookings) * 100) : 0;
+    const avgTicketSize = kpis.totalBookings > 0 ? Math.round(kpis.revenue / Math.max(1, kpis.totalBookings - kpis.cancelledBookings)) : 0;
+    const totalProcurementSpend = storeOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+
+    const byCategory = {};
+    bookings.forEach((b) => {
+      const cat = b.servicePackage?.categoryName || b.serviceName || 'General Service';
+      byCategory[cat] = byCategory[cat] || { category: cat, count: 0, revenue: 0 };
+      byCategory[cat].count += 1;
+      if (b.status !== 'cancelled') byCategory[cat].revenue += Number(b.totalAmount || b.price || 0);
+    });
+
+    const techPerformance = staff.map((t) => {
+      const tid = String(t._id);
+      const assigned = bookings.filter((b) => String(b.assignedTechId?._id || b.assignedTechId || '') === tid);
+      const completed = assigned.filter((b) => ['completed', 'delivered'].includes(b.status));
+      return {
+        technicianId: tid,
+        name: t.name,
+        code: t.employeeCode || '',
+        assignedJobs: assigned.length,
+        completedJobs: completed.length,
+        revenue: completed.reduce((s, b) => s + Number(b.totalAmount || b.price || 0), 0),
+        payoutTotal: completed.reduce((s, b) => s + Number(b.techPayoutAmount || 0), 0),
+      };
+    });
+
+    return ok(res, 'Franchise reports generated', {
+      kpis,
+      completionRate,
+      cancellationRate,
+      avgTicketSize,
+      totalProcurementSpend,
+      byCategory: Object.values(byCategory).sort((a, b) => b.revenue - a.revenue),
+      techPerformance,
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// GET & PUT/PATCH /api/v1/franchise/center
+router.get('/center', async (req, res) => {
+  try {
+    const fId = await resolveOwnerFranchiseId(req);
+    if (!fId) return fail(res, 'No franchise linked to this account', 403);
+    const franchise = await Franchise.findById(fId).lean();
+    if (!franchise) return fail(res, 'Franchise not found', 404);
+    return ok(res, 'Service center profile fetched', franchise);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+async function handleUpdateCenter(req, res) {
+  try {
+    const fId = await resolveOwnerFranchiseId(req);
+    if (!fId) return fail(res, 'No franchise linked to this account', 403);
+    const body = req.body || {};
+    const updates = {};
+    const strFields = ['garageName', 'address', 'city', 'state', 'district', 'pincode', 'phone', 'operatingHours', 'partnerProfile'];
+    for (const field of strFields) {
+      if (typeof body[field] === 'string' && body[field].trim()) {
+        updates[field] = body[field].trim().slice(0, 300);
+      }
+    }
+    if (body.latitude !== undefined && Number.isFinite(Number(body.latitude))) updates.latitude = Number(body.latitude);
+    if (body.longitude !== undefined && Number.isFinite(Number(body.longitude))) updates.longitude = Number(body.longitude);
+    if (Array.isArray(body.supportedModes)) {
+      updates.supportedModes = body.supportedModes.filter((m) => ['shop_visit', 'doorstep'].includes(m));
+    }
+    if (typeof body.isOpen === 'boolean') updates.isActive = body.isOpen;
+
+    const updated = await Franchise.findByIdAndUpdate(fId, { $set: updates }, { new: true }).lean();
+    if (!updated) return fail(res, 'Franchise not found', 404);
+
+    emitRealtimeEvent({
+      event: 'franchise:updated',
+      data: updated,
+      userIds: updated.ownerId ? [updated.ownerId] : [],
+      franchiseIds: [updated._id],
+      roles: ['admin', 'service_sup'],
+    });
+    return ok(res, 'Service center updated', updated);
+  } catch (err) {
+    return fail(res, err.message, 400);
+  }
+}
+router.put('/center', handleUpdateCenter);
+router.patch('/center', handleUpdateCenter);
+
 // GET /api/v1/franchise/inventory
 router.get('/inventory', async (req, res) => {
   try {
-    const items = await Inventory.find(resolveFranchiseScope(req)).sort({ updatedAt: -1 }).lean();
+    const items = await Inventory.find(await resolveFranchiseScope(req)).sort({ updatedAt: -1 }).lean();
     return ok(res, 'Inventory fetched', items);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -61,9 +239,10 @@ router.get('/inventory', async (req, res) => {
 router.post('/inventory', async (req, res) => {
   try {
     const body = req.body || {};
+    const ownerFrId = await resolveOwnerFranchiseId(req);
     const targetFranchiseId = req.user.role === 'franchise_owner'
-      ? req.user.franchiseId
-      : (req.user.franchiseId || body.franchiseId);
+      ? ownerFrId
+      : (ownerFrId || body.franchiseId);
     if (!targetFranchiseId) return fail(res, 'Franchise ID is required', 403);
 
     const productName = String(body.productName || body.name || '').trim();
@@ -71,7 +250,7 @@ router.post('/inventory', async (req, res) => {
     if (!productName) return fail(res, 'Product name is required', 400);
 
     const quantity = Math.max(0, Number(body.quantity ?? body.stock ?? 0));
-    const purchasePrice = Math.max(0, Number(body.purchasePrice ?? body.price ?? 0));
+    const purchasePrice = Math.max(0, Number(body.purchasePrice ?? body.unitPrice ?? body.price ?? 0));
     const minStock = Math.max(0, Number(body.minStock ?? 5));
 
     const item = await Inventory.create({
@@ -86,6 +265,12 @@ router.post('/inventory', async (req, res) => {
       minStock,
       movements: [{ type: 'add', qty: quantity, note: 'Initial stock', actor: req.user._id }],
     });
+    emitRealtimeEvent({
+      event: 'inventory:updated',
+      data: { action: 'created', item },
+      franchiseIds: [targetFranchiseId],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Inventory item added', item, 201);
   } catch (err) {
     return fail(res, err.message, 400);
@@ -97,22 +282,54 @@ router.patch('/inventory/:id', async (req, res) => {
   try {
     const item = await Inventory.findById(req.params.id);
     if (!item) return fail(res, 'Inventory item not found', 404);
+    const ownerFrId = await resolveOwnerFranchiseId(req);
     if (
       req.user.role === 'franchise_owner' &&
-      (!req.user.franchiseId || String(item.franchiseId) !== String(req.user.franchiseId))
+      (!ownerFrId || String(item.franchiseId) !== String(ownerFrId))
     ) {
       return fail(res, 'Forbidden: Inventory item belongs to another franchise', 403);
     }
-    const delta = Number(req.body?.delta ?? 0);
-    const moveType = ['add', 'usage', 'damaged', 'procurement'].includes(req.body?.type) ? req.body.type : (delta >= 0 ? 'add' : 'usage');
-    item.quantity = Math.max(0, Number(item.quantity || 0) + delta);
-    item.movements.push({
-      type: moveType,
-      qty: Math.abs(delta),
-      note: String(req.body?.note || 'Stock adjustment').trim(),
-      actor: req.user._id,
-    });
+    const body = req.body || {};
+    if (body.stock !== undefined && Number.isFinite(Number(body.stock))) {
+      const nextQty = Math.max(0, Number(body.stock));
+      const delta = nextQty - Number(item.quantity || 0);
+      item.quantity = nextQty;
+      item.movements.push({
+        type: delta >= 0 ? 'add' : 'usage',
+        qty: Math.abs(delta),
+        note: String(body.note || 'Stock set directly').trim(),
+        actor: req.user._id,
+      });
+    } else if (body.delta !== undefined) {
+      const delta = Number(body.delta ?? 0);
+      const moveType = ['add', 'usage', 'damaged', 'procurement'].includes(body.type) ? body.type : (delta >= 0 ? 'add' : 'usage');
+      item.quantity = Math.max(0, Number(item.quantity || 0) + delta);
+      item.movements.push({
+        type: moveType,
+        qty: Math.abs(delta),
+        note: String(body.note || 'Stock adjustment').trim(),
+        actor: req.user._id,
+      });
+    }
+    if (body.unitPrice !== undefined && Number.isFinite(Number(body.unitPrice))) {
+      item.purchasePrice = Math.max(0, Number(body.unitPrice));
+    }
+    if (body.purchasePrice !== undefined && Number.isFinite(Number(body.purchasePrice))) {
+      item.purchasePrice = Math.max(0, Number(body.purchasePrice));
+    }
+    if (body.minStock !== undefined && Number.isFinite(Number(body.minStock))) {
+      item.minStock = Math.max(0, Number(body.minStock));
+    }
+    if (typeof body.productName === 'string' && body.productName.trim()) {
+      item.productName = body.productName.trim();
+    }
     await item.save();
+    emitRealtimeEvent({
+      event: 'inventory:updated',
+      data: { action: 'updated', item },
+      franchiseIds: [item.franchiseId],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Inventory stock updated', item);
   } catch (err) {
     return fail(res, err.message, 400);
@@ -122,7 +339,7 @@ router.patch('/inventory/:id', async (req, res) => {
 // GET /api/v1/franchise/procurement
 router.get('/procurement', async (req, res) => {
   try {
-    const orders = await PurchaseOrder.find(resolveFranchiseScope(req)).sort({ createdAt: -1 }).lean();
+    const orders = await PurchaseOrder.find(await resolveFranchiseScope(req)).sort({ createdAt: -1 }).lean();
     return ok(res, 'Purchase orders fetched', orders);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -133,9 +350,10 @@ router.get('/procurement', async (req, res) => {
 router.post('/procurement', async (req, res) => {
   try {
     const body = req.body || {};
+    const ownerFrId = await resolveOwnerFranchiseId(req);
     const targetFranchiseId = req.user.role === 'franchise_owner'
-      ? req.user.franchiseId
-      : (req.user.franchiseId || body.franchiseId);
+      ? ownerFrId
+      : (ownerFrId || body.franchiseId);
     if (!targetFranchiseId) return fail(res, 'Franchise ID is required', 403);
 
     const rawItems = Array.isArray(body.items) ? body.items : [];
@@ -157,6 +375,12 @@ router.post('/procurement', async (req, res) => {
       supplier: String(body.supplier || 'FIC Central Procurement').trim(),
       status: 'Submitted',
     });
+    emitRealtimeEvent({
+      event: 'order:created',
+      data: { kind: 'procurement_po', order },
+      franchiseIds: [targetFranchiseId],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Purchase order created', order, 201);
   } catch (err) {
     return fail(res, err.message, 400);
@@ -166,7 +390,7 @@ router.post('/procurement', async (req, res) => {
 // GET /api/v1/franchise/insurance
 router.get('/insurance', async (req, res) => {
   try {
-    const leads = await InsuranceLead.find(resolveFranchiseScope(req)).sort({ createdAt: -1 }).lean();
+    const leads = await InsuranceLead.find(await resolveFranchiseScope(req)).sort({ createdAt: -1 }).lean();
     return ok(res, 'Insurance enquiries fetched', leads);
   } catch (err) {
     return fail(res, err.message, 500);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Modal, TextInput } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Modal, TextInput, Alert } from 'react-native';
 import {
   ChevronLeft,
   Siren,
@@ -177,9 +177,9 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
             const isCompleted = st === 'Completed';
             const isCancelled = st === 'Cancelled';
             const isActive = !isCompleted && !isCancelled;
-            const totalAmt = b.totalAmount || 2499;
-            const advAmt = b.advancePaid || Math.round(totalAmt * 0.3);
-            const remAmt = b.paymentStatus === 'Fully Paid' ? 0 : (b.remainingAmount ?? totalAmt - advAmt);
+            const totalAmt = Number(b.totalAmount ?? 0);
+            const advAmt = Number(b.advancePaid ?? 0);
+            const remAmt = b.paymentStatus === 'Fully Paid' ? 0 : Number(b.remainingAmount ?? Math.max(0, totalAmt - advAmt));
 
             return (
               <View key={b.id} style={styles.card}>
@@ -281,8 +281,11 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
                 <View style={{ backgroundColor: '#F8FAFC', borderRadius: 14, padding: 12, gap: 4, borderWidth: 1, borderColor: COLORS.border }}>
                   <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.navy }}>Service &amp; Center</Text>
                   <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary }}>{selectedBooking.service || selectedBooking.serviceName}</Text>
-                  <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{selectedBooking.centerName || 'CCCP Hub - Indiranagar'}</Text>
+                  <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{selectedBooking.centerName || 'CCCP Authorized Service Center'}</Text>
                   <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{selectedBooking.date} • {selectedBooking.time}</Text>
+                  {selectedBooking.assignedTechName ? (
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Technician: {selectedBooking.assignedTechName}</Text>
+                  ) : null}
                 </View>
 
                 {selectedBooking.vehicle && (
@@ -315,22 +318,22 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
                 <View style={{ backgroundColor: '#FFF9F2', borderRadius: 14, padding: 14, gap: 6, borderWidth: 1, borderColor: '#FDE6D2' }}>
                   <View style={styles.rowBetween}>
                     <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Total Service Amount</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary }}>₹{selectedBooking.totalAmount || 2499}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary }}>₹{Number(selectedBooking.totalAmount ?? 0)}</Text>
                   </View>
                   <View style={styles.rowBetween}>
-                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Advance Paid (30%)</Text>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.success }}>₹{selectedBooking.advancePaid || 750}</Text>
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Advance Paid</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.success }}>₹{Number(selectedBooking.advancePaid ?? 0)}</Text>
                   </View>
                   <View style={styles.rowBetween}>
                     <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Remaining Balance</Text>
                     <Text style={{ fontSize: 14, fontWeight: '800', color: selectedBooking.paymentStatus === 'Fully Paid' ? COLORS.success : COLORS.primary }}>
-                      ₹{selectedBooking.paymentStatus === 'Fully Paid' ? 0 : (selectedBooking.remainingAmount ?? 1749)}
+                      ₹{selectedBooking.paymentStatus === 'Fully Paid' ? 0 : Number(selectedBooking.remainingAmount ?? 0)}
                     </Text>
                   </View>
                   <View style={styles.rowBetween}>
                     <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Payment Status</Text>
                     <Text style={{ fontSize: 12, fontWeight: '800', color: selectedBooking.paymentStatus === 'Fully Paid' ? COLORS.success : COLORS.primary }}>
-                      {selectedBooking.paymentStatus || 'Advance Paid'}
+                      {selectedBooking.paymentStatus || 'Pending'}
                     </Text>
                   </View>
                 </View>
@@ -359,19 +362,23 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
                     </View>
                     <TouchableOpacity
                       style={{ backgroundColor: COLORS.primary, borderRadius: 14, paddingVertical: 14, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
-                      onPress={() => {
-                        const bal = selectedBooking.remainingAmount ?? 1749;
-                        const txnId = `TXN-BAL-${Date.now().toString().slice(-6)}`;
-                        if (onPayBalance) {
-                          onPayBalance(selectedBooking.id, payMethod, txnId);
+                      onPress={async () => {
+                        const bal = Number(selectedBooking.remainingAmount ?? 0);
+                        const txnId = `TXN-BAL-${Date.now().toString(36).toUpperCase()}`;
+                        try {
+                          if (onPayBalance) {
+                            await onPayBalance(selectedBooking._id || selectedBooking.id, payMethod, txnId);
+                          }
+                          setSelectedBooking({ ...selectedBooking, paymentStatus: 'Fully Paid', remainingAmount: 0 });
+                          setPaymentSuccessInfo({ amount: bal, method: payMethod, txnId });
+                        } catch (err) {
+                          Alert.alert('Payment Failed', err?.message || 'Unable to process remaining balance payment.');
                         }
-                        setSelectedBooking({ ...selectedBooking, paymentStatus: 'Fully Paid', remainingAmount: 0 });
-                        setPaymentSuccessInfo({ amount: bal, method: payMethod, txnId });
                       }}
                     >
                       <CreditCard size={18} color={COLORS.white} strokeWidth={1.75} />
                       <Text style={{ color: COLORS.white, fontWeight: '800', fontSize: 14 }}>
-                        Pay Remaining Balance (₹{selectedBooking.remainingAmount ?? 1749})
+                        Pay Remaining Balance (₹{Number(selectedBooking.remainingAmount ?? 0)})
                       </Text>
                     </TouchableOpacity>
                   </>
@@ -400,11 +407,16 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
               </TouchableOpacity>
               <TouchableOpacity
                 style={{ flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: COLORS.emergency, alignItems: 'center' }}
-                onPress={() => {
-                  if (onCancelBooking && cancelTarget) {
-                    onCancelBooking(cancelTarget.id);
+                onPress={async () => {
+                  try {
+                    if (onCancelBooking && cancelTarget) {
+                      await onCancelBooking(cancelTarget._id || cancelTarget.id);
+                    }
+                  } catch (err) {
+                    Alert.alert('Cancellation Failed', err?.message || 'Unable to cancel booking.');
+                  } finally {
+                    setCancelTarget(null);
                   }
-                  setCancelTarget(null);
                 }}
               >
                 <Text style={{ fontWeight: '800', color: COLORS.white }}>Cancel Booking</Text>

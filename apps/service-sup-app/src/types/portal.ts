@@ -320,87 +320,12 @@ export interface DailyReport {
   fromApi?: boolean;
 }
 
-export type NotificationCategory =
-  | 'alert'
-  | 'service'
-  | 'approval'
-  | 'payout'
-  | 'notice'
-  | 'insurance';
-
-export interface NotificationPreferences {
-  pushEnabled: boolean;
-  categories: Record<NotificationCategory, boolean>;
-}
-
-export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
-  pushEnabled: true,
-  categories: {
-    alert: true,
-    service: true,
-    approval: true,
-    payout: true,
-    notice: true,
-    insurance: true,
-  },
-};
-
-export const SERVICE_NOTIFICATION_CATEGORIES: {
-  key: NotificationCategory;
-  label: string;
-  description: string;
-  color: string;
-}[] = [
-  {
-    key: 'alert',
-    label: 'Urgent Alerts & SOS',
-    description: 'Roadside breakdown requests, SLA breaches, and critical escalations',
-    color: '#DC2626',
-  },
-  {
-    key: 'service',
-    label: 'Service & QC Queue',
-    description: 'Completed jobs waiting photo QC, rework flags, and booking updates',
-    color: '#2563EB',
-  },
-  {
-    key: 'approval',
-    label: 'Approvals & Reviews',
-    description: 'Extra-estimate customer approvals and garage onboarding reviews',
-    color: '#7C3AED',
-  },
-  {
-    key: 'payout',
-    label: 'Payments & Store Orders',
-    description: 'B2B procurement UTR verifications, royalty payouts, and dispatches',
-    color: '#059669',
-  },
-  {
-    key: 'notice',
-    label: 'Admin Notices',
-    description: 'Direct broadcasts from Main Admin and daily report feedback',
-    color: '#D97706',
-  },
-  {
-    key: 'insurance',
-    label: 'Insurance Cross-Alerts',
-    description: 'Shared insurance lead handoffs and joint supervisor updates',
-    color: '#0891B2',
-  },
-];
-
 export interface NotificationItem {
   id: string;
   title: string;
   detail: string;
   time: string;
   severity: 'critical' | 'warning' | 'info';
-  category: NotificationCategory;
-  priority?: 'normal' | 'high' | 'urgent';
-  senderName?: string;
-  isSystemLive?: boolean;
-  actionPath?: string;
-  fromBackend?: boolean;
   targetTab: NavTabId;
   targetEntityId?: string;
   read: boolean;

@@ -2,14 +2,16 @@ import express from 'express';
 import { StoreProduct } from '../models/StoreProduct.js';
 import { StoreOrder } from '../models/StoreOrder.js';
 import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
+import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
+import { emitRealtimeEvent } from '../services/realtime.js';
 
 const router = express.Router();
 router.use(verifyJWT);
 
 router.get('/store/products', async (req, res) => {
   try {
-    const filter = req.user.role === 'admin' ? {} : { isActive: true };
+    const filter = ['admin', 'service_sup'].includes(req.user.role) ? {} : { isActive: true };
     const products = await StoreProduct.find(filter).sort({ category: 1, name: 1 });
     return ok(res, 'Store products fetched', products);
   } catch (err) {
@@ -18,17 +20,20 @@ router.get('/store/products', async (req, res) => {
 });
 
 function pickProductFields(body = {}) {
-  const allowed = ['name', 'sku', 'category', 'description', 'unitPrice', 'price', 'stockQty', 'minStockQty', 'unit', 'imageUrl', 'isActive'];
+  const allowed = ['name', 'sku', 'brand', 'category', 'description', 'b2bPrice', 'mrp', 'gstPercent', 'unitPrice', 'price', 'stockQty', 'lowStockThreshold', 'minOrderQty', 'warrantyMonths', 'unit', 'imageUrl', 'isActive'];
   const out = {};
   for (const key of allowed) {
     if (body[key] !== undefined) out[key] = body[key];
   }
+  if (out.b2bPrice === undefined && out.unitPrice !== undefined) out.b2bPrice = Number(out.unitPrice);
+  if (out.b2bPrice === undefined && out.price !== undefined) out.b2bPrice = Number(out.price);
   return out;
 }
 
 router.post('/store/products', authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
     const product = await StoreProduct.create({ ...pickProductFields(req.body), updatedBy: req.user._id });
+    emitRealtimeEvent({ event: 'inventory:updated', data: { scope: 'store', action: 'created', product }, roles: ['admin', 'service_sup', 'franchise_owner'] });
     return ok(res, 'Product added to procurement catalog', product, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -43,6 +48,7 @@ router.put('/store/products/:id', authorizeRoles('admin', 'service_sup'), async 
       { new: true }
     );
     if (!updated) return fail(res, 'Product not found', 404);
+    emitRealtimeEvent({ event: 'inventory:updated', data: { scope: 'store', action: 'updated', product: updated }, roles: ['admin', 'service_sup', 'franchise_owner'] });
     return ok(res, 'Product updated', updated);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -61,6 +67,7 @@ router.patch('/store/products/:id/stock', authorizeRoles('admin', 'service_sup')
     }
     product.updatedBy = req.user._id;
     await product.save();
+    emitRealtimeEvent({ event: 'inventory:updated', data: { scope: 'store', action: 'stock', product }, roles: ['admin', 'service_sup', 'franchise_owner'] });
     return ok(res, 'Stock quantity updated', product);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -69,7 +76,16 @@ router.patch('/store/products/:id/stock', authorizeRoles('admin', 'service_sup')
 
 router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_owner', 'franchise'), async (req, res) => {
   try {
-    const filter = ['franchise_owner', 'franchise'].includes(req.user.role) ? { franchiseId: req.user.franchiseId } : {};
+    let filter = {};
+    if (['franchise_owner', 'franchise'].includes(req.user.role)) {
+      let fId = req.user.franchiseId;
+      if (!fId) {
+        const { Franchise } = await import('../models/Franchise.js');
+        const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id');
+        fId = owned?._id || null;
+      }
+      filter = fId ? { franchiseId: fId } : { _id: null };
+    }
     const orders = await StoreOrder.find(filter)
       .populate('franchiseId', 'garageName franchiseCode')
       .sort({ createdAt: -1 });
@@ -82,31 +98,54 @@ router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_ow
 router.post('/store/orders', authorizeRoles('franchise_owner', 'franchise', 'admin', 'service_sup'), async (req, res) => {
   try {
     const { items, paymentRef } = req.body || {};
-    if (!Array.isArray(items) || !items.length || !paymentRef) {
-      return fail(res, 'Cart items and payment reference are required');
+    const cleanRef = String(paymentRef || '').trim().slice(0, 120);
+    if (!Array.isArray(items) || !items.length) {
+      return fail(res, 'At least one cart item is required', 400);
+    }
+    if (!cleanRef || cleanRef.length < 4) {
+      return fail(res, 'A valid payment reference is required', 400);
+    }
+
+    const dupOrder = await StoreOrder.findOne({ paymentRef: cleanRef }).lean();
+    if (dupOrder) {
+      return fail(res, `Duplicate payment reference "${cleanRef}" already submitted for order ${dupOrder.orderCode}`, 409);
     }
 
     const verifiedItems = [];
-    let totalAmount = 0;
+    let subtotal = 0;
+    let gstAmount = 0;
     for (const item of items) {
-      const qty = Math.floor(Number(item.qty));
+      const qty = Math.floor(Number(item.qty ?? item.quantity));
       if (!Number.isFinite(qty) || qty < 1) {
         return fail(res, 'Each item quantity must be at least 1', 400);
       }
-      const prod = await StoreProduct.findById(item.productId);
+      const prodId = item.productId || item._id;
+      const prod = prodId ? await StoreProduct.findById(prodId) : null;
       if (!prod || !prod.isActive) return fail(res, `Product ${item.name || ''} is unavailable`, 400);
+      const moq = Math.max(1, Number(prod.minOrderQty || 1));
+      if (qty < moq) {
+        return fail(res, `Minimum order quantity for ${prod.name} is ${moq}`, 400);
+      }
       if (qty > prod.stockQty) {
         return fail(res, `Insufficient stock for ${prod.name}. Available: ${prod.stockQty}`, 400);
       }
-      const unitPrice = Math.max(0, Number(prod.unitPrice ?? prod.price ?? 0));
+      const unitPrice = Math.max(0, Number(prod.b2bPrice ?? prod.unitPrice ?? prod.price ?? 0));
+      const gstRate = Number.isFinite(Number(prod.gstPercent)) ? Number(prod.gstPercent) : 18;
+      const lineSub = unitPrice * qty;
+      const lineGst = Math.round((lineSub * gstRate) / 100);
       verifiedItems.push({
         productId: prod._id,
         name: prod.name,
+        sku: prod.sku || '',
         qty,
         unitPrice,
       });
-      totalAmount += unitPrice * qty;
+      subtotal += lineSub;
+      gstAmount += lineGst;
     }
+
+    const deliveryCharge = subtotal > 0 && subtotal < 15000 ? 450 : 0;
+    const totalAmount = subtotal + gstAmount + deliveryCharge;
 
     const count = await StoreOrder.countDocuments();
     let fId = ['franchise_owner', 'franchise'].includes(req.user.role)
@@ -125,10 +164,36 @@ router.post('/store/orders', authorizeRoles('franchise_owner', 'franchise', 'adm
       orderedBy: req.user._id,
       items: verifiedItems,
       totalAmount,
-      paymentRef: String(paymentRef).trim().slice(0, 120),
+      paymentRef: cleanRef,
       status: 'pending_verification',
     });
-    return ok(res, 'Procurement order submitted', order, 201);
+
+    await Notification.create({
+      targetRole: 'admin',
+      title: `New Store Order (${order.orderCode})`,
+      body: `Franchise procurement order worth ₹${totalAmount.toLocaleString('en-IN')} awaiting verification (Ref: ${cleanRef}).`,
+      type: 'payment',
+    }).catch(() => {});
+
+    emitRealtimeEvent({
+      event: 'order:created',
+      data: { order, subtotal, gstAmount, deliveryCharge, totalAmount },
+      userIds: [req.user._id],
+      franchiseIds: [fId],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'notification:created',
+      data: { title: `New Store Order (${order.orderCode})` },
+      roles: ['admin', 'service_sup'],
+    });
+
+    return ok(res, 'Procurement order submitted', {
+      ...order.toObject(),
+      subtotal,
+      gstAmount,
+      deliveryCharge,
+    }, 201);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -138,7 +203,7 @@ const ALLOWED_ORDER_STATUSES = new Set(['pending_verification', 'processing', 'd
 
 router.patch('/store/orders/:id', authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
-    const { status } = req.body || {};
+    const status = String(req.body?.status || '').trim().toLowerCase();
     if (!ALLOWED_ORDER_STATUSES.has(status)) return fail(res, 'Invalid order status', 400);
     const order = await StoreOrder.findById(req.params.id);
     if (!order) return fail(res, 'Order not found', 404);
@@ -149,7 +214,18 @@ router.patch('/store/orders/:id', authorizeRoles('admin', 'service_sup'), async 
 
     if (prevStatus === 'pending_verification' && (status === 'dispatched' || status === 'processing')) {
       for (const item of order.items) {
-        await StoreProduct.findByIdAndUpdate(item.productId, { $inc: { stockQty: -Number(item.qty) } });
+        const updatedProd = await StoreProduct.findByIdAndUpdate(
+          item.productId,
+          { $inc: { stockQty: -Number(item.qty) } },
+          { new: true }
+        );
+        if (updatedProd) {
+          emitRealtimeEvent({
+            event: 'inventory:updated',
+            data: { scope: 'store', action: 'stock', product: updatedProd },
+            roles: ['admin', 'service_sup', 'franchise_owner'],
+          });
+        }
       }
       const ledgerCount = await MasterPaymentLedger.countDocuments();
       await MasterPaymentLedger.create({
@@ -167,9 +243,33 @@ router.patch('/store/orders/:id', authorizeRoles('admin', 'service_sup'), async 
         netAmount: order.totalAmount,
         gatewayOrBankRef: order.paymentRef,
         settlementStatus: 'collected_in_fic',
-        notes: `Procurement order ${order.orderCode} verified & dispatched`,
+        notes: `Procurement order ${order.orderCode} verified & ${status}`,
+      }).catch(() => {});
+
+      emitRealtimeEvent({
+        event: 'payment:completed',
+        data: { kind: 'store_order', orderId: String(order._id), orderCode: order.orderCode, amount: order.totalAmount, paymentRef: order.paymentRef },
+        userIds: order.orderedBy ? [order.orderedBy] : [],
+        franchiseIds: order.franchiseId ? [order.franchiseId] : [],
+        roles: ['admin', 'service_sup'],
       });
     }
+
+    await Notification.create({
+      userId: order.orderedBy || null,
+      targetRole: 'franchise_owner',
+      title: `Store Order ${order.orderCode} ${status.replace(/_/g, ' ')}`,
+      body: `Your parts store order ${order.orderCode} status is now ${status.replace(/_/g, ' ')}.`,
+      type: 'order_update',
+    }).catch(() => {});
+
+    emitRealtimeEvent({
+      event: 'order:updated',
+      data: order,
+      userIds: order.orderedBy ? [order.orderedBy] : [],
+      franchiseIds: order.franchiseId ? [order.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
 
     return ok(res, 'Order status updated', order);
   } catch (err) {

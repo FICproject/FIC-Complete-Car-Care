@@ -51,29 +51,6 @@ const userSchema = new mongoose.Schema(
     passwordUpdatedAt: { type: Date, default: null },
     isOnDuty: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true },
-    notificationPreferences: {
-      pushEnabled: { type: Boolean, default: true },
-      categories: {
-        alert: { type: Boolean, default: true },
-        approval: { type: Boolean, default: true },
-        service: { type: Boolean, default: true },
-        insurance: { type: Boolean, default: true },
-        payout: { type: Boolean, default: true },
-        notice: { type: Boolean, default: true },
-      },
-    },
-    pushTokens: [
-      {
-        token: { type: String, required: true, trim: true },
-        platform: { type: String, enum: ['android', 'ios', 'web'], default: 'android' },
-        app: {
-          type: String,
-          enum: ['service_sup', 'insurance_sup', 'franchise', 'customer'],
-          default: 'service_sup',
-        },
-        updatedAt: { type: Date, default: Date.now },
-      },
-    ],
     accountStatus: {
       type: String,
       enum: ['active', 'suspended', 'dismissed'],

@@ -14,7 +14,14 @@ import {
   Calendar as CalendarIcon,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
-import { fetchServices, fetchServiceCenters, fetchAvailableSlots, createBookingApi } from '../services/api';
+import {
+  fetchServices,
+  fetchServiceCenters,
+  fetchAvailableSlots,
+  createPaymentOrderApi,
+  verifyAdvancePaymentApi,
+  normalizeBooking,
+} from '../services/api';
 
 function ScreenHeader({ title, onBack }) {
   return (
@@ -72,7 +79,7 @@ export function TowingServiceScreen({ onBack, onRequestTowing }) {
   );
 }
 
-export function LiveTrackingScreen({ onBack }) {
+export function LiveTrackingScreen({ activeBooking = null, onBack }) {
   const stages = [
     'Service Accepted',
     'Technician Assigned',
@@ -80,7 +87,21 @@ export function LiveTrackingScreen({ onBack }) {
     'Service Started',
     'Service Completed',
   ];
-  const currentStage = 2;
+  const rawSt = String(activeBooking?.backendStatus || activeBooking?.bookingStatus || '').toLowerCase();
+  const currentStage = ['delivered', 'completed', 'qc_approved'].includes(rawSt)
+    ? 4
+    : ['in_progress', 'in progress', 'service_started', 'qc_pending'].includes(rawSt)
+    ? 3
+    : ['picked_up', 'vehicle picked up'].includes(rawSt)
+    ? 2
+    : activeBooking?.assignedTechName || rawSt === 'assigned'
+    ? 1
+    : 0;
+  const techName = activeBooking?.assignedTechName || 'Assigning Technician...';
+  const techPhone = activeBooking?.assignedTechPhone || activeBooking?.centerPhone || '';
+  const centerSubtitle = activeBooking?.centerName
+    ? `${activeBooking.centerName}${activeBooking.id ? ` • #${activeBooking.id}` : ''}`
+    : 'Certified CCCP Technician';
 
   return (
     <View style={styles.container}>
@@ -92,13 +113,19 @@ export function LiveTrackingScreen({ onBack }) {
             <User size={24} color={COLORS.navy} strokeWidth={1.75} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.techStatus}>Ramesh Kumar</Text>
+            <Text style={styles.techStatus}>{techName}</Text>
             <Text style={styles.techEta}>Status: {stages[currentStage]}</Text>
-            <Text style={styles.techReg}>Certified CCCP Technician</Text>
+            <Text style={styles.techReg}>{centerSubtitle}</Text>
           </View>
           <TouchableOpacity
             style={styles.callBtn}
-            onPress={() => Linking.openURL('tel:9876543210')}
+            onPress={() => {
+              if (techPhone) {
+                Linking.openURL(`tel:${techPhone}`);
+              } else {
+                Alert.alert('Contact Unavailable', 'A technician contact number will appear once assigned.');
+              }
+            }}
           >
             <Phone size={18} color={COLORS.white} strokeWidth={1.75} />
           </TouchableOpacity>
@@ -196,34 +223,67 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [confirmedBooking, setConfirmedBooking] = useState(null);
 
+  const toApiDate = (label) => {
+    const dt = new Date();
+    if (label === 'Today') return dt.toISOString().slice(0, 10);
+    if (label === 'Tomorrow') {
+      dt.setDate(dt.getDate() + 1);
+      return dt.toISOString().slice(0, 10);
+    }
+    const parsed = new Date(label);
+    return Number.isNaN(parsed.getTime()) ? dt.toISOString().slice(0, 10) : parsed.toISOString().slice(0, 10);
+  };
+
   useEffect(() => {
     let mounted = true;
-    Promise.all([fetchServices(), fetchServiceCenters()]).then(([srvs, ctrs]) => {
-      if (!mounted) return;
-      setServicesList(srvs);
-      if (initialService) {
-        const matched = srvs.find((s) => s.id === initialService.id || s.name === initialService.name);
-        setSelectedServices([matched || initialService]);
-      } else if (srvs.length > 0) {
-        setSelectedServices([srvs[0]]);
-      }
-      setCentersList(ctrs);
-      if (!initialCenter && ctrs.length > 0) setSelectedCenter(ctrs[0]);
-      setLoading(false);
-    });
+    Promise.all([fetchServices(), fetchServiceCenters()])
+      .then(([srvs, ctrs]) => {
+        if (!mounted) return;
+        setServicesList(srvs);
+        if (initialService) {
+          const matched = srvs.find((s) => s.id === initialService.id || s.name === initialService.name);
+          setSelectedServices([matched || initialService]);
+        } else if (srvs.length > 0) {
+          setSelectedServices([srvs[0]]);
+        }
+        setCentersList(ctrs);
+        if (!initialCenter && ctrs.length > 0) setSelectedCenter(ctrs[0]);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (mounted) setLoading(false);
+      });
     return () => {
       mounted = false;
     };
   }, [initialCenter, initialService]);
 
   useEffect(() => {
-    if (selectedCenter?.id) {
-      fetchAvailableSlots(selectedCenter.id, selectedDate).then((s) => {
-        setSlots(s);
-        const firstAvail = s.find((item) => item.available);
-        setSelectedSlot(firstAvail ? firstAvail.time : '');
-      });
+    if (propVehicles.length > 0 && !selectedVehicle) {
+      setSelectedVehicle(propVehicles.find((v) => v.isDefault) || propVehicles[0]);
     }
+  }, [propVehicles, selectedVehicle]);
+
+  useEffect(() => {
+    let mounted = true;
+    if (selectedCenter?.id) {
+      fetchAvailableSlots(selectedCenter.id, toApiDate(selectedDate))
+        .then((s) => {
+          if (!mounted) return;
+          setSlots(s);
+          const firstAvail = s.find((item) => item.available);
+          setSelectedSlot(firstAvail ? firstAvail.time : '');
+        })
+        .catch(() => {
+          if (mounted) {
+            setSlots([]);
+            setSelectedSlot('');
+          }
+        });
+    }
+    return () => {
+      mounted = false;
+    };
   }, [selectedCenter, selectedDate]);
 
   const toggleService = (srv) => {
@@ -242,49 +302,122 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
   const advanceAmount = Math.round(totalAmount * 0.3);
   const remainingAmount = totalAmount - advanceAmount;
 
-  const handleAddVehicle = () => {
+  const handleAddVehicle = async () => {
     if (!newReg.trim() || !newModel.trim()) {
       Alert.alert('Validation', 'Please enter vehicle registration and model.');
       return;
     }
-    const v = { id: `v-${Date.now()}`, reg: newReg.trim().toUpperCase(), brand: '', model: newModel.trim(), type: 'Car', fuel: 'Petrol', year: '2024', color: 'White', isDefault: vehicles.length === 0 };
-    if (onAddVehicle) {
-      onAddVehicle(v);
-    } else {
-      setLocalVehicles((prev) => [v, ...prev]);
+    const vPayload = {
+      reg: newReg.trim().toUpperCase(),
+      brand: newModel.trim().split(' ')[0] || 'Car',
+      model: newModel.trim(),
+      type: 'Car',
+      fuel: 'Petrol',
+      year: String(new Date().getFullYear()),
+      color: 'White',
+      isDefault: vehicles.length === 0,
+    };
+    try {
+      const saved = onAddVehicle ? await onAddVehicle(vPayload) : { id: `v-${Date.now()}`, ...vPayload };
+      const finalV = saved || vPayload;
+      if (!onAddVehicle) {
+        setLocalVehicles((prev) => [finalV, ...prev]);
+      }
+      setSelectedVehicle(finalV);
+      setNewReg('');
+      setNewModel('');
+      setAddingVehicle(false);
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Unable to save vehicle.');
     }
-    setSelectedVehicle(v);
-    setNewReg('');
-    setNewModel('');
-    setAddingVehicle(false);
   };
 
   const handlePaymentAndConfirm = async () => {
+    if (!selectedCenter?.id) {
+      Alert.alert('Validation', 'Please select a service center.');
+      return;
+    }
+    if (!selectedVehicle?.id) {
+      Alert.alert('Validation', 'Please select or add a vehicle.');
+      return;
+    }
+    if (!selectedServices[0]?.id) {
+      Alert.alert('Validation', 'Please select at least one service.');
+      return;
+    }
+    if (!selectedSlot) {
+      Alert.alert('Validation', 'Please select an available time slot.');
+      return;
+    }
     setSubmitting(true);
     try {
-      const advanceTxnId = `TXN-ADV-${Date.now().toString().slice(-6)}`;
-      const booking = await createBookingApi({
-        services: selectedServices.map((s) => s.name),
-        serviceName: selectedServices.map((s) => s.name).join(', '),
-        franchiseId: selectedCenter?.id,
-        centerName: selectedCenter?.name,
-        vehicle: selectedVehicle,
-        date: selectedDate,
-        time: selectedSlot,
-        totalAmount,
-        advancePaid: advanceAmount,
-        remainingAmount,
-        paymentStatus: 'Advance Paid',
+      const idempotencyKey = `mob-bk-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const scheduledDate = toApiDate(selectedDate);
+      const orderRes = await createPaymentOrderApi({
+        vehicleId: selectedVehicle._id || selectedVehicle.id,
+        franchiseId: selectedCenter._id || selectedCenter.id,
+        serviceId: selectedServices[0]._id || selectedServices[0].id,
+        services: selectedServices.map((s) => ({
+          serviceId: s._id || s.id,
+          name: s.name,
+          price: Number(s.price) || 0,
+        })),
+        scheduledDate,
+        timeSlot: selectedSlot,
+        servicePincode: selectedCenter.pincode || '',
+        serviceAddress: selectedCenter.address || '',
+        serviceMode: 'workshop',
+        idempotencyKey,
+      });
+
+      const orderData = orderRes?.data;
+      const createdBooking = orderData?.booking;
+      const orderId = orderData?.orderId;
+      const payableAdvance = Number(orderData?.advanceAmount ?? advanceAmount);
+      if (!createdBooking?._id || !orderId) {
+        throw new Error(orderRes?.message || 'Unable to create booking payment order.');
+      }
+
+      const advanceTxnId = `TXN-ADV-${Date.now().toString(36).toUpperCase()}`;
+      const verifyRes = await verifyAdvancePaymentApi(createdBooking._id, {
+        orderId,
+        transactionId: advanceTxnId,
+        paymentMethod,
+        paidAmount: payableAdvance,
+      });
+
+      if (!verifyRes?.success) {
+        throw new Error(verifyRes?.message || 'Advance payment verification failed. Booking not confirmed.');
+      }
+
+      const normalized = normalizeBooking(verifyRes?.data?.booking || verifyRes?.data || {
+        ...createdBooking,
+        status: 'booked',
+        advancePaid: payableAdvance,
+        balanceDue: Math.max(0, totalAmount - payableAdvance),
+        paymentStatus: 'PARTIAL',
         paymentMethod,
         advanceTxnId,
+        serviceName: selectedServices.map((s) => s.name).join(', '),
+        centerName: selectedCenter.name,
       });
-      setConfirmedBooking(booking);
+
+      setConfirmedBooking({
+        ...normalized,
+        id: normalized.id,
+        serviceName: normalized.serviceName || selectedServices.map((s) => s.name).join(', '),
+        centerName: normalized.centerName || selectedCenter.name,
+        date: normalized.date || scheduledDate,
+        time: normalized.time || selectedSlot,
+        advancePaid: normalized.advancePaid || payableAdvance,
+        remainingAmount: normalized.remainingAmount ?? Math.max(0, totalAmount - payableAdvance),
+      });
       setStep(7);
       if (onConfirm) {
-        onConfirm(booking);
+        onConfirm(normalized);
       }
     } catch (e) {
-      Alert.alert('Booking Failed', e?.message || 'Unable to create booking.');
+      Alert.alert('Booking Not Confirmed', e?.message || 'Advance payment failed. Please try again.');
     } finally {
       setSubmitting(false);
     }

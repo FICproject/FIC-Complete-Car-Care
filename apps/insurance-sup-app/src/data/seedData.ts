@@ -391,8 +391,6 @@ export const SEED_NOTIFICATIONS: DeskNotification[] = [
     message: 'Meera Nair (KA-05-JK-8821) completed UPI payment for HDFC ERGO Zero-Dep.',
     time: '12 min ago',
     read: false,
-    category: 'payout',
-    fromBackend: false,
   },
   {
     id: 'N-2',
@@ -400,8 +398,6 @@ export const SEED_NOTIFICATIONS: DeskNotification[] = [
     message: 'Arvind Menon (KA-01-ZX-2290) insurance expires on 25 Dec.',
     time: '45 min ago',
     read: false,
-    category: 'service',
-    fromBackend: false,
   },
   {
     id: 'N-3',
@@ -409,7 +405,5 @@ export const SEED_NOTIFICATIONS: DeskNotification[] = [
     message: 'Karthik Subramanian (KA-03-MN-4410) ready for insurer OTP verification.',
     time: '2 hrs ago',
     read: true,
-    category: 'insurance',
-    fromBackend: false,
   },
 ];

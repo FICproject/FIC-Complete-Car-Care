@@ -129,7 +129,10 @@ export function AddInsuranceScreen({ vehicles = [], initialPolicy = null, onBack
   const [agentName, setAgentName] = useState(initialPolicy?.agentName || '');
   const [agentContact, setAgentContact] = useState(initialPolicy?.agentContact || '');
 
-  const handleSave = () => {
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (saving) return;
     if (!selectedVehicle) {
       Alert.alert('Validation', 'Please select a vehicle first.');
       return;
@@ -138,20 +141,27 @@ export function AddInsuranceScreen({ vehicles = [], initialPolicy = null, onBack
       Alert.alert('Validation', 'Please fill in Provider, Policy Number, Start Date, and Expiry Date.');
       return;
     }
-    onSave({
-      id: initialPolicy?.id || `ins-${Date.now()}`,
-      vehicleId: selectedVehicle.id,
-      vehicleReg: selectedVehicle.reg,
-      vehicleModel: `${selectedVehicle.brand} ${selectedVehicle.model}`.trim(),
-      provider: provider.trim(),
-      policyNumber: policyNumber.trim().toUpperCase(),
-      insuranceType,
-      startDate: startDate.trim(),
-      expiryDate: expiryDate.trim(),
-      premium: premium.trim() || '0',
-      agentName: agentName.trim(),
-      agentContact: agentContact.trim(),
-    });
+    setSaving(true);
+    try {
+      await onSave({
+        id: initialPolicy?.id || '',
+        vehicleId: selectedVehicle._id || selectedVehicle.id,
+        vehicleReg: selectedVehicle.reg,
+        vehicleModel: `${selectedVehicle.brand} ${selectedVehicle.model}`.trim(),
+        provider: provider.trim(),
+        policyNumber: policyNumber.trim().toUpperCase(),
+        insuranceType,
+        startDate: startDate.trim(),
+        expiryDate: expiryDate.trim(),
+        premium: premium.trim() || '0',
+        agentName: agentName.trim(),
+        agentContact: agentContact.trim(),
+      });
+    } catch (err) {
+      Alert.alert('Save Failed', err?.message || 'Unable to save insurance request.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (

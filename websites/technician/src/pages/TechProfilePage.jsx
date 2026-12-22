@@ -26,39 +26,49 @@ import {
 } from 'lucide-react';
 import { useTech } from '../store/techStore';
 
-const INITIAL_DOCS = [
-  { id: 'aadhaar', label: 'Aadhaar Card', fileName: 'Aadhaar_Verified.pdf', status: 'Verified', uploadedAt: '2024-03-12' },
-  { id: 'pan', label: 'PAN Card', fileName: 'PAN_Card_Verified.pdf', status: 'Verified', uploadedAt: '2024-03-12' },
-  { id: 'dl', label: 'Driving Licence', fileName: 'DL_KA03_2022.pdf', status: 'Verified', uploadedAt: '2024-03-14' },
-  { id: 'techCert', label: 'Technical Certificates', fileName: 'ASE_Master_Tech.pdf', status: 'Verified', uploadedAt: '2024-03-15' },
-  { id: 'expCert', label: 'Experience Certificates', fileName: 'Bosch_Service_Exp.pdf', status: 'Pending', uploadedAt: '2025-11-20' },
-  { id: 'trainCert', label: 'Training Certificates', fileName: 'EV_Diagnostics_Training.pdf', status: 'Verified', uploadedAt: '2026-01-10' },
-];
-
 export default function TechProfilePage() {
-  const { state, updateState, logout, updateTechProfile, changePassword } = useTech();
+  const { state, updateState, logout, updateTechProfile, changePassword, toggleAvailability } = useTech();
   const navigate = useNavigate();
   const { technician, jobs, reviews = [] } = state;
 
   const [isEditing, setIsEditing] = useState(false);
   const [feedback, setFeedback] = useState(null);
-  const [availability, setAvailability] = useState(technician.available ? 'Available' : 'Busy');
+  const [availability, setAvailability] = useState(technician.available ? 'Available' : 'Offline');
   const [previewDoc, setPreviewDoc] = useState(null);
-  const [docs, setDocs] = useState(technician.profileDocs || INITIAL_DOCS);
+  const [docs, setDocs] = useState(technician.profileDocs || []);
 
   const [form, setForm] = useState({
     name: technician.name || '',
-    dob: technician.dob || '1994-06-15',
-    gender: technician.gender || 'Male',
+    dob: technician.dob || '',
+    gender: technician.gender || '',
     mobile: technician.mobile || '',
     email: technician.email || '',
-    altMobile: technician.altMobile || '+91 98450 99887',
+    altMobile: technician.altMobile || '',
     address: technician.address || '',
     city: technician.city || '',
-    district: technician.district || 'Bengaluru Urban',
+    district: technician.district || '',
     state: technician.state || '',
     pincode: technician.pincode || '',
   });
+
+  React.useEffect(() => {
+    setAvailability(technician.available ? 'Available' : 'Offline');
+    if (!isEditing) {
+      setForm({
+        name: technician.name || '',
+        dob: technician.dob || '',
+        gender: technician.gender || '',
+        mobile: technician.mobile || '',
+        email: technician.email || '',
+        altMobile: technician.altMobile || '',
+        address: technician.address || '',
+        city: technician.city || '',
+        district: technician.district || '',
+        state: technician.state || '',
+        pincode: technician.pincode || '',
+      });
+    }
+  }, [technician, isEditing]);
 
   const [passwordForm, setPasswordForm] = useState({
     current: '',
@@ -107,14 +117,14 @@ export default function TechProfilePage() {
   const handleCancelEdit = () => {
     setForm({
       name: technician.name || '',
-      dob: technician.dob || '1994-06-15',
-      gender: technician.gender || 'Male',
+      dob: technician.dob || '',
+      gender: technician.gender || '',
       mobile: technician.mobile || '',
       email: technician.email || '',
-      altMobile: technician.altMobile || '+91 98450 99887',
+      altMobile: technician.altMobile || '',
       address: technician.address || '',
       city: technician.city || '',
-      district: technician.district || 'Bengaluru Urban',
+      district: technician.district || '',
       state: technician.state || '',
       pincode: technician.pincode || '',
     });
@@ -122,12 +132,13 @@ export default function TechProfilePage() {
     setFeedback(null);
   };
 
-  const handleAvailabilityChange = (val) => {
+  const handleAvailabilityChange = async (val) => {
     setAvailability(val);
-    updateState((prev) => ({
-      ...prev,
-      technician: { ...prev.technician, available: val === 'Available' },
-    }));
+    try {
+      await toggleAvailability(val === 'Available');
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'Unable to update availability.' });
+    }
   };
 
   const handleDocUpload = (docId, file) => {
@@ -232,11 +243,11 @@ export default function TechProfilePage() {
               </span>
             </div>
             <p className="text-sm text-slate-600 mt-1">
-              {technician.id} • EMP-2041 • Senior Automobile Technician
+              {[technician.id, technician.designation || 'Technician'].filter(Boolean).join(' • ')}
             </p>
             <p className="text-sm text-slate-500 mt-0.5 flex items-center gap-1">
               <MapPin className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} />
-              FIC Franchise — Indiranagar Hub, {technician.city}
+              {[technician.franchiseName || technician.assignedZone, technician.city].filter(Boolean).join(', ') || 'Assigned Workshop'}
             </p>
           </div>
         </div>
@@ -248,8 +259,7 @@ export default function TechProfilePage() {
             className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#109B76]"
           >
             <option value="Available">Available</option>
-            <option value="Busy">Busy</option>
-            <option value="On Leave">On Leave</option>
+            <option value="Offline">Offline</option>
           </select>
 
           {!isEditing ? (
@@ -337,21 +347,24 @@ export default function TechProfilePage() {
             <Briefcase className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} /> Professional Information
           </h2>
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <div><span className="text-slate-500">Technician ID</span><p className="font-semibold text-[#0F172A]">{technician.id}</p></div>
-            <div><span className="text-slate-500">Employee ID</span><p className="font-semibold text-[#0F172A]">EMP-2041</p></div>
-            <div><span className="text-slate-500">Job Designation</span><p className="font-semibold text-[#0F172A]">Senior Technician</p></div>
-            <div><span className="text-slate-500">Specialization</span><p className="font-semibold text-[#0F172A]">{technician.specialization}</p></div>
-            <div><span className="text-slate-500">Years of Experience</span><p className="font-semibold text-[#0F172A]">{technician.experience}</p></div>
-            <div><span className="text-slate-500">Date of Joining</span><p className="font-semibold text-[#0F172A]">2022-04-10</p></div>
-            <div><span className="text-slate-500">Employment Type</span><p className="font-semibold text-[#0F172A]">Full-Time</p></div>
-            <div><span className="text-slate-500">Reporting Manager</span><p className="font-semibold text-[#0F172A]">Vikramaditya Rao</p></div>
-            <div className="col-span-2"><span className="text-slate-500">Assigned Franchise</span><p className="font-semibold text-[#0F172A]">FIC Franchise — Indiranagar Hub (Bengaluru)</p></div>
+            <div><span className="text-slate-500">Technician ID</span><p className="font-semibold text-[#0F172A]">{technician.id || '—'}</p></div>
+            <div><span className="text-slate-500">Job Designation</span><p className="font-semibold text-[#0F172A]">{technician.designation || 'Technician'}</p></div>
+            <div><span className="text-slate-500">Specialization</span><p className="font-semibold text-[#0F172A]">{technician.specialization || '—'}</p></div>
+            <div><span className="text-slate-500">Years of Experience</span><p className="font-semibold text-[#0F172A]">{technician.experience || '—'}</p></div>
+            <div><span className="text-slate-500">Date of Joining</span><p className="font-semibold text-[#0F172A]">{technician.joiningDate || '—'}</p></div>
+            <div><span className="text-slate-500">Employment Type</span><p className="font-semibold text-[#0F172A]">{technician.employmentType || '—'}</p></div>
+            <div><span className="text-slate-500">Reporting Manager</span><p className="font-semibold text-[#0F172A]">{technician.reportingManager || 'Franchise Owner'}</p></div>
+            <div><span className="text-slate-500">Assigned Franchise</span><p className="font-semibold text-[#0F172A]">{technician.franchiseName || technician.assignedZone || '—'}</p></div>
             <div className="col-span-2">
               <span className="text-slate-500">Technical Skills</span>
               <div className="flex flex-wrap gap-1.5 mt-1">
-                {(technician.skills || []).map((skill) => (
-                  <span key={skill} className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">{skill}</span>
-                ))}
+                {(technician.skills || []).length > 0 ? (
+                  technician.skills.map((skill) => (
+                    <span key={skill} className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">{skill}</span>
+                  ))
+                ) : (
+                  <span className="text-slate-400">No skills listed yet</span>
+                )}
               </div>
             </div>
           </div>
@@ -362,16 +375,14 @@ export default function TechProfilePage() {
             <Wrench className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} /> Work Information
           </h2>
           <div className="grid grid-cols-2 gap-3 text-xs">
-            <div><span className="text-slate-500">Assigned Service Centre</span><p className="font-semibold text-[#0F172A]">Indiranagar Hub</p></div>
+            <div><span className="text-slate-500">Assigned Service Centre</span><p className="font-semibold text-[#0F172A]">{technician.franchiseName || technician.assignedZone || '—'}</p></div>
             <div><span className="text-slate-500">Current Work Status</span><p className="font-semibold text-[#109B76]">{availability}</p></div>
             <div><span className="text-slate-500">Total Jobs Completed</span><p className="font-semibold text-[#0F172A]">{completedCount}</p></div>
             <div><span className="text-slate-500">Pending Jobs</span><p className="font-semibold text-[#0F172A]">{pendingCount}</p></div>
             <div><span className="text-slate-500">Jobs In Progress</span><p className="font-semibold text-[#0F172A]">{inProgressCount}</p></div>
-            <div><span className="text-slate-500">Avg. Completion Time</span><p className="font-semibold text-[#0F172A] flex items-center gap-1"><Clock className="w-3.5 h-3.5 text-slate-400" /> 2h 15m</p></div>
-            <div><span className="text-slate-500">Customer Rating</span><p className="font-semibold text-[#0F172A] flex items-center gap-1"><Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" /> {avgRating} / 5.0</p></div>
-            <div><span className="text-slate-500">Attendance Summary</span><p className="font-semibold text-[#0F172A]">96% (24/25 days)</p></div>
-            <div><span className="text-slate-500">Working Hours</span><p className="font-semibold text-[#0F172A]">{technician.workingHours}</p></div>
-            <div><span className="text-slate-500">Weekly Working Days</span><p className="font-semibold text-[#0F172A]">Mon – Sat (6 Days)</p></div>
+            <div><span className="text-slate-500">Customer Rating</span><p className="font-semibold text-[#0F172A] flex items-center gap-1"><Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" /> {reviews.length ? `${avgRating} / 5.0` : 'No reviews yet'}</p></div>
+            <div><span className="text-slate-500">Working Hours</span><p className="font-semibold text-[#0F172A]">{technician.workingHours || '—'}</p></div>
+            <div><span className="text-slate-500">Payout UPI ID</span><p className="font-semibold text-[#0F172A]">{technician.payoutUpiId || '—'}</p></div>
           </div>
         </div>
       </div>
@@ -382,7 +393,12 @@ export default function TechProfilePage() {
           <FileText className="w-4 h-4 text-[#109B76]" strokeWidth={1.75} /> Documents & Certifications
         </h2>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {docs.map((doc) => (
+          {docs.length === 0 ? (
+            <p className="sm:col-span-2 lg:col-span-3 text-xs text-slate-500 py-4 text-center">
+              No verification documents uploaded yet. Contact your franchise owner for document verification.
+            </p>
+          ) : (
+          docs.map((doc) => (
             <div key={doc.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 flex flex-col justify-between gap-3">
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -428,7 +444,8 @@ export default function TechProfilePage() {
                 </label>
               </div>
             </div>
-          ))}
+          ))
+          )}
         </div>
       </div>
 

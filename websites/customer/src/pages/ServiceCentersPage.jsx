@@ -14,21 +14,20 @@ import {
   X,
   CheckCircle2,
 } from 'lucide-react';
-import { SERVICE_CENTERS } from '../data/mockData';
 import { useCustomer } from '../context/CustomerContext';
 
 export default function ServiceCentersPage() {
-  const { customer, setSelectedCenterId } = useCustomer();
+  const { customer, setSelectedCenterId, liveFranchises } = useCustomer();
   const navigate = useNavigate();
 
-  const [centers, setCenters] = useState(SERVICE_CENTERS);
+  const [centers, setCenters] = useState([]);
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'map'
   const [pickupOnly, setPickupOnly] = useState(false);
   const [sortBy, setSortBy] = useState('nearest'); // 'nearest' | 'rating'
   const [locationMsg, setLocationMsg] = useState('');
   const [selectedCenter, setSelectedCenter] = useState(null);
-  const [highlightedId, setHighlightedId] = useState(SERVICE_CENTERS[0]?.id);
+  const [highlightedId, setHighlightedId] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -40,14 +39,14 @@ export default function ServiceCentersPage() {
       .then((json) => {
         if (active && json?.success && Array.isArray(json.data)) {
           setCenters(json.data);
-          if (json.data[0]?.id) setHighlightedId(json.data[0].id);
+          if (json.data[0]?.id) setHighlightedId((prev) => prev || json.data[0].id);
         }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [customer?.pincode, customer?.city]);
+  }, [customer?.pincode, customer?.city, liveFranchises]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {

@@ -15,23 +15,23 @@ import { useFranchise } from '../store/franchiseStore';
 
 export default function DashboardPage() {
   const { data } = useFranchise();
-  const { bookings, jobs, technicians, inventory, invoices, notifications, emergencyBookings = [] } = data;
+  const { bookings, jobs, technicians, inventory, invoices, notifications, emergencyBookings = [], kpis = {} } = data;
 
-  const totalRevenue = invoices.filter((i) => i.status === 'Paid').reduce((s, i) => s + i.total, 0);
-  const pendingPayments = invoices.filter((i) => i.status !== 'Paid').reduce((s, i) => s + i.total, 0);
+  const totalRevenue = Number(kpis.revenue ?? invoices.filter((i) => i.status === 'Paid').reduce((s, i) => s + i.total, 0));
+  const pendingPayments = Number(kpis.pendingPayments ?? invoices.filter((i) => i.status !== 'Paid').reduce((s, i) => s + i.total, 0));
   const lowStock = inventory.filter((p) => p.qty <= p.minQty);
 
   const stats = [
-    { label: 'Total Bookings', value: bookings.length, icon: CalendarCheck, to: '/franchise/bookings', badge: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600', activeBadge: 'bg-indigo-600 text-white' },
-    { label: 'Pending Bookings', value: bookings.filter((b) => b.status === 'Pending').length, icon: Clock, to: '/franchise/bookings', badge: 'bg-amber-50 text-amber-600 group-hover:bg-amber-500', activeBadge: 'bg-amber-500 text-white' },
-    { label: 'Active Services', value: jobs.filter((j) => j.status === 'In Progress').length, icon: Wrench, to: '/franchise/jobs', badge: 'bg-sky-50 text-sky-600 group-hover:bg-sky-600', activeBadge: 'bg-sky-600 text-white' },
-    { label: 'Completed Services', value: bookings.filter((b) => b.status === 'Completed').length, icon: CheckCircle2, to: '/franchise/bookings', badge: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600', activeBadge: 'bg-emerald-600 text-white' },
-    { label: 'Cancelled Bookings', value: bookings.filter((b) => b.status === 'Cancelled').length, icon: XCircle, to: '/franchise/bookings', badge: 'bg-rose-50 text-rose-600 group-hover:bg-rose-600', activeBadge: 'bg-rose-600 text-white' },
-    { label: 'Available Technicians', value: `${technicians.filter((t) => t.availability === 'Available').length}/${technicians.length}`, icon: Users, to: '/franchise/technicians', badge: 'bg-violet-50 text-violet-600 group-hover:bg-violet-600', activeBadge: 'bg-violet-600 text-white' },
+    { label: 'Total Bookings', value: Number(kpis.totalBookings ?? bookings.length), icon: CalendarCheck, to: '/franchise/bookings', badge: 'bg-indigo-50 text-indigo-600 group-hover:bg-indigo-600', activeBadge: 'bg-indigo-600 text-white' },
+    { label: 'Pending Bookings', value: Number(kpis.pendingBookings ?? bookings.filter((b) => b.status === 'Pending').length), icon: Clock, to: '/franchise/bookings', badge: 'bg-amber-50 text-amber-600 group-hover:bg-amber-500', activeBadge: 'bg-amber-500 text-white' },
+    { label: 'Active Services', value: Number(kpis.activeJobs ?? jobs.filter((j) => j.status === 'In Progress').length), icon: Wrench, to: '/franchise/jobs', badge: 'bg-sky-50 text-sky-600 group-hover:bg-sky-600', activeBadge: 'bg-sky-600 text-white' },
+    { label: 'Completed Services', value: Number(kpis.completedJobs ?? bookings.filter((b) => b.status === 'Completed').length), icon: CheckCircle2, to: '/franchise/bookings', badge: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600', activeBadge: 'bg-emerald-600 text-white' },
+    { label: 'Cancelled Bookings', value: Number(kpis.cancelledBookings ?? bookings.filter((b) => b.status === 'Cancelled').length), icon: XCircle, to: '/franchise/bookings', badge: 'bg-rose-50 text-rose-600 group-hover:bg-rose-600', activeBadge: 'bg-rose-600 text-white' },
+    { label: 'Available Technicians', value: `${Number(kpis.availableTechnicians ?? technicians.filter((t) => t.availability === 'Available').length)}/${Number(kpis.totalTechnicians ?? technicians.length)}`, icon: Users, to: '/franchise/technicians', badge: 'bg-violet-50 text-violet-600 group-hover:bg-violet-600', activeBadge: 'bg-violet-600 text-white' },
     { label: 'Total Revenue', value: `₹${totalRevenue.toLocaleString('en-IN')}`, icon: IndianRupee, to: '/franchise/finance', badge: 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600', activeBadge: 'bg-emerald-600 text-white' },
     { label: 'Pending Payments', value: `₹${pendingPayments.toLocaleString('en-IN')}`, icon: IndianRupee, to: '/franchise/payments', badge: 'bg-amber-50 text-amber-600 group-hover:bg-amber-500', activeBadge: 'bg-amber-500 text-white' },
     { label: 'Low Stock Alerts', value: lowStock.length, icon: AlertTriangle, to: '/franchise/inventory', badge: 'bg-rose-50 text-rose-600 group-hover:bg-rose-600', activeBadge: 'bg-rose-600 text-white' },
-    { label: 'Emergency Bookings', value: emergencyBookings.length, icon: AlertTriangle, to: '/franchise/emergency-bookings', badge: 'bg-red-50 text-red-600 group-hover:bg-red-600', activeBadge: 'bg-red-600 text-white' },
+    { label: 'Emergency Bookings', value: Number(kpis.emergencyBookings ?? emergencyBookings.length), icon: AlertTriangle, to: '/franchise/emergency-bookings', badge: 'bg-red-50 text-red-600 group-hover:bg-red-600', activeBadge: 'bg-red-600 text-white' },
   ];
 
   return (

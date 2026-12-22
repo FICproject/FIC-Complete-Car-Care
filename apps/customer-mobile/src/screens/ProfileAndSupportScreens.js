@@ -386,9 +386,9 @@ export function ProfileScreen({
                   <View key={b.id} style={{ backgroundColor: '#F8FAFC', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: COLORS.border, gap: 4 }}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                       <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary }}>#{b.id} • {b.service || b.serviceName}</Text>
-                      <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.success }}>₹{b.totalAmount || 2499}</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.success }}>₹{Number(b.totalAmount ?? 0)}</Text>
                     </View>
-                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{b.date} • {b.paymentMethod || 'UPI'} • {b.paymentStatus || 'Advance Paid'}</Text>
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{b.date} • {b.paymentMethod || 'UPI'} • {b.paymentStatus || 'Pending'}</Text>
                   </View>
                 ))
               )}
@@ -431,22 +431,32 @@ export function EditProfileScreen({ user, onBack, onSave }) {
   const [stateName, setStateName] = useState(user?.state || 'Karnataka');
   const [pinCode, setPinCode] = useState(user?.pinCode || '560038');
 
-  const handleSave = () => {
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (saving) return;
     if (!name.trim() || !email.trim()) {
       Alert.alert('Validation', 'Name and Email are required.');
       return;
     }
-    onSave({
-      ...user,
-      name: name.trim(),
-      email: email.trim(),
-      dob: dob.trim(),
-      gender: gender.trim(),
-      address: address.trim(),
-      city: city.trim(),
-      state: stateName.trim(),
-      pinCode: pinCode.trim(),
-    });
+    setSaving(true);
+    try {
+      await onSave({
+        ...user,
+        name: name.trim(),
+        email: email.trim(),
+        dob: dob.trim(),
+        gender: gender.trim(),
+        address: address.trim(),
+        city: city.trim(),
+        state: stateName.trim(),
+        pinCode: pinCode.trim(),
+      });
+    } catch (err) {
+      Alert.alert('Update Failed', err?.message || 'Unable to update profile.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (

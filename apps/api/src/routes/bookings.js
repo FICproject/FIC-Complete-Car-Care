@@ -12,9 +12,22 @@ import { SupervisorReport } from '../models/SupervisorReport.js';
 import { DailySupervisorReport } from '../models/DailySupervisorReport.js';
 import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { PlatformSettings } from '../models/PlatformSettings.js';
+import { User } from '../models/User.js';
+import { Notification } from '../models/SupportAndAudit.js';
+import { ReferralRewardLedger } from '../models/ReferralRewardLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
+import { emitRealtimeEvent } from '../services/realtime.js';
+import { sanitizeCompletionLocation, sanitizeCompletionPhotos, sanitizeCompletionPhoto } from '../utils/completionUpload.js';
 
 const router = express.Router();
+
+const DEFAULT_TIME_SLOTS = [
+  '09:00 AM - 11:00 AM',
+  '11:00 AM - 01:00 PM',
+  '01:00 PM - 03:00 PM',
+  '03:00 PM - 05:00 PM',
+  '05:00 PM - 07:00 PM',
+];
 
 // Public catalog & pincode franchise search
 router.get('/public/catalog', async (req, res) => {
@@ -97,6 +110,38 @@ router.get('/public/franchises-by-pincode', async (req, res) => {
   }
 });
 
+// Public: Real slot availability for a franchise and date
+router.get('/public/available-slots', async (req, res) => {
+  try {
+    const franchiseId = String(req.query.franchiseId || '').trim();
+    const date = String(req.query.date || '').trim();
+    if (!franchiseId || !date) {
+      return fail(res, 'franchiseId and date are required', 400);
+    }
+    const occupied = await ServiceBooking.find({
+      franchiseId,
+      scheduledDate: date,
+      status: { $nin: ['cancelled', 'awaiting_payment'] },
+    })
+      .select('timeSlot')
+      .lean();
+    const bookedSet = new Set(occupied.map((b) => String(b.timeSlot || '').trim()).filter(Boolean));
+    const slots = DEFAULT_TIME_SLOTS.map((slot) => ({
+      slot,
+      available: !bookedSet.has(slot),
+    }));
+    return ok(res, 'Available slots fetched', {
+      franchiseId,
+      date,
+      bookedSlots: Array.from(bookedSet),
+      availableSlots: slots.filter((s) => s.available).map((s) => s.slot),
+      slots,
+    });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 // Protected routes
 router.use(verifyJWT);
 
@@ -122,6 +167,7 @@ function pickVehicleFields(body = {}) {
 router.post('/vehicles', async (req, res) => {
   try {
     const vehicle = await Vehicle.create({ ...pickVehicleFields(req.body), ownerId: req.user._id });
+    emitRealtimeEvent({ event: 'vehicle:updated', data: { action: 'created', vehicle }, userIds: [req.user._id] });
     return ok(res, 'Vehicle added to My Garage', vehicle, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -136,6 +182,7 @@ router.patch('/vehicles/:id', async (req, res) => {
       { new: true }
     );
     if (!updated) return fail(res, 'Vehicle not found', 404);
+    emitRealtimeEvent({ event: 'vehicle:updated', data: { action: 'updated', vehicle: updated }, userIds: [req.user._id] });
     return ok(res, 'Vehicle updated', updated);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -146,6 +193,7 @@ router.delete('/vehicles/:id', async (req, res) => {
   try {
     const deleted = await Vehicle.findOneAndDelete({ _id: req.params.id, ownerId: req.user._id });
     if (!deleted) return fail(res, 'Vehicle not found', 404);
+    emitRealtimeEvent({ event: 'vehicle:updated', data: { action: 'deleted', vehicleId: String(req.params.id) }, userIds: [req.user._id] });
     return ok(res, 'Vehicle deleted', { id: req.params.id });
   } catch (err) {
     return fail(res, err.message, 500);
@@ -159,6 +207,13 @@ router.delete('/bookings/:id', async (req, res) => {
       customerId: req.user._id,
     });
     if (!deleted) return fail(res, 'Booking not found', 404);
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: { action: 'deleted', bookingId: String(req.params.id) },
+      userIds: [req.user._id],
+      franchiseIds: deleted.franchiseId ? [deleted.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Booking deleted', { id: req.params.id });
   } catch (err) {
     return fail(res, err.message, 500);
@@ -179,18 +234,13 @@ router.get('/bookings', async (req, res) => {
       filter = fId ? { franchiseId: fId } : { _id: null };
     }
     else if (req.user.role === 'technician') {
-      filter = {
-        $or: [
-          { assignedTechId: req.user._id },
-          ...(req.user.name ? [{ assignedTechName: req.user.name }] : []),
-        ],
-      };
+      filter = { assignedTechId: req.user._id };
     }
 
     const bookings = await ServiceBooking.find(filter)
-      .populate('customerId', 'name phone')
-      .populate('franchiseId', 'garageName franchiseCode pincode address')
-      .populate('assignedTechId', 'name phone employeeCode techCode')
+      .populate('customerId', 'name phone email')
+      .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+      .populate('assignedTechId', 'name phone email employeeCode')
       .sort({ createdAt: -1 });
 
     const bookingIds = bookings.map((b) => b._id);
@@ -205,7 +255,26 @@ router.get('/bookings', async (req, res) => {
 // Create pending booking + advance payment order (mandatory before confirmation)
 router.post('/bookings/create-payment-order', authorizeRoles('customer'), async (req, res) => {
   try {
-    const { vehicleId, servicePincode, serviceAddress, serviceMode, franchiseId, serviceId, scheduledDate, timeSlot, serviceName, services, serviceImage, serviceEstimate, gstAmount, totalAmount, advancePaid, balanceDue, paymentMethod, paymentStatus } = req.body;
+    const { vehicleId, servicePincode, serviceAddress, serviceMode, franchiseId, serviceId, scheduledDate, timeSlot, serviceName, services, serviceImage, paymentMethod, idempotencyKey } = req.body;
+    const effectiveIdemKey = String(idempotencyKey || req.headers['idempotency-key'] || '').trim().slice(0, 128);
+    if (effectiveIdemKey) {
+      const existingBooking = await ServiceBooking.findOne({ idempotencyKey: effectiveIdemKey, customerId: req.user._id });
+      if (existingBooking) {
+        const existingPayment = await PaymentAndRoyalty.findOne({ bookingId: existingBooking._id });
+        const adv = Number(existingBooking.advanceAmount || existingPayment?.amount || 0);
+        return ok(res, 'Existing payment order returned', {
+          booking: existingBooking,
+          orderId: existingPayment?.providerRef || `ORD_${existingBooking.bookingCode}`,
+          razorpayOrderId: '',
+          razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+          amountPaise: Math.round(adv * 100),
+          totalAmount: existingBooking.price,
+          advanceAmount: adv,
+          remainingBalance: Math.max(0, existingBooking.price - adv),
+        });
+      }
+    }
+
     const [vehicle, franchise] = await Promise.all([
       Vehicle.findById(vehicleId),
       Franchise.findById(franchiseId),
@@ -292,9 +361,16 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
       services: Array.isArray(services) ? services : [],
       serviceImage: serviceImage || '',
       price: computedTotal,
+      totalAmount: computedTotal,
+      advanceAmount,
+      balanceAmount: remainingBalance,
+      balanceDue: remainingBalance,
+      paymentMethod: paymentMethod || 'UPI',
+      paymentStatus: 'UNPAID',
       scheduledDate,
       timeSlot,
       status: 'awaiting_payment',
+      idempotencyKey: effectiveIdemKey,
       slaDeadline,
     });
 
@@ -374,6 +450,11 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
     await payment.save();
 
     booking.status = 'booked';
+    booking.advancePaid = Number(payment.amount || 0);
+    booking.advancePaidFlag = true;
+    booking.advanceTxnId = String(payment.providerRef || '');
+    booking.balanceDue = Math.max(0, Number(booking.price || 0) - Number(payment.amount || 0));
+    booking.paymentStatus = 'PARTIAL';
     await booking.save();
 
     const fr = booking.franchiseId ? await Franchise.findById(booking.franchiseId).lean() : null;
@@ -381,7 +462,7 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
     await MasterPaymentLedger.create({
       transactionCode: advTxnCode,
       direction: 'credit',
-      module: 'service_booking',
+      category: 'service_booking',
       referenceId: booking._id,
       referenceCode: `${booking.bookingCode || ''} • 25% Advance`,
       counterpartyName: fr?.garageName || 'CCCP Hub',
@@ -391,6 +472,44 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
       netAmount: Number(payment.amount || 0),
       status: 'collected_in_fic',
     }).catch(() => {});
+
+    emitRealtimeEvent({
+      event: 'booking:created',
+      data: booking,
+      userIds: [booking.customerId],
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'payment:completed',
+      data: { bookingId: String(booking._id), bookingCode: booking.bookingCode, paymentStatus: 'PARTIAL', advancePaid: booking.advancePaid, balanceDue: booking.balanceDue, amount: booking.advancePaid, kind: 'advance' },
+      userIds: [booking.customerId],
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'payment:updated',
+      data: { bookingId: String(booking._id), bookingCode: booking.bookingCode, paymentStatus: 'PARTIAL', advancePaid: booking.advancePaid, balanceDue: booking.balanceDue },
+      userIds: [booking.customerId],
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
+
+    if (fr?.ownerId) {
+      await Notification.create({
+        userId: fr.ownerId,
+        targetRole: 'franchise_owner',
+        title: `New Confirmed Booking (${booking.bookingCode})`,
+        body: `${booking.serviceName || 'Car Service'} on ${booking.scheduledDate || 'scheduled date'}. Advance ₹${booking.advancePaid} verified.`,
+        type: 'booking_update',
+      }).catch(() => {});
+      emitRealtimeEvent({
+        event: 'notification:created',
+        data: { title: `New Confirmed Booking (${booking.bookingCode})`, bookingId: String(booking._id) },
+        userIds: [fr.ownerId],
+        franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      });
+    }
 
     return ok(res, 'Advance payment verified and booking confirmed', {
       booking,
@@ -438,13 +557,20 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
       await payment.save();
     }
 
+    booking.advancePaid = Number(booking.price || booking.totalAmount || 0);
+    booking.balanceDue = 0;
+    booking.balancePaid = true;
+    booking.balanceTxnId = String(razorpay_payment_id || transactionId || '');
+    booking.paymentStatus = 'PAID';
+    await booking.save();
+
     const fr = booking.franchiseId ? await Franchise.findById(booking.franchiseId).lean() : null;
     const balTxnCode = `TXN-2026-${String(booking.bookingCode || booking._id).replace(/^FIC-/i, '')}-BAL`;
     const royaltyAmt = Math.round((remaining * 15) / 100);
     await MasterPaymentLedger.create({
       transactionCode: balTxnCode,
       direction: 'credit',
-      module: 'service_booking',
+      category: 'service_booking',
       referenceId: booking._id,
       referenceCode: `${booking.bookingCode || ''} • 75% Balance`,
       counterpartyName: fr?.garageName || 'CCCP Hub',
@@ -454,6 +580,21 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
       netAmount: Math.max(0, remaining - royaltyAmt),
       status: 'holding_window',
     }).catch(() => {});
+
+    emitRealtimeEvent({
+      event: 'payment:updated',
+      data: { bookingId: String(booking._id), bookingCode: booking.bookingCode, paymentStatus: 'PAID', balanceDue: 0 },
+      userIds: [booking.customerId],
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId],
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
 
     return ok(res, 'Final balance payment verified', {
       booking,
@@ -582,16 +723,275 @@ router.patch('/bookings/:id', authorizeRoles('customer'), async (req, res) => {
   }
 });
 
-router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner'), async (req, res) => {
+router.patch('/bookings/:id/franchise-accept', authorizeRoles('franchise_owner', 'admin'), async (req, res) => {
   try {
-    const { technicianId } = req.body;
-    const booking = await ServiceBooking.findOneAndUpdate(
-      { _id: req.params.id, franchiseId: req.user.franchiseId },
-      { assignedTechId: technicianId, status: 'assigned' },
-      { new: true }
+    let fId = req.user.franchiseId;
+    if (!fId && req.user.role === 'franchise_owner') {
+      const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id').lean();
+      fId = owned?._id || null;
+    }
+    const filter = req.user.role === 'franchise_owner'
+      ? (fId ? { _id: req.params.id, franchiseId: fId } : { _id: null })
+      : { _id: req.params.id };
+    const existing = await ServiceBooking.findOne(filter);
+    if (!existing) return fail(res, 'Booking not found for your franchise', 404);
+    if (['cancelled', 'completed', 'delivered'].includes(existing.status)) {
+      return fail(res, `Cannot accept a ${existing.status} booking`, 409);
+    }
+    if (existing.status === 'confirmed') {
+      return ok(res, 'Booking already confirmed', existing);
+    }
+
+    existing.status = 'confirmed';
+    existing.acceptedAt = new Date();
+    await existing.save();
+
+    const booking = await ServiceBooking.findById(existing._id)
+      .populate('customerId', 'name phone email')
+      .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+      .populate('assignedTechId', 'name phone email employeeCode');
+
+    const custId = booking.customerId?._id || booking.customerId;
+    if (custId) {
+      await Notification.create({
+        userId: custId,
+        targetRole: 'customer',
+        title: `Booking Confirmed (${booking.bookingCode})`,
+        body: `${booking.franchiseId?.garageName || 'Your service center'} accepted your ${booking.serviceName || 'car service'} booking.`,
+        type: 'booking_update',
+      }).catch(() => {});
+    }
+    const frIds = booking.franchiseId?._id ? [booking.franchiseId._id] : [];
+    emitRealtimeEvent({
+      event: 'booking:accepted',
+      data: booking,
+      userIds: [custId, req.user._id].filter(Boolean),
+      franchiseIds: frIds,
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [custId, req.user._id].filter(Boolean),
+      franchiseIds: frIds,
+      roles: ['admin', 'service_sup'],
+    });
+    return ok(res, 'Booking accepted by franchise', booking);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/bookings/:id/reject', authorizeRoles('franchise_owner', 'admin'), async (req, res) => {
+  try {
+    const reason = String(req.body?.reason || req.body?.rejectReason || '').trim();
+    if (reason.length < 3) return fail(res, 'Rejection reason is required (min 3 characters)', 400);
+
+    let fId = req.user.franchiseId;
+    if (!fId && req.user.role === 'franchise_owner') {
+      const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id').lean();
+      fId = owned?._id || null;
+    }
+    const filter = req.user.role === 'franchise_owner'
+      ? (fId ? { _id: req.params.id, franchiseId: fId } : { _id: null })
+      : { _id: req.params.id };
+    const existing = await ServiceBooking.findOne(filter);
+    if (!existing) return fail(res, 'Booking not found for your franchise', 404);
+    if (['completed', 'delivered', 'cancelled'].includes(existing.status)) {
+      return fail(res, `Cannot reject a ${existing.status} booking`, 409);
+    }
+
+    existing.status = 'cancelled';
+    existing.cancelledBy = req.user.role;
+    existing.cancellationReason = reason;
+    existing.cancelledAt = new Date();
+    await existing.save();
+
+    const booking = await ServiceBooking.findById(existing._id)
+      .populate('customerId', 'name phone email')
+      .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+      .populate('assignedTechId', 'name phone email employeeCode');
+
+    const custId = booking.customerId?._id || booking.customerId;
+    if (custId) {
+      await Notification.create({
+        userId: custId,
+        targetRole: 'customer',
+        title: `Booking Declined (${booking.bookingCode})`,
+        body: `${booking.franchiseId?.garageName || 'Service center'} declined your booking. Reason: ${reason}`,
+        type: 'booking_update',
+      }).catch(() => {});
+    }
+    const frIds = booking.franchiseId?._id ? [booking.franchiseId._id] : [];
+    emitRealtimeEvent({
+      event: 'booking:rejected',
+      data: { booking, reason },
+      userIds: [custId, req.user._id].filter(Boolean),
+      franchiseIds: frIds,
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [custId, req.user._id].filter(Boolean),
+      franchiseIds: frIds,
+      roles: ['admin', 'service_sup'],
+    });
+    return ok(res, 'Booking rejected', booking);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', 'admin'), async (req, res) => {
+  try {
+    const { technicianId } = req.body || {};
+    if (!technicianId) return fail(res, 'technicianId is required', 400);
+
+    const existing = await ServiceBooking.findOne(
+      req.user.role === 'franchise_owner'
+        ? { _id: req.params.id, franchiseId: req.user.franchiseId }
+        : { _id: req.params.id }
     );
-    if (!booking) return fail(res, 'Booking not found for your franchise', 404);
-    return ok(res, 'Technician assigned', booking);
+    if (!existing) return fail(res, 'Booking not found for your franchise', 404);
+    if (['completed', 'delivered', 'cancelled'].includes(existing.status)) {
+      return fail(res, 'Cannot reassign a completed, delivered, or cancelled booking', 409);
+    }
+
+    const tech = await User.findById(technicianId).select('name phone email role franchiseId isActive accountStatus');
+    if (!tech || tech.role !== 'technician') return fail(res, 'Selected technician account not found', 404);
+    if (!tech.isActive || tech.accountStatus === 'suspended' || tech.accountStatus === 'dismissed') {
+      return fail(res, 'Cannot assign job to an inactive or suspended technician', 400);
+    }
+    if (
+      req.user.role === 'franchise_owner' &&
+      tech.franchiseId &&
+      existing.franchiseId &&
+      String(tech.franchiseId) !== String(existing.franchiseId)
+    ) {
+      return fail(res, 'Technician belongs to a different franchise', 403);
+    }
+
+    const previousTechId = existing.assignedTechId ? String(existing.assignedTechId) : null;
+    const isReassignment = Boolean(previousTechId && previousTechId !== String(tech._id));
+
+    existing.assignedTechId = tech._id;
+    existing.status = 'assigned';
+    existing.acceptedAt = null;
+    await existing.save();
+
+    const booking = await ServiceBooking.findById(existing._id)
+      .populate('customerId', 'name phone email')
+      .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+      .populate('assignedTechId', 'name phone email employeeCode');
+
+    const notifDocs = [
+      {
+        userId: tech._id,
+        title: `${isReassignment ? 'Reassigned Job' : 'New Job Assigned'} (${booking.bookingCode})`,
+        body: `${booking.serviceName || 'Car Service'} scheduled for ${booking.scheduledDate || 'today'}.`,
+        type: 'booking_update',
+      },
+    ];
+    if (booking.customerId?._id || booking.customerId) {
+      notifDocs.push({
+        userId: booking.customerId._id || booking.customerId,
+        title: `Technician Assigned (${booking.bookingCode})`,
+        body: `${tech.name} has been assigned to your ${booking.serviceName || 'service'} booking.`,
+        type: 'booking_update',
+      });
+    }
+    if (isReassignment && previousTechId) {
+      notifDocs.push({
+        userId: previousTechId,
+        title: `Job Reassigned (${booking.bookingCode})`,
+        body: `Booking ${booking.bookingCode} has been reassigned to another technician.`,
+        type: 'booking_update',
+      });
+    }
+    await Notification.insertMany(notifDocs).catch(() => {});
+
+    const baseRecipients = [
+      booking.customerId?._id || booking.customerId,
+      tech._id,
+      ...(isReassignment ? [previousTechId] : []),
+    ].filter(Boolean);
+
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: baseRecipients,
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: isReassignment ? 'job:reassigned' : 'job:assigned',
+      data: {
+        booking,
+        bookingId: String(booking._id),
+        previousTechId,
+        newTechId: String(tech._id),
+      },
+      userIds: baseRecipients,
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+
+    return ok(res, isReassignment ? 'Technician reassigned' : 'Technician assigned', booking);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/bookings/:id/accept', authorizeRoles('technician'), async (req, res) => {
+  try {
+    const existing = await ServiceBooking.findById(req.params.id);
+    if (!existing) return fail(res, 'Booking not found', 404);
+    if (!existing.assignedTechId || String(existing.assignedTechId) !== String(req.user._id)) {
+      return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+    }
+    if (['cancelled', 'completed', 'delivered'].includes(existing.status)) {
+      return fail(res, `Cannot accept a ${existing.status} booking`, 409);
+    }
+    if (existing.status === 'accepted' || existing.status === 'in_progress') {
+      const populatedExisting = await ServiceBooking.findById(existing._id)
+        .populate('customerId', 'name phone email')
+        .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+        .populate('assignedTechId', 'name phone email employeeCode');
+      return ok(res, 'Job already accepted', populatedExisting);
+    }
+
+    existing.status = 'accepted';
+    existing.acceptedAt = new Date();
+    await existing.save();
+
+    const booking = await ServiceBooking.findById(existing._id)
+      .populate('customerId', 'name phone email')
+      .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+      .populate('assignedTechId', 'name phone email employeeCode');
+
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId?._id || booking.customerId, req.user._id].filter(Boolean),
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'job:accepted',
+      data: booking,
+      userIds: [booking.customerId?._id || booking.customerId, req.user._id].filter(Boolean),
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    await Notification.create({
+      userId: booking.customerId?._id || booking.customerId,
+      title: `Job Accepted (${booking.bookingCode})`,
+      body: `${req.user.name || 'Your technician'} accepted your service booking.`,
+      type: 'booking_update',
+    }).catch(() => {});
+
+    return ok(res, 'Job accepted', booking);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -599,18 +999,143 @@ router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner'), async (r
 
 router.patch('/bookings/:id/start', authorizeRoles('technician'), async (req, res) => {
   try {
-    const { beforePhotoUrl } = req.body;
-    const booking = await ServiceBooking.findOneAndUpdate(
-      { _id: req.params.id, assignedTechId: req.user._id },
-      {
-        beforePhotoUrl: beforePhotoUrl || 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=600&q=80',
-        status: 'in_progress',
-        startedAt: new Date(),
+    const existing = await ServiceBooking.findById(req.params.id);
+    if (!existing) return fail(res, 'Booking not found', 404);
+    if (!existing.assignedTechId || String(existing.assignedTechId) !== String(req.user._id)) {
+      return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+    }
+    if (['cancelled', 'completed', 'delivered'].includes(existing.status)) {
+      return fail(res, `Cannot start a ${existing.status} booking`, 409);
+    }
+
+    const { beforePhotoUrl } = req.body || {};
+    const safeBefore = beforePhotoUrl ? sanitizeCompletionPhoto(beforePhotoUrl) : '';
+    if (safeBefore) existing.beforePhotoUrl = safeBefore;
+    if (!existing.acceptedAt) existing.acceptedAt = new Date();
+    existing.status = 'in_progress';
+    if (!existing.startedAt) existing.startedAt = new Date();
+    await existing.save();
+
+    const booking = await ServiceBooking.findById(existing._id)
+      .populate('customerId', 'name phone email')
+      .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+      .populate('assignedTechId', 'name phone email employeeCode');
+
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId?._id || booking.customerId, req.user._id].filter(Boolean),
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'job:started',
+      data: booking,
+      userIds: [booking.customerId?._id || booking.customerId, req.user._id].filter(Boolean),
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    return ok(res, 'Job started', booking);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/bookings/:id/complete', authorizeRoles('technician'), async (req, res) => {
+  try {
+    const existing = await ServiceBooking.findById(req.params.id);
+    if (!existing) return fail(res, 'Booking not found', 404);
+    if (!existing.assignedTechId || String(existing.assignedTechId) !== String(req.user._id)) {
+      return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+    }
+    if (existing.status === 'cancelled') {
+      return fail(res, 'Cannot complete a cancelled booking', 409);
+    }
+    if (['completed', 'delivered'].includes(existing.status) && existing.completedAt) {
+      return fail(res, 'This job has already been marked as completed', 409);
+    }
+
+    const body = req.body || {};
+    const photos = sanitizeCompletionPhotos(body.completionPhotos || body.photos || body.afterPhotos || body.afterPhotoUrl || body.photoUrl);
+    const location = sanitizeCompletionLocation(body.completionLocation || body.location || { latitude: body.latitude, longitude: body.longitude, address: body.address });
+    const completionNotes = String(body.completionNotes || body.qcNotes || body.notes || '').trim().slice(0, 600);
+
+    if (photos.length > 0) {
+      existing.completionPhotos = photos;
+      existing.afterPhotoUrl = photos[0];
+    }
+    if (location.latitude !== null && location.longitude !== null) {
+      existing.completionLocation = location;
+    }
+    if (completionNotes) {
+      existing.completionNotes = completionNotes;
+      existing.serviceSupRemarks = existing.serviceSupRemarks || completionNotes;
+    }
+    if (body.qcChecklist && typeof body.qcChecklist === 'object' && !Array.isArray(body.qcChecklist)) {
+      existing.qcChecklist = {
+        exteriorWash: Boolean(body.qcChecklist.exteriorWash),
+        interiorVac: Boolean(body.qcChecklist.interiorVac),
+        glassMirrors: Boolean(body.qcChecklist.glassMirrors),
+        tyresWheels: Boolean(body.qcChecklist.tyresWheels),
+        zeroScratches: Boolean(body.qcChecklist.zeroScratches),
+      };
+    }
+
+    existing.status = 'completed';
+    existing.completedAt = new Date();
+    if (!existing.startedAt) existing.startedAt = existing.completedAt;
+    if (!existing.acceptedAt) existing.acceptedAt = existing.completedAt;
+
+    if (!existing.techPayoutAmount || existing.techPayoutAmount <= 0) {
+      const baseTotal = Number(existing.totalAmount || existing.price || 0);
+      existing.techPayoutAmount = Math.max(0, Math.round(baseTotal * 0.25));
+      existing.techPayoutStatus = existing.techPayoutStatus || 'pending';
+    }
+    await existing.save();
+
+    const booking = await ServiceBooking.findById(existing._id)
+      .populate('customerId', 'name phone email')
+      .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+      .populate('assignedTechId', 'name phone email employeeCode');
+
+    const notifTargets = [booking.customerId?._id || booking.customerId].filter(Boolean);
+    await Notification.insertMany(
+      notifTargets.map((uid) => ({
+        userId: uid,
+        title: `Service Completed (${booking.bookingCode})`,
+        body: `${req.user.name || 'Technician'} has completed your vehicle service.`,
+        type: 'booking_update',
+      }))
+    ).catch(() => {});
+
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId?._id || booking.customerId, req.user._id].filter(Boolean),
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'job:completed',
+      data: booking,
+      userIds: [booking.customerId?._id || booking.customerId, req.user._id].filter(Boolean),
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'payout:updated',
+      data: {
+        bookingId: String(booking._id),
+        bookingCode: booking.bookingCode,
+        techPayoutAmount: booking.techPayoutAmount,
+        techPayoutStatus: booking.techPayoutStatus,
       },
-      { new: true }
-    );
-    if (!booking) return fail(res, 'Booking not found', 404);
-    return ok(res, 'Job started with Before photo', booking);
+      userIds: [req.user._id],
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin'],
+    });
+
+    return ok(res, 'Job completed and synced', booking);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -618,12 +1143,18 @@ router.patch('/bookings/:id/start', authorizeRoles('technician'), async (req, re
 
 router.post('/bookings/:id/estimates', authorizeRoles('technician'), async (req, res) => {
   try {
-    const booking = await ServiceBooking.findOne({ _id: req.params.id, assignedTechId: req.user._id }).select('_id');
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, assignedTechId: req.user._id }).select('_id customerId franchiseId');
     if (!booking) return fail(res, 'Booking not assigned to you', 403);
-    const { lineItems } = req.body;
-    const safeItems = Array.isArray(lineItems)
-      ? lineItems.map((i) => ({ label: String(i.label || i.name || '').trim().slice(0, 120), amount: Math.max(0, Number(i.amount || 0)) }))
-      : [];
+    const { lineItems, items, description, amount, reason } = req.body || {};
+    let safeItems = [];
+    if (Array.isArray(lineItems) && lineItems.length > 0) {
+      safeItems = lineItems.map((i) => ({ label: String(i.label || i.name || '').trim().slice(0, 120), amount: Math.max(0, Number(i.amount ?? i.price ?? 0)) }));
+    } else if (Array.isArray(items) && items.length > 0) {
+      safeItems = items.map((i) => ({ label: String(i.name || i.label || '').trim().slice(0, 120), amount: Math.max(0, Number(i.price ?? i.amount ?? 0) * Math.max(1, Number(i.qty || 1))) }));
+    } else if (description && Number(amount) > 0) {
+      safeItems = [{ label: `${String(description).trim().slice(0, 100)}${reason ? ` (${String(reason).trim().slice(0, 40)})` : ''}`, amount: Math.max(0, Number(amount)) }];
+    }
+    if (safeItems.length === 0) return fail(res, 'At least one extra-work item is required', 400);
     const totalAmount = safeItems.reduce((s, i) => s + i.amount, 0);
     const existingCount = await Estimate.countDocuments({ bookingId: booking._id });
     const estimate = await Estimate.create({
@@ -634,6 +1165,13 @@ router.post('/bookings/:id/estimates', authorizeRoles('technician'), async (req,
       totalAmount,
       customerDecision: 'pending',
     });
+    emitRealtimeEvent({
+      event: 'estimate:created',
+      data: estimate,
+      userIds: [booking.customerId].filter(Boolean),
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Extra work estimate submitted to customer', estimate, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -642,11 +1180,11 @@ router.post('/bookings/:id/estimates', authorizeRoles('technician'), async (req,
 
 router.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer'), async (req, res) => {
   try {
-    const { customerDecision } = req.body || {};
+    const customerDecision = String(req.body?.customerDecision || req.body?.decision || '').trim().toLowerCase();
     if (!['approved', 'rejected'].includes(customerDecision)) {
       return fail(res, 'Decision must be approved or rejected', 400);
     }
-    const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id }).select('_id');
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id }).select('_id franchiseId assignedTechId');
     if (!booking) return fail(res, 'Booking not found', 404);
     const estimate = await Estimate.findOneAndUpdate(
       { _id: req.params.estId, bookingId: booking._id },
@@ -654,6 +1192,13 @@ router.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer
       { new: true }
     );
     if (!estimate) return fail(res, 'Estimate not found', 404);
+    emitRealtimeEvent({
+      event: 'estimate:updated',
+      data: estimate,
+      userIds: [req.user._id, booking.assignedTechId].filter(Boolean),
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, `Estimate ${customerDecision}`, estimate);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -662,18 +1207,202 @@ router.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer
 
 router.patch('/bookings/:id/submit-qc', authorizeRoles('technician'), async (req, res) => {
   try {
-    const { afterPhotoUrl, qcChecklist } = req.body;
-    const booking = await ServiceBooking.findOneAndUpdate(
-      { _id: req.params.id, assignedTechId: req.user._id },
-      {
-        afterPhotoUrl: afterPhotoUrl || 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=600&q=80',
-        qcChecklist: qcChecklist || { exteriorWash: true, interiorVac: true, glassMirrors: true, tyresWheels: true, zeroScratches: true },
-        status: 'completed',
+    const existing = await ServiceBooking.findById(req.params.id);
+    if (!existing) return fail(res, 'Booking not found', 404);
+    if (!existing.assignedTechId || String(existing.assignedTechId) !== String(req.user._id)) {
+      return fail(res, 'Forbidden: Booking is not assigned to you', 403);
+    }
+    if (existing.status === 'cancelled') {
+      return fail(res, 'Cannot submit QC for a cancelled booking', 409);
+    }
+
+    const body = req.body || {};
+    const photos = sanitizeCompletionPhotos(body.completionPhotos || body.photos || body.afterPhotos || body.afterPhotoUrl);
+    if (photos.length > 0) {
+      existing.completionPhotos = photos;
+      existing.afterPhotoUrl = photos[0];
+    }
+    const loc = sanitizeCompletionLocation(body.completionLocation || body.location);
+    if (loc.latitude !== null && loc.longitude !== null) {
+      existing.completionLocation = loc;
+    }
+    if (body.qcChecklist && typeof body.qcChecklist === 'object' && !Array.isArray(body.qcChecklist)) {
+      existing.qcChecklist = {
+        exteriorWash: Boolean(body.qcChecklist.exteriorWash),
+        interiorVac: Boolean(body.qcChecklist.interiorVac),
+        glassMirrors: Boolean(body.qcChecklist.glassMirrors),
+        tyresWheels: Boolean(body.qcChecklist.tyresWheels),
+        zeroScratches: Boolean(body.qcChecklist.zeroScratches),
+      };
+    }
+    if (body.qcNotes || body.notes) {
+      existing.completionNotes = String(body.qcNotes || body.notes).trim().slice(0, 600);
+    }
+    existing.status = 'completed';
+    if (!existing.completedAt) existing.completedAt = new Date();
+    if (!existing.techPayoutAmount || existing.techPayoutAmount <= 0) {
+      existing.techPayoutAmount = Math.max(0, Math.round(Number(existing.totalAmount || existing.price || 0) * 0.25));
+      existing.techPayoutStatus = existing.techPayoutStatus || 'pending';
+    }
+    await existing.save();
+
+    const booking = await ServiceBooking.findById(existing._id)
+      .populate('customerId', 'name phone email')
+      .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
+      .populate('assignedTechId', 'name phone email employeeCode');
+
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId?._id || booking.customerId, req.user._id].filter(Boolean),
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'job:completed',
+      data: booking,
+      userIds: [booking.customerId?._id || booking.customerId, req.user._id].filter(Boolean),
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'payout:updated',
+      data: {
+        bookingId: String(booking._id),
+        bookingCode: booking.bookingCode,
+        techPayoutAmount: booking.techPayoutAmount,
+        techPayoutStatus: booking.techPayoutStatus,
       },
-      { new: true }
-    );
-    if (!booking) return fail(res, 'Booking not found', 404);
+      userIds: [req.user._id],
+      franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
+      roles: ['admin'],
+    });
     return ok(res, 'Submitted for Service Supervisor QC', booking);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/bookings/:id/payout-status', authorizeRoles('franchise_owner', 'admin'), async (req, res) => {
+  try {
+    const status = String(req.body?.status || '').trim().toLowerCase();
+    if (!['pending', 'approved', 'paid'].includes(status)) {
+      return fail(res, 'Invalid payout status', 400);
+    }
+    const query = req.user.role === 'franchise_owner'
+      ? { _id: req.params.id, franchiseId: req.user.franchiseId }
+      : { _id: req.params.id };
+    const booking = await ServiceBooking.findOne(query);
+    if (!booking) return fail(res, 'Booking not found', 404);
+    if (!booking.assignedTechId) return fail(res, 'No technician assigned to this booking', 400);
+    if (booking.techPayoutStatus === 'paid' && status === 'paid') {
+      return ok(res, 'Payout already marked as paid', booking);
+    }
+    if (!booking.techPayoutAmount || booking.techPayoutAmount <= 0) {
+      booking.techPayoutAmount = Math.max(0, Math.round(Number(booking.totalAmount || booking.price || 0) * 0.25));
+    }
+    booking.techPayoutStatus = status;
+    if (status === 'paid') {
+      booking.techPayoutPaidAt = new Date();
+      booking.techPayoutTxnId = String(req.body?.txnId || `TECHPAY-${Date.now()}`).slice(0, 80);
+    }
+    await booking.save();
+    emitRealtimeEvent({
+      event: 'payout:updated',
+      data: {
+        bookingId: String(booking._id),
+        bookingCode: booking.bookingCode,
+        techPayoutAmount: booking.techPayoutAmount,
+        techPayoutStatus: booking.techPayoutStatus,
+        techPayoutPaidAt: booking.techPayoutPaidAt,
+        techPayoutTxnId: booking.techPayoutTxnId,
+      },
+      userIds: [booking.assignedTechId].filter(Boolean),
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin'],
+    });
+    if (status === 'paid') {
+      await Notification.create({
+        userId: booking.assignedTechId,
+        title: `Payout Credited (${booking.bookingCode})`,
+        body: `₹${booking.techPayoutAmount.toLocaleString('en-IN')} has been paid for job ${booking.bookingCode}.`,
+        type: 'payout',
+      }).catch(() => {});
+    }
+    return ok(res, `Technician payout marked as ${status}`, booking);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.get('/technician/earnings', authorizeRoles('technician'), async (req, res) => {
+  try {
+    const completedBookings = await ServiceBooking.find({
+      assignedTechId: req.user._id,
+      status: { $in: ['completed', 'delivered'] },
+    })
+      .select('bookingCode serviceName totalAmount price techPayoutAmount techPayoutStatus techPayoutPaidAt techPayoutTxnId completedAt deliveredAt scheduledDate status')
+      .sort({ completedAt: -1, createdAt: -1 });
+
+    const jobEarnings = completedBookings.map((b) => {
+      const amount = b.techPayoutAmount > 0 ? b.techPayoutAmount : Math.round(Number(b.totalAmount || b.price || 0) * 0.25);
+      return {
+        _id: `job-earn-${b._id}`,
+        bookingId: String(b._id),
+        jobId: b.bookingCode,
+        service: b.serviceName || 'Car Service',
+        serviceAmount: Number(b.totalAmount || b.price || 0),
+        amount,
+        status: b.techPayoutStatus === 'paid' ? 'Paid' : b.techPayoutStatus === 'approved' ? 'Approved' : 'Pending',
+        payoutStatus: b.techPayoutStatus || 'pending',
+        paidAt: b.techPayoutPaidAt || null,
+        txnId: b.techPayoutTxnId || '',
+        date: b.completedAt || b.deliveredAt || b.scheduledDate,
+        source: 'Workshop Payout',
+      };
+    });
+
+    const referrals = await ReferralRewardLedger.find({ technicianId: req.user._id })
+      .populate('leadId', 'leadCode vehicleRegNo customerName status')
+      .sort({ createdAt: -1 });
+
+    const jobPaid = jobEarnings.filter((e) => e.payoutStatus === 'paid').reduce((s, e) => s + e.amount, 0);
+    const jobPending = jobEarnings.filter((e) => e.payoutStatus !== 'paid').reduce((s, e) => s + e.amount, 0);
+    const refEarned = referrals.reduce((s, r) => s + Number(r.rewardAmount || 0), 0);
+    const refPaid = referrals.filter((r) => r.payoutStatus === 'paid').reduce((s, r) => s + Number(r.rewardAmount || 0), 0);
+
+    return ok(res, 'Technician earnings fetched', {
+      summary: {
+        totalEarned: jobPaid + jobPending + refEarned,
+        paidAmount: jobPaid + refPaid,
+        pendingAmount: jobPending + Math.max(0, refEarned - refPaid),
+        completedJobsCount: jobEarnings.length,
+        referralTotal: refEarned,
+      },
+      jobEarnings,
+      referralEarnings: referrals,
+    });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/technician/availability', authorizeRoles('technician'), async (req, res) => {
+  try {
+    const isOnDuty = req.body?.isOnDuty !== undefined ? Boolean(req.body.isOnDuty) : Boolean(req.body?.available);
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      { isOnDuty },
+      { new: true }
+    ).select('-passwordHash');
+    emitRealtimeEvent({
+      event: 'technician:updated',
+      data: updated,
+      userIds: [req.user._id],
+      franchiseIds: updated?.franchiseId ? [updated.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    return ok(res, `Availability updated to ${isOnDuty ? 'Online' : 'Offline'}`, { user: updated, isOnDuty });
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -695,6 +1424,13 @@ router.patch('/bookings/:id/qc-review', authorizeRoles('service_sup'), async (re
       booking.serviceSupRemarks = serviceSupRemarks || 'QC Approved';
     }
     await booking.save();
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId, booking.assignedTechId].filter(Boolean),
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, `QC ${decision === 'reject' ? 'rejected for rework' : 'approved'}`, booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -742,6 +1478,13 @@ router.patch('/bookings/:id/deliver', authorizeRoles('franchise_owner'), async (
       notes: `In T+${holdDays} day holding window before franchise dispatch`,
     });
 
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId, booking.assignedTechId].filter(Boolean),
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Vehicle handed over & queued in 2-3 day holding window', booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -920,9 +1663,72 @@ router.patch('/bookings/:id/cancel', authorizeRoles('customer'), async (req, res
     booking.cancelledBy = 'Customer';
     booking.cancelledAt = new Date();
     await booking.save();
+    const cancelUserIds = [booking.customerId, booking.assignedTechId].filter(Boolean);
+    const cancelFrIds = booking.franchiseId ? [booking.franchiseId] : [];
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: cancelUserIds,
+      franchiseIds: cancelFrIds,
+      roles: ['admin', 'service_sup'],
+    });
+    emitRealtimeEvent({
+      event: 'job:cancelled',
+      data: booking,
+      userIds: cancelUserIds,
+      franchiseIds: cancelFrIds,
+      roles: ['admin', 'service_sup'],
+    });
+    if (booking.assignedTechId) {
+      await Notification.create({
+        userId: booking.assignedTechId,
+        title: `Job Cancelled (${booking.bookingCode})`,
+        body: `Booking ${booking.bookingCode} has been cancelled by the customer.`,
+        type: 'booking_update',
+      }).catch(() => {});
+    }
     return ok(res, 'Booking cancelled', booking);
   } catch (err) {
     return fail(res, err.message || 'Failed to cancel booking', 500);
+  }
+});
+
+// Customer: Reschedule booking date/time slot (never changes franchiseId)
+router.patch('/bookings/:id/reschedule', authorizeRoles('customer'), async (req, res) => {
+  try {
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id });
+    if (!booking) return fail(res, 'Booking not found', 404);
+    if (['completed', 'delivered', 'cancelled'].includes(booking.status)) {
+      return fail(res, 'This booking can no longer be rescheduled', 400);
+    }
+    const scheduledDate = String(req.body?.scheduledDate || req.body?.date || '').trim();
+    const timeSlot = String(req.body?.timeSlot || req.body?.slot || '').trim();
+    if (!scheduledDate || !timeSlot) {
+      return fail(res, 'New date and time slot are required', 400);
+    }
+    const conflict = await ServiceBooking.findOne({
+      _id: { $ne: booking._id },
+      franchiseId: booking.franchiseId,
+      scheduledDate,
+      timeSlot,
+      status: { $nin: ['cancelled', 'awaiting_payment'] },
+    }).lean();
+    if (conflict) {
+      return fail(res, 'Selected time slot is already booked. Please choose another slot.', 409);
+    }
+    booking.scheduledDate = scheduledDate;
+    booking.timeSlot = timeSlot;
+    await booking.save();
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId, booking.assignedTechId].filter(Boolean),
+      franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
+      roles: ['admin', 'service_sup'],
+    });
+    return ok(res, 'Booking rescheduled successfully', booking);
+  } catch (err) {
+    return fail(res, err.message || 'Failed to reschedule booking', 500);
   }
 });
 

@@ -16,8 +16,9 @@ import { COLORS } from '../theme/colors';
 
 export default function FranchiseDashboardScreen({
   user,
-  bookings,
-  technicians,
+  bookings = [],
+  technicians = [],
+  dashboardKpis = null,
   notifications = [],
   onMarkAllRead,
   onMarkRead,
@@ -35,15 +36,25 @@ export default function FranchiseDashboardScreen({
     ).start();
   }, [kpiAnim]);
 
-  const pendingCount = bookings.filter((b) => b.status === 'Pending').length;
-  const activeCount = bookings.filter((b) => b.status === 'In Progress').length;
-  const onlineTechs = technicians.filter((t) => t.available).length;
+  const totalBookingsCount = Number(dashboardKpis?.totalBookings ?? bookings.length);
+  const pendingCount = Number(dashboardKpis?.pendingBookings ?? bookings.filter((b) => b.status === 'Pending').length);
+  const activeCount = Number(dashboardKpis?.activeJobs ?? bookings.filter((b) => ['Assigned', 'In Progress', 'QC Pending'].includes(b.status)).length);
+  const onlineTechs = Number(dashboardKpis?.availableTechnicians ?? technicians.filter((t) => t.available).length);
+  const totalTechs = Number(dashboardKpis?.totalTechnicians ?? technicians.length);
+  const revenueAmount = Number(
+    dashboardKpis?.revenue ??
+      bookings.reduce((sum, b) => (b.status === 'Cancelled' ? sum : sum + Number(b.totalAmount || 0)), 0)
+  );
+  const completionPct =
+    totalBookingsCount > 0
+      ? Math.round((Number(dashboardKpis?.completedJobs ?? bookings.filter((b) => b.status === 'Completed').length) / totalBookingsCount) * 100)
+      : 0;
 
   const kpis = [
-    { key: 'rev', label: 'Total Revenue', value: '₹1,42,800', icon: Wallet, color: COLORS.primary, bg: '#FFF7ED', onPress: () => onNavigate('Revenue') },
-    { key: 'book', label: 'Total Bookings', value: String(bookings.length), icon: Calendar, color: '#4F46E5', bg: '#EEF2FF', onPress: () => onNavigate('Bookings') },
+    { key: 'rev', label: 'Total Revenue', value: `₹${revenueAmount.toLocaleString('en-IN')}`, icon: Wallet, color: COLORS.primary, bg: '#FFF7ED', onPress: () => onNavigate('Revenue') },
+    { key: 'book', label: 'Total Bookings', value: String(totalBookingsCount), icon: Calendar, color: '#4F46E5', bg: '#EEF2FF', onPress: () => onNavigate('Bookings') },
     { key: 'pend', label: 'Pending / Active', value: `${pendingCount} / ${activeCount}`, icon: Clock, color: '#D97706', bg: '#FEF3C7', onPress: () => onNavigate('Bookings') },
-    { key: 'tech', label: 'Online Techs', value: `${onlineTechs}/${technicians.length}`, icon: Users, color: COLORS.success, bg: '#ECFDF5', onPress: () => onNavigate('Technicians') },
+    { key: 'tech', label: 'Online Techs', value: `${onlineTechs}/${totalTechs}`, icon: Users, color: COLORS.success, bg: '#ECFDF5', onPress: () => onNavigate('Technicians') },
   ];
 
   return (
@@ -55,8 +66,8 @@ export default function FranchiseDashboardScreen({
           </TouchableOpacity>
           <Image source={{ uri: 'franchise_app_logo' }} style={{ width: 34, height: 34, borderRadius: 10 }} />
           <View>
-            <Text style={styles.brandTitle}>{user?.franchiseName || 'CCCP Hub'}</Text>
-            <Text style={styles.brandSub}>{user?.city || 'Bengaluru'}</Text>
+            <Text style={styles.brandTitle}>{user?.shopName || user?.franchiseName || 'CCCP Hub'}</Text>
+            <Text style={styles.brandSub}>{user?.city || ''}</Text>
           </View>
         </View>
         <TouchableOpacity onPress={() => setNotifOpen(true)} style={styles.iconBtn}>
@@ -76,8 +87,8 @@ export default function FranchiseDashboardScreen({
           style={[styles.banner, { overflow: 'hidden', padding: 0 }]}
         >
           <View style={{ backgroundColor: 'rgba(7, 21, 46, 0.35)', padding: 18, gap: 14 }}>
-            <Text style={styles.bannerTitle}>Welcome, {user?.name || 'Suresh Menon'}</Text>
-            <Text style={styles.bannerSub}>Center Status: Open • 98% On-Time SLA</Text>
+            <Text style={styles.bannerTitle}>Welcome, {user?.name || 'Owner'}</Text>
+            <Text style={styles.bannerSub}>Center Status: {user?.kycStatus === 'verified' ? 'Open' : 'Pending'} • {completionPct}% Completion</Text>
             <View style={styles.bannerActions}>
               <TouchableOpacity style={styles.bannerPrimaryBtn} onPress={() => onNavigate('Bookings')}>
                 <Text style={styles.bannerPrimaryText}>Manage Bookings</Text>

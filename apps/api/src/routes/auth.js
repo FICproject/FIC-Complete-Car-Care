@@ -5,7 +5,8 @@ import { User } from '../models/User.js';
 import { Franchise } from '../models/Franchise.js';
 import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, signToken } from '../middleware/auth.js';
-import { addOfflineFranchise, getOfflineFranchiseById, addOfflineCustomer, getOfflineUserAccountStatus } from '../offlineDemoRouter.js';
+import { addOfflineFranchise, getOfflineFranchiseById, addOfflineCustomer, getOfflineUserAccountStatus, getOfflineStaffByIdentifier } from '../offlineDemoRouter.js';
+import { emitRealtimeEvent } from '../services/realtime.js';
 
 const DEMO_USERS = [
   {
@@ -659,7 +660,7 @@ router.post('/login', async (req, res) => {
         });
       }
 
-      const demo = DEMO_USERS.find((u) => u.email === idLower || u.phone === cleanId);
+      const demo = DEMO_USERS.find((u) => u.email === idLower || u.phone === cleanId) || getOfflineStaffByIdentifier(cleanId);
       let validDemoPw = false;
       if (demo) {
         const customHash = DEMO_PASSWORD_HASHES.get(demo._id);
@@ -819,6 +820,15 @@ router.put('/me/profile', verifyJWT, async (req, res) => {
       Object.assign(account, updates, { updatedAt: new Date().toISOString() });
       const safeUser = { ...account };
       delete safeUser.passwordHash;
+      if (safeUser.role === 'technician') {
+        emitRealtimeEvent({
+          event: 'technician:updated',
+          data: safeUser,
+          userIds: [safeUser._id],
+          franchiseIds: safeUser.franchiseId ? [safeUser.franchiseId?._id || safeUser.franchiseId] : [],
+          roles: ['admin', 'service_sup'],
+        });
+      }
       return ok(res, 'Profile updated successfully', { user: safeUser });
     }
 
@@ -832,6 +842,15 @@ router.put('/me/profile', verifyJWT, async (req, res) => {
     }
 
     const updated = await User.findByIdAndUpdate(req.user._id, updates, { new: true }).select('-passwordHash');
+    if (updated?.role === 'technician') {
+      emitRealtimeEvent({
+        event: 'technician:updated',
+        data: updated,
+        userIds: [updated._id],
+        franchiseIds: updated.franchiseId ? [updated.franchiseId] : [],
+        roles: ['admin', 'service_sup'],
+      });
+    }
     return ok(res, 'Profile updated successfully', { user: updated });
   } catch (err) {
     return fail(res, err.message, 500);
@@ -895,6 +914,19 @@ router.post('/check-availability', async (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const rawPhone = String(req.body?.phone || '').replace(/\D/g, '');
     const normalizedPhone = rawPhone.length > 10 ? rawPhone.slice(-10) : rawPhone;
+
+    if (mongoose.connection.readyState !== 1) {
+      const allOffline = [...DEMO_USERS, ...OFFLINE_REGISTERED_USERS];
+      const emailExists = Boolean(email && allOffline.some((u) => String(u.email || '').toLowerCase() === email));
+      const phoneExists = Boolean(
+        normalizedPhone &&
+          allOffline.some((u) => String(u.phone || '').replace(/\D/g, '').slice(-10) === normalizedPhone)
+      );
+      return res.json({
+        success: true,
+        data: { emailExists, phoneExists },
+      });
+    }
 
     const [emailUser, phoneUser] = await Promise.all([
       email ? User.findOne({ email }).select('_id').lean() : null,

@@ -156,7 +156,10 @@ const DEFAULT_CAR_SERVICES = [
 ];
 
 function mergeServices(liveList = []) {
-  const base = Array.isArray(liveList) ? liveList : [];
+  const base = (Array.isArray(liveList) ? liveList : []).map((s, idx) => ({
+    ...s,
+    id: s.id || s._id || s.code || `live-srv-${idx}`,
+  }));
   const seen = new Set(base.map((s) => (s.name || '').trim().toLowerCase()));
   const extras = DEFAULT_CAR_SERVICES.filter((d) => !seen.has(d.name.trim().toLowerCase()));
   return [...base, ...extras];
@@ -293,8 +296,10 @@ export function HomePage() {
             </Link>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mt-6">
-            {mergeServices(liveCatalog).slice(0, 4).map((srv) => (
-              <div key={srv.id} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col">
+            {mergeServices(liveCatalog).slice(0, 4).map((srv, idx) => {
+              const serviceId = srv.id || srv._id || srv.code || `srv-${idx}`;
+              return (
+              <div key={serviceId} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col">
                 <img src={srv.image || '/images/service-center.jpg'} alt={srv.name} className="h-44 w-full object-cover rounded-t-xl" />
                 <div className="p-5 flex-1 flex flex-col">
                   <span className="text-xs font-semibold text-[#E5091B] uppercase">{srv.category}</span>
@@ -302,13 +307,14 @@ export function HomePage() {
                   <p className="text-sm text-slate-600 mt-2 flex-1 line-clamp-2">{srv.shortDesc || srv.description}</p>
                   <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between">
                     <span className="text-lg font-bold text-[#171717]">₹{Number(srv.price || srv.startingPrice || 0).toLocaleString()}</span>
-                    <Link to={`/services/${srv.id}`} className="px-4 py-2 rounded-full bg-[#1E293B] text-white text-xs font-semibold">
+                    <Link to={`/services/${serviceId}`} className="px-4 py-2 rounded-full bg-[#1E293B] text-white text-xs font-semibold">
                       View Details
                     </Link>
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
@@ -813,8 +819,8 @@ export function HomePage() {
                   hours: 'Mon – Sun: 8:00 AM – 8:00 PM',
                 },
               ];
-              const approved = (liveFranchises || []).map((f) => ({
-                id: f._id || f.id,
+              const approved = (liveFranchises || []).map((f, idx) => ({
+                id: f._id || f.id || f.franchiseCode || `franchise-${idx}`,
                 city: f.city || 'Bengaluru',
                 rating: f.rating || '4.8',
                 name: f.garageName || f.workshopName || f.name,
@@ -823,8 +829,8 @@ export function HomePage() {
               }));
               const seen = new Set(defaults.map((d) => d.name.toLowerCase()));
               const merged = [...defaults, ...approved.filter((a) => a.name && !seen.has(a.name.toLowerCase()))];
-              return merged.map((ctr) => (
-                <div key={ctr.id} className="bg-[#F8FAFC] border border-slate-200/80 rounded-xl p-6">
+              return merged.map((ctr, idx) => (
+                <div key={ctr.id || `${ctr.name}-${idx}`} className="bg-[#F8FAFC] border border-slate-200/80 rounded-xl p-6">
                   <div className="flex justify-between items-center mb-2">
                     <span className="text-xs font-semibold text-[#E5091B]">{ctr.city}</span>
                     <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-500">

@@ -142,22 +142,32 @@ export function AddVehicleScreen({ initialVehicle = null, onBack, onSave }) {
   const [year, setYear] = useState(initialVehicle?.year ? String(initialVehicle.year) : '');
   const [color, setColor] = useState(initialVehicle?.color || '');
 
-  const handleSave = () => {
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (saving) return;
     if (!reg.trim() || !brand.trim() || !model.trim() || !year.trim() || !color.trim()) {
       Alert.alert('Validation', 'Please fill in Registration Number, Brand, Model, Year, and Color.');
       return;
     }
-    onSave({
-      id: initialVehicle?.id || `v-${Date.now()}`,
-      reg: reg.trim().toUpperCase(),
-      brand: brand.trim(),
-      model: model.trim(),
-      type,
-      fuel,
-      year: year.trim(),
-      color: color.trim(),
-      isDefault: initialVehicle?.isDefault || false,
-    });
+    setSaving(true);
+    try {
+      await onSave({
+        id: initialVehicle?._id || initialVehicle?.id || '',
+        reg: reg.trim().toUpperCase(),
+        brand: brand.trim(),
+        model: model.trim(),
+        type,
+        fuel,
+        year: year.trim(),
+        color: color.trim(),
+        isDefault: initialVehicle?.isDefault || false,
+      });
+    } catch (err) {
+      Alert.alert('Save Failed', err?.message || 'Unable to save vehicle.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (

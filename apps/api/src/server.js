@@ -20,6 +20,7 @@ import emergencyRoutes from './routes/emergency.js';
 import notificationsRoutes from './routes/notifications.js';
 import servicesRoutes from './routes/services.js';
 import { offlineDemoMiddleware } from './offlineDemoRouter.js';
+import { attachRealtimeServer } from './services/realtime.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -272,6 +273,9 @@ function start() {
         console.warn('[DB] Startup connection check error:', err.message);
       });
   });
+
+  attachRealtimeServer(server);
+  console.log(`  - Real-time WebSocket:         ws://0.0.0.0:${PORT}/ws`);
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {

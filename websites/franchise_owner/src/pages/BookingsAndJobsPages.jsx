@@ -30,7 +30,7 @@ const STATUS_BADGE = {
 };
 
 export function ServiceBookingsPage() {
-  const { data, updateBooking, deliverBooking, refreshLiveData, loadingLive } = useFranchise();
+  const { data, acceptBooking, rejectBooking, updateBooking, deliverBooking, refreshLiveData, loadingLive } = useFranchise();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [rejectId, setRejectId] = useState(null);
@@ -41,6 +41,7 @@ export function ServiceBookingsPage() {
   const [selectedTechId, setSelectedTechId] = useState('');
   const [confirmStep, setConfirmStep] = useState(false);
   const [busyId, setBusyId] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const filtered = data.bookings.filter((b) => {
     const q = search.toLowerCase();
@@ -54,18 +55,38 @@ export function ServiceBookingsPage() {
     return matchesQ && matchesStatus;
   });
 
+  const handleAccept = async (booking) => {
+    setBusyId(booking.id);
+    setActionError('');
+    try {
+      await acceptBooking(booking.backendId || booking.id);
+    } catch (err) {
+      setActionError(err.message || 'Failed to accept booking');
+    } finally {
+      setBusyId('');
+    }
+  };
+
   const handleReject = async (e) => {
     e.preventDefault();
     if (!rejectReason.trim()) return;
-    await updateBooking(rejectId, { status: 'Cancelled', rejectReason });
-    setRejectId(null);
-    setRejectReason('');
+    setActionError('');
+    try {
+      await rejectBooking(rejectId, rejectReason.trim());
+      setRejectId(null);
+      setRejectReason('');
+    } catch (err) {
+      setActionError(err.message || 'Failed to reject booking');
+    }
   };
 
   const handleDeliver = async (booking) => {
     setBusyId(booking.id);
+    setActionError('');
     try {
       await deliverBooking(booking.backendId || booking.id);
+    } catch (err) {
+      setActionError(err.message || 'Failed to mark delivered');
     } finally {
       setBusyId('');
     }
@@ -90,6 +111,12 @@ export function ServiceBookingsPage() {
           Refresh Bookings
         </button>
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+          {actionError}
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -205,6 +232,29 @@ export function ServiceBookingsPage() {
                         </td>
                         <td className="px-4 py-3.5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-2">
+                            {['booked', 'pending', 'awaiting_payment'].includes(b.rawStatus) && (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busyId === b.id}
+                                  onClick={() => handleAccept(b)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Accept
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === b.id}
+                                  onClick={() => {
+                                    setRejectId(b.backendId || b.id);
+                                    setRejectReason('');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-60 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            )}
                             {(techName || b.status === 'Assigned' || b.status === 'Technician Assigned') ? (
                               <div className="inline-flex items-center gap-1.5">
                                 <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-700 truncate max-w-[160px]">

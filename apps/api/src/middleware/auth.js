@@ -9,7 +9,7 @@ const ENV_SECRET = (process.env.JWT_SECRET || '').trim();
 if (ENV_SECRET === LEGACY_INSECURE_SECRET) {
   console.warn('[SECURITY] Ignoring insecure legacy JWT_SECRET value; using an ephemeral random secret. Please rotate JWT_SECRET in your environment.');
 }
-const JWT_SECRET = ENV_SECRET && ENV_SECRET !== LEGACY_INSECURE_SECRET && ENV_SECRET.length >= 24
+export const JWT_SECRET = ENV_SECRET && ENV_SECRET !== LEGACY_INSECURE_SECRET && ENV_SECRET.length >= 24
   ? ENV_SECRET
   : crypto.randomBytes(32).toString('hex');
 

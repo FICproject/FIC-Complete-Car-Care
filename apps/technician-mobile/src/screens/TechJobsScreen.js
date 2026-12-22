@@ -23,7 +23,11 @@ export function TechJobsScreen({ jobs, onOpenJob }) {
   const [search, setSearch] = useState('');
 
   const filtered = jobs.filter((j) => {
-    const matchTab = filter === 'All' || j.status === filter;
+    const matchTab =
+      filter === 'All' ||
+      (filter === 'New'
+        ? j.status === 'New' || j.status === 'Assigned' || j.status === 'Accepted'
+        : j.status === filter);
     const q = search.trim().toLowerCase();
     const matchQ = !q || j.id.toLowerCase().includes(q) || j.service.toLowerCase().includes(q) || j.customer.toLowerCase().includes(q);
     return matchTab && matchQ;
@@ -63,6 +67,11 @@ export function TechJobsScreen({ jobs, onOpenJob }) {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
+        {filtered.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.jobSub}>No jobs found in this category.</Text>
+          </View>
+        ) : null}
         {filtered.map((job) => (
           <View key={job.id} style={styles.card}>
             <View style={styles.cardTop}>
@@ -98,27 +107,56 @@ function DetailRow({ label, value }) {
   );
 }
 
-export function TechJobDetailsScreen({ job, onBack, onAdvanceStage }) {
+export function TechJobDetailsScreen({ job, user, onBack, onAcceptJob, onStartJob, onAdvanceStage }) {
   const [toastVisible, setToastVisible] = useState(false);
   const [toastMsg, setToastMsg] = useState('Job completed successfully!');
   const [verification, setVerification] = useState(null);
   const [capturing, setCapturing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [accepting, setAccepting] = useState(false);
   const [errorDialog, setErrorDialog] = useState({ visible: false, title: '', message: '' });
 
   if (!job) return null;
 
   const isCompleted = job.status === 'Completed';
+  const isNewAssigned = job.status === 'New' || job.status === 'Assigned';
   const canComplete = job.status === 'Accepted' || job.status === 'In Progress';
 
   const openDirections = () => {
-    const dest = job.lat && job.lng
-      ? `${job.lat},${job.lng}`
-      : encodeURIComponent(job.fullAddress || job.location || 'Bengaluru');
+    const hasCoords = Number.isFinite(job.lat) && Number.isFinite(job.lng);
+    const addr = job.fullAddress || (job.location !== 'Location pending' ? job.location : '');
+    if (!hasCoords && !addr) {
+      setErrorDialog({
+        visible: true,
+        title: 'Location Unavailable',
+        message: 'No GPS coordinates or verified address are available for this job yet.',
+      });
+      return;
+    }
+    const dest = hasCoords ? `${job.lat},${job.lng}` : encodeURIComponent(addr);
     const url = `https://www.google.com/maps/dir/?api=1&destination=${dest}`;
     Linking.openURL(url).catch(() => {
       Linking.openURL(`geo:0,0?q=${dest}`).catch(() => {});
     });
+  };
+
+  const handleAccept = async () => {
+    if (accepting || !onAcceptJob) return;
+    setAccepting(true);
+    try {
+      await onAcceptJob(job.id);
+      setToastMsg('Job accepted successfully!');
+      setToastVisible(true);
+      setTimeout(() => setToastVisible(false), 2500);
+    } catch (err) {
+      setErrorDialog({
+        visible: true,
+        title: 'Accept Failed',
+        message: err?.message || 'Unable to accept this job. Please try again.',
+      });
+    } finally {
+      setAccepting(false);
+    }
   };
 
   const startGpsCameraVerification = async () => {
@@ -182,7 +220,10 @@ export function TechJobDetailsScreen({ job, onBack, onAdvanceStage }) {
       const camRes = await launchCamera({
         mediaType: 'photo',
         cameraType: 'back',
-        quality: 0.8,
+        quality: 0.7,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        includeBase64: true,
         saveToPhotos: false,
       });
 
@@ -194,13 +235,15 @@ export function TechJobDetailsScreen({ job, onBack, onAdvanceStage }) {
       const photo = camRes.assets[0];
       setVerification({
         photoUri: photo.uri,
+        photoBase64: photo.base64 || '',
+        photoType: photo.type || 'image/jpeg',
         latitude: coords.latitude.toFixed(6),
         longitude: coords.longitude.toFixed(6),
         address,
         timestamp: new Date().toLocaleString(),
         bookingId: job.id,
-        technicianId: 'TECH-1042',
-        franchiseId: 'FRAN-IND-01',
+        technicianId: user?.employeeCode || user?._id || '—',
+        franchiseId: job.franchiseId || user?.franchiseId || '—',
       });
     } finally {
       setCapturing(false);
@@ -211,11 +254,17 @@ export function TechJobDetailsScreen({ job, onBack, onAdvanceStage }) {
     if (!verification || submitting) return;
     setSubmitting(true);
     try {
-      if (onAdvanceStage) onAdvanceStage(job.id, verification);
+      if (onAdvanceStage) await onAdvanceStage(job.id, verification);
       setVerification(null);
       setToastMsg('Job completed successfully!');
       setToastVisible(true);
       setTimeout(() => setToastVisible(false), 2500);
+    } catch (err) {
+      setErrorDialog({
+        visible: true,
+        title: 'Completion Failed',
+        message: err?.message || 'Unable to submit completion verification. Please try again.',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -252,14 +301,16 @@ export function TechJobDetailsScreen({ job, onBack, onAdvanceStage }) {
             <Text style={styles.sectionTitle}>Customer Details</Text>
           </View>
           <DetailRow label="Customer Name" value={job.customer} />
-          <DetailRow label="Mobile Number" value={`+91 ${job.phone || '9876543210'}`} />
-          <TouchableOpacity
-            style={styles.callBtn}
-            onPress={() => Linking.openURL(`tel:${job.phone || '9876543210'}`)}
-          >
-            <Phone size={16} color={COLORS.primary} strokeWidth={1.75} />
-            <Text style={styles.callBtnText}>Call Customer</Text>
-          </TouchableOpacity>
+          <DetailRow label="Mobile Number" value={job.phone ? `+91 ${job.phone}` : '—'} />
+          {job.phone ? (
+            <TouchableOpacity
+              style={styles.callBtn}
+              onPress={() => Linking.openURL(`tel:${job.phone}`)}
+            >
+              <Phone size={16} color={COLORS.primary} strokeWidth={1.75} />
+              <Text style={styles.callBtnText}>Call Customer</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {/* 3. Vehicle Details */}
@@ -292,11 +343,11 @@ export function TechJobDetailsScreen({ job, onBack, onAdvanceStage }) {
             <Text style={styles.sectionTitle}>Location Details</Text>
           </View>
           <DetailRow label="Address" value={job.fullAddress || job.location} />
-          <DetailRow label="Landmark" value={job.landmark || 'Near Main Road'} />
-          <DetailRow label="City" value={job.city || 'Bengaluru'} />
-          <DetailRow label="District" value={job.district || 'Bengaluru Urban'} />
-          <DetailRow label="State" value={job.state || 'Karnataka'} />
-          <DetailRow label="PIN Code" value={job.pincode || '560038'} />
+          <DetailRow label="Landmark" value={job.landmark} />
+          <DetailRow label="City" value={job.city} />
+          <DetailRow label="District" value={job.district} />
+          <DetailRow label="State" value={job.state} />
+          <DetailRow label="PIN Code" value={job.pincode} />
           <TouchableOpacity style={styles.directionsBtn} onPress={openDirections}>
             <Navigation size={16} color={COLORS.white} strokeWidth={1.75} />
             <Text style={styles.directionsBtnText}>Get Directions</Text>
@@ -321,23 +372,57 @@ export function TechJobDetailsScreen({ job, onBack, onAdvanceStage }) {
             <CheckCircle2 size={20} color={COLORS.success} strokeWidth={2} />
             <Text style={styles.completedText}>Job Completed</Text>
           </View>
-        ) : canComplete ? (
+        ) : isNewAssigned ? (
           <TouchableOpacity
-            style={[styles.primaryBtn, capturing && { opacity: 0.7 }]}
-            disabled={capturing}
-            onPress={startGpsCameraVerification}
+            style={[styles.primaryBtn, accepting && { opacity: 0.7 }]}
+            disabled={accepting}
+            onPress={handleAccept}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              {capturing ? (
-                <ActivityIndicator size="small" color={COLORS.white} />
-              ) : (
-                <Camera size={18} color={COLORS.white} strokeWidth={1.75} />
-              )}
-              <Text style={styles.primaryBtnText}>
-                {capturing ? 'Opening GPS Camera...' : 'Mark as Complete'}
-              </Text>
-            </View>
+            <Text style={styles.primaryBtnText}>
+              {accepting ? 'Accepting...' : 'Accept Job'}
+            </Text>
           </TouchableOpacity>
+        ) : canComplete ? (
+          <View style={{ gap: 10 }}>
+            {!job.isEmergency && job.status === 'Accepted' && onStartJob ? (
+              <TouchableOpacity
+                style={styles.directionsBtn}
+                onPress={async () => {
+                  try {
+                    await onStartJob(job.id);
+                    setToastMsg('Job marked as In Progress.');
+                    setToastVisible(true);
+                    setTimeout(() => setToastVisible(false), 2500);
+                  } catch (err) {
+                    setErrorDialog({
+                      visible: true,
+                      title: 'Start Failed',
+                      message: err?.message || 'Unable to start this job.',
+                    });
+                  }
+                }}
+              >
+                <Wrench size={16} color={COLORS.white} strokeWidth={1.75} />
+                <Text style={styles.directionsBtnText}>Start Service</Text>
+              </TouchableOpacity>
+            ) : null}
+            <TouchableOpacity
+              style={[styles.primaryBtn, capturing && { opacity: 0.7 }]}
+              disabled={capturing}
+              onPress={startGpsCameraVerification}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {capturing ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Camera size={18} color={COLORS.white} strokeWidth={1.75} />
+                )}
+                <Text style={styles.primaryBtnText}>
+                  {capturing ? 'Opening GPS Camera...' : 'Mark as Complete'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
         ) : null}
       </ScrollView>
 

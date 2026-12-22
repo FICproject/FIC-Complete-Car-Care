@@ -32,7 +32,6 @@ import {
   X,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
-import { SERVICE_CENTERS } from '../data/mockData';
 
 const EMERGENCY_SERVICES = [
   { id: 'towing', title: 'Towing\nService', icon: Truck, color: '#F97316', bg: '#FFF7ED' },
@@ -49,7 +48,8 @@ export default function DashboardScreen({
   activeBooking,
   bookings = [],
   vehicles = [],
-  insuranceCount = 1,
+  centers = [],
+  insuranceCount = 0,
   openEmergencyTick = 0,
   onNavigate,
   onOpenMenu,
@@ -277,7 +277,7 @@ export default function DashboardScreen({
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-          {SERVICE_CENTERS.slice(0, 4).map((c) => (
+          {centers.slice(0, 4).map((c) => (
             <TouchableOpacity
               key={c.id}
               onPress={() => onNavigate('ServiceCenters')}

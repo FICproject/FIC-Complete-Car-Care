@@ -8,6 +8,7 @@ import { ServiceCatalog } from '../models/ServiceCatalog.js';
 import { FranchiseService } from '../models/FranchiseService.js';
 import { Franchise } from '../models/Franchise.js';
 import { Notification } from '../models/SupportAndAudit.js';
+import { emitRealtimeEvent } from '../services/realtime.js';
 
 const router = express.Router();
 
@@ -90,7 +91,7 @@ router.get('/public', async (_req, res) => {
       isActive: true,
       availability: true,
     })
-      .populate('franchiseId', 'workshopName city address phone isActive status')
+      .populate('franchiseId', 'garageName workshopName city address phone pincode kycStatus isActive status')
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -124,9 +125,10 @@ router.get('/public', async (_req, res) => {
         franchiseServiceId: r._id,
         franchiseId: fr._id,
         serviceCenterId: r.serviceCenterId || fr._id,
-        centerName: fr.workshopName,
+        centerName: fr.garageName || fr.workshopName || 'CCCP Service Hub',
         city: fr.city || '',
         address: fr.address || '',
+        pincode: fr.pincode || '',
         phone: fr.phone || '',
         price: r.price,
         estimatedDuration: r.estimatedDuration || `${r.estimatedDurationMins || 90} mins`,
@@ -323,6 +325,7 @@ router.post('/franchise', verifyJWT, authorizeRoles('franchise_owner'), handleSe
       submittedBy: req.user._id,
     });
 
+    emitRealtimeEvent({ event: 'service:updated', data: { action: 'created', service: created }, franchiseIds: [franchise._id], roles: ['admin', 'service_sup'] });
     return ok(res, draftFlag ? 'Service saved as draft' : 'Service submitted for admin approval', created, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to create franchise service', 500);
@@ -384,6 +387,13 @@ router.patch('/franchise/:id', verifyJWT, authorizeRoles('franchise_owner'), han
     }
 
     await service.save();
+    emitRealtimeEvent({
+      event: 'service:updated',
+      data: { action: 'updated', service },
+      franchiseIds: [franchise._id],
+      roles: ['admin', 'service_sup'],
+      isPublic: service.approvalStatus === 'Approved',
+    });
     return ok(res, 'Service updated', service);
   } catch (err) {
     return fail(res, err.message || 'Failed to update service', 500);
@@ -401,6 +411,13 @@ router.patch('/franchise/:id/availability', verifyJWT, authorizeRoles('franchise
 
     service.availability = req.body.availability !== undefined ? Boolean(req.body.availability) : !service.availability;
     await service.save();
+    emitRealtimeEvent({
+      event: 'service:updated',
+      data: { action: 'availability_changed', service },
+      franchiseIds: [franchise._id],
+      roles: ['admin', 'service_sup'],
+      isPublic: service.approvalStatus === 'Approved',
+    });
     return ok(res, 'Service availability updated', service);
   } catch (err) {
     return fail(res, err.message || 'Failed to update availability', 500);
@@ -415,6 +432,13 @@ router.delete('/franchise/:id', verifyJWT, authorizeRoles('franchise_owner'), as
 
     const deleted = await FranchiseService.findOneAndDelete({ _id: req.params.id, franchiseId: franchise._id });
     if (!deleted) return fail(res, 'Service not found', 404);
+    emitRealtimeEvent({
+      event: 'service:updated',
+      data: { action: 'deleted', serviceId: req.params.id, franchiseId: String(franchise._id) },
+      franchiseIds: [franchise._id],
+      roles: ['admin', 'service_sup'],
+      isPublic: true,
+    });
     return ok(res, 'Service deleted', { id: req.params.id });
   } catch (err) {
     return fail(res, err.message || 'Failed to delete service', 500);
@@ -472,6 +496,13 @@ router.patch('/admin/:id/approve', verifyJWT, authorizeRoles('admin', 'service_s
       }).catch(() => {});
     }
 
+    emitRealtimeEvent({
+      event: 'service:updated',
+      data: { action: 'approved', service },
+      franchiseIds: [service.franchiseId?._id || service.franchiseId],
+      roles: ['admin', 'service_sup'],
+      isPublic: true,
+    });
     return ok(res, 'Service approved and published', service);
   } catch (err) {
     return fail(res, err.message || 'Failed to approve service', 500);
@@ -501,6 +532,13 @@ router.patch('/admin/:id/reject', verifyJWT, authorizeRoles('admin', 'service_su
       }).catch(() => {});
     }
 
+    emitRealtimeEvent({
+      event: 'service:updated',
+      data: { action: 'rejected', serviceId: String(service._id) },
+      franchiseIds: [service.franchiseId?._id || service.franchiseId],
+      roles: ['admin', 'service_sup'],
+      isPublic: true,
+    });
     return ok(res, 'Service rejected', service);
   } catch (err) {
     return fail(res, err.message || 'Failed to reject service', 500);
@@ -517,6 +555,13 @@ router.patch('/admin/:id/status', verifyJWT, authorizeRoles('admin', 'service_su
     }
     service.isActive = req.body.isActive !== undefined ? Boolean(req.body.isActive) : !service.isActive;
     await service.save();
+    emitRealtimeEvent({
+      event: 'service:updated',
+      data: { action: service.isActive ? 'activated' : 'deactivated', service },
+      franchiseIds: [service.franchiseId],
+      roles: ['admin', 'service_sup'],
+      isPublic: true,
+    });
     return ok(res, `Service ${service.isActive ? 'activated' : 'deactivated'}`, service);
   } catch (err) {
     return fail(res, err.message || 'Failed to update service status', 500);
@@ -539,6 +584,7 @@ router.post('/admin/master', verifyJWT, authorizeRoles('admin', 'service_sup'), 
       allowedModes: ['shop_visit', 'doorstep'],
       isActive: true,
     });
+    emitRealtimeEvent({ event: 'service:updated', data: { action: 'master_created', service: created }, isPublic: true });
     return ok(res, 'Master service created', created, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to create master service', 500);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   SafeAreaView,
   View,
@@ -8,10 +8,34 @@ import {
   StatusBar,
   BackHandler,
   Modal,
+  AppState,
 } from 'react-native';
 import { Home, Briefcase, Calendar, Wallet, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
 import { initPushNotifications } from './src/services/pushNotificationService';
+import {
+  loadStoredSession,
+  saveStoredSession,
+  clearStoredSession,
+  setOnUnauthorized,
+  normalizeUser,
+  getProfileApi,
+  updateProfileApi,
+  changePasswordApi,
+  toggleAvailabilityApi,
+  fetchBookingsApi,
+  fetchEmergencyBookingsApi,
+  acceptBookingApi,
+  startBookingApi,
+  completeBookingApi,
+  acceptEmergencyApi,
+  completeEmergencyApi,
+  fetchEarningsApi,
+  fetchNotificationsApi,
+  markNotificationReadApi,
+  markAllNotificationsReadApi,
+} from './src/services/api';
+import { realtimeClient } from './src/services/realtime';
 import {
   TechSplashScreen,
   TechLoginScreen,
@@ -36,49 +60,154 @@ export default function App() {
   const [selectedJobId, setSelectedJobId] = useState(null);
   const [exitModalVisible, setExitModalVisible] = useState(false);
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
-  const [notifications, setNotifications] = useState([
-    { id: 'TN1', title: 'New Service Request Assigned', desc: '#JOB9041 • Periodic Maintenance at Indiranagar', time: '4 mins ago', read: false, target: 'Jobs' },
-    { id: 'TN2', title: 'Emergency Service Request', desc: '#JOB9042 • Battery Jump Start at Koramangala', time: '18 mins ago', read: false, target: 'Jobs' },
-    { id: 'TN3', title: 'Payment Received', desc: '₹1,250 credited for completed service', time: '2 hrs ago', read: true, target: 'Earnings' },
-  ]);
-  const markAllRead = () => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  const markRead = (id) => setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+  const [authMessage, setAuthMessage] = useState('');
+  const [notifications, setNotifications] = useState([]);
+  const [jobs, setJobs] = useState([]);
+  const [earnings, setEarnings] = useState([]);
+  const [earningsSummary, setEarningsSummary] = useState({
+    totalEarned: 0,
+    paidAmount: 0,
+    pendingAmount: 0,
+    completedJobsCount: 0,
+    referralTotal: 0,
+  });
+  const syncInFlightRef = useRef(false);
 
-  const [jobs, setJobs] = useState([
-    {
-      id: 'JOB9041',
-      service: 'Periodic Maintenance',
-      customer: 'Arun Sharma',
-      vehicle: 'Hyundai Creta (KA 01 AB 1234)',
-      location: 'Indiranagar, Bengaluru',
-      phone: '9876543210',
-      payout: '1,250',
-      status: 'In Progress',
-      stageIndex: 4,
-    },
-    {
-      id: 'JOB9042',
-      service: 'Battery Jump Start',
-      customer: 'Priya Nair',
-      vehicle: 'Maruti Swift (KA 05 MN 9876)',
-      location: 'Koramangala, Bengaluru',
-      phone: '9876543211',
-      payout: '450',
-      status: 'New',
-      stageIndex: 0,
-    },
-    {
-      id: 'JOB9043',
-      service: 'AC Service',
-      customer: 'Vikram Rao',
-      vehicle: 'Honda City (KA 03 CD 5544)',
-      location: 'HSR Layout, Bengaluru',
-      phone: '9876543212',
-      payout: '950',
-      status: 'Completed',
-      stageIndex: 8,
-    },
-  ]);
+  const syncAllData = useCallback(async () => {
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
+    try {
+      const [bookingsRes, emergenciesRes, earningsRes, notifRes] = await Promise.allSettled([
+        fetchBookingsApi(),
+        fetchEmergencyBookingsApi(),
+        fetchEarningsApi(),
+        fetchNotificationsApi(),
+      ]);
+
+      const mergedJobs = [];
+      if (bookingsRes.status === 'fulfilled') mergedJobs.push(...bookingsRes.value);
+      if (emergenciesRes.status === 'fulfilled') mergedJobs.push(...emergenciesRes.value);
+      if (bookingsRes.status === 'fulfilled' || emergenciesRes.status === 'fulfilled') {
+        setJobs(mergedJobs);
+      }
+
+      if (earningsRes.status === 'fulfilled') {
+        setEarnings(earningsRes.value.items || []);
+        setEarningsSummary(earningsRes.value.summary || {
+          totalEarned: 0,
+          paidAmount: 0,
+          pendingAmount: 0,
+          completedJobsCount: 0,
+          referralTotal: 0,
+        });
+      }
+
+      if (notifRes.status === 'fulfilled') {
+        setNotifications(notifRes.value || []);
+      }
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, []);
+
+  const markAllRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await markAllNotificationsReadApi();
+    } catch {
+      syncAllData();
+    }
+  };
+
+  const markRead = async (id) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    try {
+      await markNotificationReadApi(id);
+    } catch {
+      syncAllData();
+    }
+  };
+
+  useEffect(() => {
+    setOnUnauthorized((msg) => {
+      realtimeClient.disconnect();
+      clearStoredSession().catch(() => {});
+      setUser(null);
+      setJobs([]);
+      setEarnings([]);
+      setNotifications([]);
+      setAuthMessage(msg || 'Your session expired. Please sign in again.');
+      setHistory([]);
+      setScreen('Login');
+    });
+    return () => setOnUnauthorized(null);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    loadStoredSession().then(async ({ token, user: storedUser }) => {
+      if (!mounted || !token) return;
+      try {
+        const res = await getProfileApi();
+        const freshUser = normalizeUser(res?.data?.user || storedUser);
+        if (!mounted || !freshUser) return;
+        setUser(freshUser);
+        setAvailable(freshUser.isOnDuty !== false);
+        await saveStoredSession(token, freshUser);
+        realtimeClient.connect(token);
+        await syncAllData();
+      } catch {
+        if (mounted) {
+          await clearStoredSession();
+          setUser(null);
+        }
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [syncAllData]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    const events = [
+      'job:assigned',
+      'job:reassigned',
+      'job:accepted',
+      'job:started',
+      'job:completed',
+      'job:cancelled',
+      'booking:updated',
+      'emergency:assigned',
+      'emergency:updated',
+      'payout:updated',
+      'notification:created',
+    ];
+    const unsubs = events.map((evt) => realtimeClient.subscribe(evt, () => syncAllData()));
+    unsubs.push(
+      realtimeClient.subscribe('technician:updated', (payload) => {
+        if (!payload) return;
+        const normalized = normalizeUser(payload);
+        if (normalized && String(normalized._id) === String(user._id || user.id)) {
+          setUser((prev) => ({ ...(prev || {}), ...normalized }));
+          if (payload.isOnDuty !== undefined) setAvailable(Boolean(payload.isOnDuty));
+        }
+      })
+    );
+    unsubs.push(realtimeClient.onResync(() => syncAllData()));
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        realtimeClient.connect();
+        syncAllData();
+      }
+    });
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+      appStateSub.remove();
+    };
+  }, [user, syncAllData]);
 
   const navigate = (nextScreen, resetHistory = false) => {
     if (resetHistory) {
@@ -135,81 +264,72 @@ export default function App() {
     navigate('JobDetails');
   };
 
-  const [earnings, setEarnings] = useState([
-    {
-      id: 'EARN-9043',
-      jobId: 'JOB9043',
-      serviceType: 'AC Service',
-      serviceCategory: 'AC & Electrical',
-      serviceDescription: 'Complete AC gas refill, cooling coil cleaning, and compressor check.',
-      workCompleted: 'AC cooling restored and cabin filter cleaned.',
-      bookingDate: '12 Dec 2026',
-      completionDate: '12 Dec 2026',
-      dateBucket: 'This Month',
-      jobStatus: 'Completed',
-      customerName: 'Vikram Rao',
-      customerMobile: '9876543212',
-      vehicleBrand: 'Honda',
-      vehicleModel: 'City',
-      vehicleReg: 'KA 03 CD 5544',
-      vehicleType: 'Sedan',
-      customerTotalAmount: 1999,
-      grossEarning: 1050,
-      commissionDeduction: 100,
-      otherDeductions: 0,
-      netEarning: 950,
-      paymentStatus: 'Paid',
-      paymentDate: '13 Dec 2026',
-      transactionId: 'TXN-CCCP-88412',
-      paymentReference: 'IMPS-9043-HDFC',
-      payoutMethod: 'Bank Transfer (HDFC •••• 4821)',
-    },
-  ]);
-
-  const handleAdvanceStage = (jobId) => {
-    const targetJob = jobs.find((j) => j.id === jobId);
-    setJobs((prev) =>
-      prev.map((j) => {
-        if (j.id !== jobId) return j;
-        return { ...j, stageIndex: 8, status: 'Completed' };
-      })
-    );
-    if (targetJob) {
-      setEarnings((prev) => {
-        if (prev.some((e) => e.jobId === jobId)) return prev;
-        const net = parseInt(String(targetJob.payout || '0').replace(/,/g, ''), 10) || 0;
-        const gross = Math.round(net * 1.1);
-        const commission = gross - net;
-        return [
-          {
-            id: `EARN-${jobId}`,
-            jobId,
-            serviceType: targetJob.service,
-            serviceCategory: 'Automotive Service',
-            serviceDescription: targetJob.issueDescription || `${targetJob.service} requested by customer.`,
-            workCompleted: `${targetJob.service} completed and verified.`,
-            bookingDate: targetJob.bookingDateTime || 'Today',
-            completionDate: 'Today',
-            dateBucket: 'Today',
-            jobStatus: 'Completed',
-            customerName: targetJob.customer,
-            customerMobile: targetJob.phone || '9876543210',
-            vehicleBrand: targetJob.vehicle?.split(' ')[0] || 'Car',
-            vehicleModel: targetJob.vehicle || 'Standard',
-            vehicleReg: targetJob.vehicle?.match(/\(([^)]+)\)/)?.[1] || 'KA 01 AB 1234',
-            vehicleType: targetJob.vehicleType || 'Car',
-            customerTotalAmount: Math.round(net * 2),
-            grossEarning: gross,
-            commissionDeduction: commission,
-            otherDeductions: 0,
-            netEarning: net,
-            paymentStatus: 'Pending',
-            expectedPayoutDate: 'Within 24–48 hrs',
-          },
-          ...prev,
-        ];
-      });
+  const handleToggleAvailable = async () => {
+    const next = !available;
+    setAvailable(next);
+    try {
+      await toggleAvailabilityApi(next);
+      setUser((prev) => (prev ? { ...prev, isOnDuty: next } : prev));
+    } catch {
+      setAvailable(!next);
     }
+  };
+
+  const handleAcceptJob = async (jobId) => {
+    const targetJob = jobs.find((j) => j.id === jobId || j._id === jobId);
+    if (!targetJob) throw new Error('Job not found.');
+    const backendId = targetJob._id || targetJob.id;
+    if (targetJob.isEmergency) {
+      await acceptEmergencyApi(backendId);
+    } else {
+      await acceptBookingApi(backendId);
+    }
+    await syncAllData();
+  };
+
+  const handleStartJob = async (jobId) => {
+    const targetJob = jobs.find((j) => j.id === jobId || j._id === jobId);
+    if (!targetJob || targetJob.isEmergency) return;
+    await startBookingApi(targetJob._id || targetJob.id);
+    await syncAllData();
+  };
+
+  const handleAdvanceStage = async (jobId, verification) => {
+    const targetJob = jobs.find((j) => j.id === jobId || j._id === jobId);
+    if (!targetJob) throw new Error('Job not found.');
+    const backendId = targetJob._id || targetJob.id;
+    const photoList = verification?.photoBase64
+      ? [`data:${verification.photoType || 'image/jpeg'};base64,${verification.photoBase64}`]
+      : verification?.photoUri
+      ? [verification.photoUri]
+      : [];
+    const payload = {
+      latitude: Number(verification?.latitude),
+      longitude: Number(verification?.longitude),
+      address: verification?.address || '',
+      capturedAt: new Date().toISOString(),
+      completionNotes: verification?.notes || 'Completed and verified via mobile GPS camera.',
+      completionPhotos: photoList,
+    };
+    if (targetJob.isEmergency) {
+      await completeEmergencyApi(backendId, payload);
+    } else {
+      await completeBookingApi(backendId, payload);
+    }
+    await syncAllData();
+  };
+
+  const handleUpdateUser = async (updated) => {
+    const res = await updateProfileApi(updated);
+    const fresh = normalizeUser(res?.data?.user || { ...(user || {}), ...updated });
+    setUser(fresh);
+    const { token } = await loadStoredSession();
+    if (token) await saveStoredSession(token, fresh);
+    return fresh;
+  };
+
+  const handleChangePassword = async (currentPassword, newPassword) => {
+    await changePasswordApi(currentPassword, newPassword);
   };
 
   if (screen === 'Splash') {
@@ -238,9 +358,18 @@ export default function App() {
       <>
         <StatusBar barStyle="light-content" backgroundColor="#07152E" />
         <TechLoginScreen
-          onLogin={(u) => {
-            setUser(u);
+          initialError={authMessage}
+          onLogin={async (u, token) => {
+            setAuthMessage('');
+            const normalized = normalizeUser(u);
+            setUser(normalized);
+            setAvailable(normalized?.isOnDuty !== false);
+            if (token) {
+              await saveStoredSession(token, normalized);
+              realtimeClient.connect(token);
+            }
             navigate('Home', true);
+            await syncAllData();
           }}
           onRegisterPress={() => navigate('Register')}
         />
@@ -263,8 +392,10 @@ export default function App() {
             onMarkRead={markRead}
             user={user}
             available={available}
-            onToggleAvailable={() => setAvailable((a) => !a)}
+            onToggleAvailable={handleToggleAvailable}
             jobs={jobs}
+            earnings={earnings}
+            earningsSummary={earningsSummary}
             onOpenJob={handleOpenJob}
             onNavigate={(next) => navigate(next)}
           />
@@ -275,14 +406,18 @@ export default function App() {
         {screen === 'JobDetails' && (
           <TechJobDetailsScreen
             job={activeJob}
+            user={user}
             onBack={() => goBack() || navigate('Jobs', true)}
+            onAcceptJob={handleAcceptJob}
+            onStartJob={handleStartJob}
             onAdvanceStage={handleAdvanceStage}
           />
         )}
         {screen === 'Schedule' && (
           <TechScheduleScreen
+            jobs={jobs}
             available={available}
-            onToggleAvailable={() => setAvailable((a) => !a)}
+            onToggleAvailable={handleToggleAvailable}
           />
         )}
         {screen === 'Earnings' && <TechEarningsScreen earnings={earnings} />}
@@ -291,7 +426,8 @@ export default function App() {
             user={user}
             available={available}
             jobs={jobs}
-            onUpdateUser={(updated) => setUser((prev) => ({ ...(prev || {}), ...updated }))}
+            onUpdateUser={handleUpdateUser}
+            onChangePassword={handleChangePassword}
             onNavigate={(next) => navigate(next)}
             onLogout={() => setLogoutModalVisible(true)}
           />
@@ -352,36 +488,9 @@ export default function App() {
               >
                 <Text style={styles.modalConfirmText}>Exit</Text>
               </TouchableOpacity>
-              {screen === 'Notifications' && (
-          <TechNotificationsScreen
-            notifications={notifications}
-            onMarkAllRead={markAllRead}
-            onMarkRead={markRead}
-            onSelectNotification={(n) => n.target && navigate(n.target)}
-            onBack={() => navigate('Home')}
-          />
-        )}
-      </View>
-            {screen === 'Notifications' && (
-          <TechNotificationsScreen
-            notifications={notifications}
-            onMarkAllRead={markAllRead}
-            onMarkRead={markRead}
-            onSelectNotification={(n) => n.target && navigate(n.target)}
-            onBack={() => navigate('Home')}
-          />
-        )}
-      </View>
-          {screen === 'Notifications' && (
-          <TechNotificationsScreen
-            notifications={notifications}
-            onMarkAllRead={markAllRead}
-            onMarkRead={markRead}
-            onSelectNotification={(n) => n.target && navigate(n.target)}
-            onBack={() => navigate('Home')}
-          />
-        )}
-      </View>
+            </View>
+          </View>
+        </View>
       </Modal>
 
       <Modal visible={logoutModalVisible} transparent animationType="fade" onRequestClose={() => setLogoutModalVisible(false)}>
@@ -395,44 +504,23 @@ export default function App() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.modalConfirmBtn}
-                onPress={() => {
+                onPress={async () => {
                   setLogoutModalVisible(false);
+                  realtimeClient.disconnect();
+                  await clearStoredSession();
                   setUser(null);
+                  setJobs([]);
+                  setEarnings([]);
+                  setNotifications([]);
+                  setAuthMessage('');
                   navigate('Login', true);
                 }}
               >
                 <Text style={styles.modalConfirmText}>Logout</Text>
               </TouchableOpacity>
-              {screen === 'Notifications' && (
-          <TechNotificationsScreen
-            notifications={notifications}
-            onMarkAllRead={markAllRead}
-            onMarkRead={markRead}
-            onSelectNotification={(n) => n.target && navigate(n.target)}
-            onBack={() => navigate('Home')}
-          />
-        )}
-      </View>
-            {screen === 'Notifications' && (
-          <TechNotificationsScreen
-            notifications={notifications}
-            onMarkAllRead={markAllRead}
-            onMarkRead={markRead}
-            onSelectNotification={(n) => n.target && navigate(n.target)}
-            onBack={() => navigate('Home')}
-          />
-        )}
-      </View>
-          {screen === 'Notifications' && (
-          <TechNotificationsScreen
-            notifications={notifications}
-            onMarkAllRead={markAllRead}
-            onMarkRead={markRead}
-            onSelectNotification={(n) => n.target && navigate(n.target)}
-            onBack={() => navigate('Home')}
-          />
-        )}
-      </View>
+            </View>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );

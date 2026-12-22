@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { Building2, Phone, Lock, Eye, EyeOff, User, Mail, ArrowLeft, MapPin } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import { loginFranchiseApi, registerFranchiseApi } from '../services/api';
 
 export function FranchiseSplashScreen({ onContinue }) {
   const progress = useRef(new Animated.Value(0)).current;
@@ -52,22 +53,26 @@ export function FranchiseSplashScreen({ onContinue }) {
 }
 
 export function FranchiseLoginScreen({ onLogin, onRegisterPress }) {
-  const [mobile, setMobile] = useState('9876500001');
-  const [password, setPassword] = useState('123456');
+  const [mobile, setMobile] = useState('');
+  const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleLogin = () => {
-    if (!mobile.trim() || !password.trim()) {
-      Alert.alert('Validation', 'Please enter Mobile Number and Password.');
+  const handleLogin = async () => {
+    const id = mobile.trim();
+    if (!id || !password.trim()) {
+      Alert.alert('Validation', 'Please enter Registered Email or Mobile Number and Password.');
       return;
     }
-    onLogin({
-      name: 'Suresh Menon',
-      franchiseName: 'CCCP Hub - Indiranagar',
-      mobile: mobile.trim(),
-      email: 'indiranagar@cccp.in',
-      city: 'Bengaluru',
-    });
+    setSubmitting(true);
+    try {
+      const result = await loginFranchiseApi({ identifier: id, password });
+      onLogin(result.mobileUser, result);
+    } catch (err) {
+      Alert.alert('Sign In Failed', err?.message || 'Unable to sign in. Please check your credentials.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -90,8 +95,9 @@ export function FranchiseLoginScreen({ onLogin, onRegisterPress }) {
               style={styles.inputField}
               value={mobile}
               onChangeText={setMobile}
-              placeholder="Mobile Number"
-              keyboardType="phone-pad"
+              placeholder="Email or Mobile Number"
+              autoCapitalize="none"
+              keyboardType="email-address"
               placeholderTextColor={COLORS.textSecondary}
             />
           </View>
@@ -115,8 +121,8 @@ export function FranchiseLoginScreen({ onLogin, onRegisterPress }) {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin}>
-            <Text style={styles.primaryBtnText}>Sign In</Text>
+          <TouchableOpacity style={[styles.primaryBtn, submitting && { opacity: 0.7 }]} onPress={handleLogin} disabled={submitting}>
+            <Text style={styles.primaryBtnText}>{submitting ? 'Signing In...' : 'Sign In'}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity onPress={onRegisterPress} style={styles.linkRow}>
@@ -134,18 +140,38 @@ export function FranchiseLoginScreen({ onLogin, onRegisterPress }) {
 export function FranchiseRegisterScreen({ onRegisterSuccess, onBackToLogin }) {
   const [ownerName, setOwnerName] = useState('');
   const [centerName, setCenterName] = useState('');
+  const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [city, setCity] = useState('');
   const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleRegister = () => {
-    if (!ownerName.trim() || !centerName.trim() || !/^\d{10}$/.test(mobile.trim()) || password.length < 6) {
-      Alert.alert('Validation', 'Please fill all fields with a valid 10-digit mobile and 6+ char password.');
+  const handleRegister = async () => {
+    const cleanPhone = mobile.replace(/\D/g, '').slice(-10);
+    if (!ownerName.trim() || !centerName.trim() || !/^\d{10}$/.test(cleanPhone) || !city.trim() || password.length < 6) {
+      Alert.alert('Validation', 'Please fill all fields with a valid 10-digit mobile, city, and 6+ char password.');
       return;
     }
-    Alert.alert('Franchise Registered', 'Your service center account is ready. Please sign in.', [
-      { text: 'OK', onPress: onRegisterSuccess },
-    ]);
+    setSubmitting(true);
+    try {
+      await registerFranchiseApi({
+        name: ownerName.trim(),
+        garageName: centerName.trim(),
+        email: email.trim() || `${cleanPhone}@franchise.ficcccp.in`,
+        phone: cleanPhone,
+        city: city.trim(),
+        password,
+      });
+      Alert.alert(
+        'Application Submitted',
+        'Your franchise registration has been submitted for Admin approval. You can sign in once verified.',
+        [{ text: 'OK', onPress: onRegisterSuccess }]
+      );
+    } catch (err) {
+      Alert.alert('Registration Failed', err?.message || 'Unable to submit registration. Please apply via the Franchise Web Portal or contact Admin.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -165,6 +191,10 @@ export function FranchiseRegisterScreen({ onRegisterSuccess, onBackToLogin }) {
             <TextInput style={styles.inputField} value={centerName} onChangeText={setCenterName} placeholder="Service Center Name" placeholderTextColor={COLORS.textSecondary} />
           </View>
           <View style={styles.inputRow}>
+            <Mail size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
+            <TextInput style={styles.inputField} value={email} onChangeText={setEmail} placeholder="Business Email" keyboardType="email-address" autoCapitalize="none" placeholderTextColor={COLORS.textSecondary} />
+          </View>
+          <View style={styles.inputRow}>
             <Phone size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
             <TextInput style={styles.inputField} value={mobile} onChangeText={setMobile} placeholder="Mobile Number (10 digits)" keyboardType="phone-pad" maxLength={10} placeholderTextColor={COLORS.textSecondary} />
           </View>
@@ -177,8 +207,8 @@ export function FranchiseRegisterScreen({ onRegisterSuccess, onBackToLogin }) {
             <TextInput style={styles.inputField} value={password} onChangeText={setPassword} placeholder="Password (6+ chars)" secureTextEntry placeholderTextColor={COLORS.textSecondary} />
           </View>
 
-          <TouchableOpacity style={styles.primaryBtn} onPress={handleRegister}>
-            <Text style={styles.primaryBtnText}>Submit Registration</Text>
+          <TouchableOpacity style={[styles.primaryBtn, submitting && { opacity: 0.7 }]} onPress={handleRegister} disabled={submitting}>
+            <Text style={styles.primaryBtnText}>{submitting ? 'Submitting...' : 'Submit Registration'}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity onPress={onBackToLogin} style={styles.backRow}>

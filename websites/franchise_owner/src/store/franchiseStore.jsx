@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { franchiseRealtime } from '../services/realtime.js';
 
 const AUTH_KEY = 'cccp_franchise_auth';
 const SESSION_TOKEN_KEY = 'cccp_franchise_session_v2';
@@ -9,7 +10,7 @@ function maskAccountNumber(accNo) {
   return `A/C •••• ${digits.slice(-4)}`;
 }
 
-function buildProfileFromAuth(user, franchise, fallback) {
+function buildProfileFromAuth(user, franchise, fallback = {}) {
   const fullAddress = [franchise?.address, franchise?.city, franchise?.state, franchise?.pincode]
     .filter(Boolean)
     .join(', ');
@@ -17,31 +18,40 @@ function buildProfileFromAuth(user, franchise, fallback) {
     ? `${maskAccountNumber(franchise.bankDetails.accountNumber)}${franchise.bankDetails.ifsc ? ` (${franchise.bankDetails.ifsc})` : ''}`
     : franchise?.bankDetails?.upiId
     ? `UPI: ${franchise.bankDetails.upiId}`
-    : fallback.bankAccount;
+    : fallback.bankAccount || 'Bank details pending';
 
   return {
     ...fallback,
-    id: franchise?._id || user?.franchiseId || fallback.id,
-    franchiseId: franchise?.franchiseCode || franchise?.applicationRef || user?.franchiseId || fallback.franchiseId,
-    businessName: franchise?.garageName || fallback.businessName,
-    ownerName: user?.name || fallback.ownerName,
-    email: user?.email || fallback.email,
-    mobile: user?.phone || fallback.mobile,
-    address: fullAddress || fallback.address,
+    id: franchise?._id || user?.franchiseId || fallback.id || '',
+    franchiseId: franchise?.franchiseCode || franchise?.applicationRef || user?.franchiseId || fallback.franchiseId || '',
+    businessName: franchise?.garageName || fallback.businessName || 'CCCP Service Center',
+    ownerName: user?.name || fallback.ownerName || '',
+    email: user?.email || fallback.email || '',
+    mobile: user?.phone || fallback.mobile || '',
+    phone: user?.phone || franchise?.phone || fallback.phone || '',
+    address: fullAddress || fallback.address || '',
+    city: franchise?.city || fallback.city || '',
+    state: franchise?.state || fallback.state || '',
+    pincode: franchise?.pincode || fallback.pincode || '',
+    operatingHours: franchise?.operatingHours || franchise?.hours || fallback.operatingHours || '08:30 AM - 08:00 PM',
     gstNumber: franchise?.gstin || 'Not Provided',
     bankAccount: bankLabel,
     partnerProfile: franchise?.partnerProfile || fallback.partnerProfile || '',
-    kycStatus: franchise?.kycStatus || user?.kycStatus || 'verified',
+    kycStatus: franchise?.kycStatus || user?.kycStatus || 'pending',
   };
 }
 
 function mapBookingStatusToFranchiseUi(rawStatus) {
   const map = {
+    awaiting_payment: 'Pending',
+    booked: 'Pending',
     pending: 'Pending',
     confirmed: 'Confirmed',
     assigned: 'Assigned',
+    accepted: 'Assigned',
     in_progress: 'In Progress',
     qc_pending: 'QC Pending',
+    rework_required: 'QC Rejected',
     qc_approved: 'QC Approved',
     qc_rejected: 'QC Rejected',
     delivered: 'Completed',
@@ -53,11 +63,15 @@ function mapBookingStatusToFranchiseUi(rawStatus) {
 
 function mapBookingStatusToJobUi(rawStatus) {
   const map = {
+    awaiting_payment: { status: 'Pending Payment', progress: 5, reportStatus: 'Pending' },
+    booked: { status: 'Pending Review', progress: 10, reportStatus: 'Pending' },
     pending: { status: 'Pending Assignment', progress: 10, reportStatus: 'Pending' },
     confirmed: { status: 'Pending Assignment', progress: 15, reportStatus: 'Pending' },
     assigned: { status: 'Assigned', progress: 30, reportStatus: 'Pending' },
+    accepted: { status: 'Accepted', progress: 40, reportStatus: 'Pending' },
     in_progress: { status: 'In Progress', progress: 60, reportStatus: 'In Progress' },
     qc_pending: { status: 'Pending Verification', progress: 85, reportStatus: 'Submitted' },
+    rework_required: { status: 'In Progress', progress: 70, reportStatus: 'Corrections Requested' },
     qc_rejected: { status: 'In Progress', progress: 70, reportStatus: 'Corrections Requested' },
     qc_approved: { status: 'QC Approved', progress: 95, reportStatus: 'Approved' },
     delivered: { status: 'Closed', progress: 100, reportStatus: 'Approved' },
@@ -68,19 +82,38 @@ function mapBookingStatusToJobUi(rawStatus) {
 }
 
 function normalizeServerBooking(b) {
-  const scheduled = b.scheduledSlot ? new Date(b.scheduledSlot) : null;
-  const dateStr = scheduled && !Number.isNaN(scheduled.getTime())
-    ? scheduled.toISOString().split('T')[0]
-    : (b.createdAt ? String(b.createdAt).split('T')[0] : new Date().toISOString().split('T')[0]);
-  const timeStr = scheduled && !Number.isNaN(scheduled.getTime())
-    ? scheduled.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
-    : '10:00 AM';
-  const vehicleMake = b.vehicleId?.make || b.vehicle?.make || 'Car';
-  const vehicleModel = b.vehicleId?.model || b.vehicle?.model || '';
-  const regNo = b.vehicleId?.regNumber || b.vehicle?.regNumber || 'Unregistered';
-  const serviceName = Array.isArray(b.serviceIds) && b.serviceIds.length > 0
-    ? b.serviceIds.map((s) => (typeof s === 'object' ? s.name : s)).join(', ')
-    : (b.serviceName || 'General Car Service');
+  let dateStr = b.scheduledDate || '';
+  let timeStr = b.timeSlot || '';
+  if (!dateStr && b.scheduledSlot) {
+    const parsed = new Date(b.scheduledSlot);
+    if (!Number.isNaN(parsed.getTime())) {
+      dateStr = parsed.toISOString().split('T')[0];
+      if (!timeStr) timeStr = parsed.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    } else if (!timeStr) {
+      timeStr = String(b.scheduledSlot);
+    }
+  }
+  if (!dateStr) {
+    dateStr = b.createdAt ? String(b.createdAt).split('T')[0] : new Date().toISOString().split('T')[0];
+  }
+  if (!timeStr) timeStr = '10:00 AM';
+
+  const snap = b.vehicleSnapshot || {};
+  const vehicleMake = snap.make || b.vehicleId?.make || b.vehicle?.make || '';
+  const vehicleModel = snap.model || b.vehicleId?.model || b.vehicle?.model || b.vehicleModel || 'Vehicle';
+  const regNo = snap.registrationNumber || b.vehicleRegNo || b.vehicleId?.registrationNumber || b.vehicleId?.regNumber || b.vehicle?.regNumber || 'Unregistered';
+  const serviceName =
+    b.serviceName ||
+    b.servicePackage?.serviceName ||
+    (Array.isArray(b.serviceIds) && b.serviceIds.length > 0
+      ? b.serviceIds.map((s) => (typeof s === 'object' ? s.name : s)).join(', ')
+      : 'General Car Service');
+
+  const total = Number(b.totalAmount || b.price || b.baseAmount || 0);
+  const advancePaid = Number(b.advancePaid ?? b.paidAmount ?? 0);
+  const balanceDue = Number(
+    b.balanceDue ?? b.remainingAmount ?? Math.max(0, total - advancePaid)
+  );
 
   return {
     id: b.bookingCode || b._id,
@@ -91,31 +124,38 @@ function normalizeServerBooking(b) {
     vehicleBrand: vehicleMake,
     vehicleModel,
     regNumber: regNo,
-    fuelType: b.vehicleId?.fuelType || 'Petrol',
+    fuelType: snap.fuelType || b.vehicleId?.fuelType || 'Petrol',
     serviceCategory: serviceName,
     serviceName,
-    complaint: b.customerNotes || b.complaint || 'Standard scheduled service',
+    complaint: b.notes || b.customerNotes || b.complaint || 'Standard scheduled service',
     date: dateStr,
     time: timeStr,
     location: b.franchiseId?.garageName || 'Assigned Workshop',
-    deliveryMode: b.deliveryMode || 'shop_visit',
+    deliveryMode: b.serviceMode || b.deliveryMode || 'shop_visit',
     pincode: b.servicePincode || b.franchiseId?.pincode || '',
-    pickupAddress: b.pickupAddress || '',
-    amount: Number(b.totalAmount || b.baseAmount || 0),
-    advancePaid: Number(b.advancePaid ?? b.paidAmount ?? 0),
-    paidAmount: Number(b.paidAmount ?? b.advancePaid ?? 0),
-    balanceDue: Number(b.balanceDue ?? b.remainingAmount ?? Math.max(0, Number(b.totalAmount || b.baseAmount || 0) - Number(b.paidAmount ?? b.advancePaid ?? 0))),
+    pickupAddress: b.serviceAddress || b.pickupAddress || '',
+    amount: total,
+    totalAmount: total,
+    advancePaid,
+    paidAmount: advancePaid,
+    balanceDue,
     paymentStatus: b.paymentStatus || 'Pending',
+    paymentMethod: b.paymentMethod || 'UPI',
     status: mapBookingStatusToFranchiseUi(b.status),
-    rawStatus: b.status || 'pending',
+    rawStatus: b.status || 'booked',
     technicianId: b.assignedTechId?._id || b.assignedTechId || b.technicianId?._id || b.technicianId || '',
     technicianName: b.assignedTechId?.name || b.technicianId?.name || b.technicianName || '',
-    technicianCode: b.assignedTechId?.techCode || b.assignedTechId?.employeeCode || b.technicianId?.techCode || b.technicianCode || '',
+    technicianCode: b.assignedTechId?.employeeCode || b.assignedTechId?.techCode || b.technicianId?.techCode || b.technicianCode || '',
     technicianPhone: b.assignedTechId?.phone || b.technicianId?.phone || b.technicianPhone || '',
     estimates: Array.isArray(b.estimates) ? b.estimates : [],
+    completionPhotos: Array.isArray(b.completionPhotos) ? b.completionPhotos : [],
+    completionNotes: b.completionNotes || '',
+    techPayoutAmount: Number(b.techPayoutAmount || 0),
+    techPayoutStatus: b.techPayoutStatus || 'pending',
     qcStatus: b.qcStatus || 'not_started',
-    qcNotes: b.qcNotes || '',
-    qcChecklist: b.qcChecklist || [],
+    qcNotes: b.serviceSupRemarks || b.qcNotes || '',
+    qcChecklist: b.qcChecklist || {},
+    cancellationReason: b.cancellationReason || '',
     createdAt: b.createdAt,
   };
 }
@@ -133,9 +173,11 @@ function normalizeServerTechnician(u) {
     u.experience ||
     (u.experienceYears !== undefined && u.experienceYears !== null
       ? `${u.experienceYears} yrs`
-      : '4 yrs');
+      : '—');
+  const isOnDuty = u.isOnDuty !== false;
   return {
     id: u._id,
+    _id: u._id,
     code: u.employeeCode || u.techCode || String(u._id).slice(-6).toUpperCase(),
     name: u.name || 'Technician',
     mobile: u.phone || '—',
@@ -145,26 +187,31 @@ function normalizeServerTechnician(u) {
     skills: Array.isArray(u.skills) ? u.skills : [],
     specialization: u.specialization || (Array.isArray(u.skills) && u.skills.length ? u.skills.join(', ') : 'General & Periodic Maintenance'),
     experience: expText,
+    payoutUpiId: u.payoutUpiId || '',
     accountStatus,
     statusReason: u.statusReason || '',
-    availability: accountStatus !== 'active' ? statusLabel : (u.availability || 'Available'),
+    isActive: u.isActive !== false && accountStatus === 'active',
+    isOnDuty,
+    availability: accountStatus !== 'active' ? statusLabel : (isOnDuty ? (u.availability || 'Available') : 'Off Duty'),
     status: statusLabel,
-    rating: u.rating || 4.8,
-    completedJobs: u.completedJobs || 0,
-    assignedJobs: u.assignedJobs || 0,
+    rating: Number(u.rating || 0),
+    completedJobs: Number(u.completedJobs || 0),
+    assignedJobs: Number(u.assignedJobs || 0),
   };
 }
 
 function normalizeServerInventory(item) {
   return {
     id: item._id,
-    name: item.name || item.partName || 'Spare Part',
+    _id: item._id,
+    name: item.productName || item.name || item.partName || 'Spare Part',
     partNo: item.sku || item.partNo || 'SKU-N/A',
     brand: item.brand || 'OEM',
     category: item.category || 'General',
-    qty: Number(item.stock ?? item.qty ?? 0),
+    qty: Number(item.quantity ?? item.stock ?? item.qty ?? 0),
     minQty: Number(item.minStock ?? item.minQty ?? 5),
-    price: Number(item.unitPrice ?? item.price ?? 0),
+    price: Number(item.purchasePrice ?? item.unitPrice ?? item.price ?? 0),
+    unit: item.unit || 'pcs',
     supplier: item.supplier || 'CCCP Procurement Store',
   };
 }
@@ -177,45 +224,86 @@ function normalizeEmergency(e) {
     customerName: e.customerName || 'Customer',
     mobile: e.customerPhone || e.mobile || '—',
     email: e.email || '—',
-    vehicleBrand: e.vehicleBrand || 'Car',
-    vehicleModel: e.vehicleModel || '',
-    regNumber: e.regNumber || '—',
+    vehicleBrand: e.vehicleBrand || '',
+    vehicleModel: e.vehicleModel || 'Vehicle',
+    regNumber: e.vehicleRegNo || e.regNumber || '—',
     vehicleType: e.vehicleType || 'Car',
-    serviceCategory: e.serviceCategory || 'Breakdown Assistance',
-    problemDescription: e.problemDescription || 'Roadside assistance requested.',
-    pickupLocation: e.pickupLocation || e.address || '',
+    serviceCategory: e.issueType || e.serviceCategory || 'Breakdown Assistance',
+    problemDescription: e.notes || e.problemDescription || 'Roadside assistance requested.',
+    pickupLocation: e.locationText || e.pickupLocation || e.address || '',
     destinationLocation: e.destinationLocation || '',
-    fuelType: e.fuelType || '',
-    fuelQuantity: e.fuelQuantity || '',
     locationText: e.locationText || '',
     address: e.locationText || e.address || e.pickupLocation || '',
     district: e.district || '',
     state: e.state || '',
     pincode: e.pincode || '',
-    lat: e.lat || null,
-    lng: e.lng || null,
+    lat: e.latitude ?? e.lat ?? null,
+    lng: e.longitude ?? e.lng ?? null,
     date: dt.toISOString().split('T')[0],
     time: dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
     priority: e.priority || 'High',
-    status: e.status || 'New',
-    technicianId: e.technicianId?._id || e.technicianId || '',
-    technicianName: e.technicianName || e.technicianId?.name || '',
+    status: e.status || 'pending',
+    technicianId: e.assignedTechId?._id || e.assignedTechId || e.technicianId?._id || e.technicianId || '',
+    technicianName: e.assignedTechName || e.assignedTechId?.name || e.technicianName || '',
+    etaMinutes: e.etaMinutes || null,
     rejectReason: e.rejectReason || '',
+  };
+}
+
+function normalizeNotification(n) {
+  const dt = n.createdAt ? new Date(n.createdAt) : new Date();
+  return {
+    id: n._id || n.id,
+    title: n.title || 'Update',
+    message: n.body || n.message || '',
+    date: dt.toISOString().split('T')[0],
+    createdAt: n.createdAt || new Date().toISOString(),
+    read: Boolean(n.isRead ?? n.read),
+    to: n.actionPath ? `/franchise${n.actionPath.startsWith('/') ? '' : '/'}${n.actionPath}`.replace('/franchise/franchise', '/franchise') : '/franchise/dashboard',
+    category: n.category || n.type || 'general',
   };
 }
 
 const INITIAL_DATA = {
   profile: {
-    id: 'fr-01',
-    franchiseId: 'FIC-FR-001',
-    businessName: 'AutoCare Hub Indiranagar',
-    ownerName: 'Vikram Shetty',
-    email: 'franchise@ficcccp.in',
-    mobile: '9000000002',
-    address: '128, 12th Main Road, HAL 2nd Stage, Indiranagar, Bengaluru, Karnataka 560038',
-    gstNumber: '29ABCDE1234F1Z5',
-    bankAccount: 'A/C •••• 7890 (HDFC0000123)',
+    id: '',
+    franchiseId: '',
+    businessName: '',
+    ownerName: '',
+    email: '',
+    mobile: '',
+    phone: '',
+    address: '',
+    city: '',
+    state: '',
+    pincode: '',
+    operatingHours: '',
+    gstNumber: '',
+    bankAccount: '',
+    kycStatus: 'pending',
   },
+  owner: null,
+  garage: null,
+  kpis: {
+    totalBookings: 0,
+    pendingBookings: 0,
+    confirmedBookings: 0,
+    activeJobs: 0,
+    completedJobs: 0,
+    cancelledBookings: 0,
+    totalTechnicians: 0,
+    availableTechnicians: 0,
+    totalServices: 0,
+    emergencyBookings: 0,
+    activeEmergencies: 0,
+    revenue: 0,
+    collectedAmount: 0,
+    pendingPayments: 0,
+    storeOrders: 0,
+    pendingStoreOrders: 0,
+  },
+  reports: null,
+  services: [],
   technicians: [],
   bookings: [],
   jobs: [],
@@ -227,22 +315,12 @@ const INITIAL_DATA = {
   settlements: [],
   storeProducts: [],
   storeOrders: [],
-  expenses: [
-    { id: 'EXP-01', title: 'Workshop Rent (Current Month)', category: 'Rent', amount: 45000, date: '2026-12-01' },
-    { id: 'EXP-02', title: 'OEM Lubricants & Filters Restock', category: 'Inventory', amount: 16800, date: '2026-12-04' },
-    { id: 'EXP-03', title: 'Electricity & Compressed Air', category: 'Utilities', amount: 8200, date: '2026-12-05' },
-  ],
-  reviews: [
-    { id: 'REV-01', customer: 'Sneha Reddy', service: 'Wheel Alignment', technician: 'Karthik Gowda', rating: 5, comment: 'Quick and accurate alignment, steering feels great!', date: '2026-12-06', reply: '' },
-    { id: 'REV-02', customer: 'Aarav Sharma', service: 'General Car Service', technician: 'Ramesh Kumar', rating: 4, comment: 'Transparent estimate and timely updates.', date: '2026-11-22', reply: 'Thank you for choosing Indiranagar Hub!' },
-  ],
+  expenses: [],
+  reviews: [],
   notifications: [],
-  centres: [
-    { id: 'CTR-01', name: 'AutoCare Hub Indiranagar', city: 'Bengaluru', capacity: '6 Bays', hours: '8:00 AM – 8:00 PM', status: 'Active' },
-  ],
-  tickets: [
-    { id: 'TKT-101', subject: 'POS Terminal Sync Delay', priority: 'Medium', status: 'Open', date: '2026-12-07' },
-  ],
+  unreadNotifications: 0,
+  centres: [],
+  tickets: [],
 };
 
 const FranchiseContext = createContext(null);
@@ -260,6 +338,7 @@ export function FranchiseProvider({ children }) {
   const [authUser, setAuthUser] = useState(null);
   const [loadingLive, setLoadingLive] = useState(false);
   const [data, setData] = useState(INITIAL_DATA);
+  const refreshTimerRef = useRef(null);
 
   const authFetch = useCallback(
     async (url, options = {}) => {
@@ -285,18 +364,35 @@ export function FranchiseProvider({ children }) {
     if (!authToken) return;
     setLoadingLive(true);
     try {
-      const [bookingsRaw, staffRaw, invRaw, emgRaw, settlementsRaw, storeProdRaw, storeOrdersRaw] =
-        await Promise.all([
-          authFetch('/api/v1/bookings').catch(() => []),
-          authFetch('/api/v1/admin/staff').catch(() => []),
-          authFetch('/api/v1/franchise/inventory').catch(() => []),
-          authFetch('/api/v1/emergency-bookings').catch(() => []),
-          authFetch('/api/v1/admin/settlements').catch(() => []),
-          authFetch('/api/v1/store/products').catch(() => []),
-          authFetch('/api/v1/store/orders').catch(() => []),
-        ]);
+      const [
+        bookingsRaw,
+        staffRaw,
+        invRaw,
+        emgRaw,
+        settlementsRaw,
+        storeProdRaw,
+        storeOrdersRaw,
+        servicesRaw,
+        notifRaw,
+        dashboardRaw,
+        reportsRaw,
+      ] = await Promise.all([
+        authFetch('/api/v1/bookings').catch(() => []),
+        authFetch('/api/v1/admin/staff').catch(() => []),
+        authFetch('/api/v1/franchise/inventory').catch(() => []),
+        authFetch('/api/v1/emergency-bookings').catch(() => []),
+        authFetch('/api/v1/admin/settlements').catch(() => []),
+        authFetch('/api/v1/store/products').catch(() => []),
+        authFetch('/api/v1/store/orders').catch(() => []),
+        authFetch('/api/v1/services/franchise').catch(() => null),
+        authFetch('/api/v1/notifications').catch(() => null),
+        authFetch('/api/v1/franchise/dashboard').catch(() => null),
+        authFetch('/api/v1/franchise/reports').catch(() => null),
+      ]);
 
-      const bookingsList = Array.isArray(bookingsRaw) ? bookingsRaw : (bookingsRaw?.bookings || []);
+      const bookingsList = Array.isArray(bookingsRaw)
+        ? bookingsRaw
+        : (bookingsRaw?.bookings || dashboardRaw?.bookings || []);
       const bookings = bookingsList.map(normalizeServerBooking);
       const jobs = bookings.map((b) => {
         const meta = mapBookingStatusToJobUi(b.rawStatus);
@@ -323,7 +419,8 @@ export function FranchiseProvider({ children }) {
         };
       });
 
-      const technicians = (Array.isArray(staffRaw) ? staffRaw : [])
+      const staffList = Array.isArray(staffRaw) ? staffRaw : (dashboardRaw?.staff || []);
+      const technicians = staffList
         .filter((u) => u.role === 'technician')
         .map((u) => {
           const t = normalizeServerTechnician(u);
@@ -336,6 +433,17 @@ export function FranchiseProvider({ children }) {
       const inventory = (Array.isArray(invRaw) ? invRaw : []).map(normalizeServerInventory);
       const emergencyBookings = (Array.isArray(emgRaw) ? emgRaw : []).map(normalizeEmergency);
       const settlements = Array.isArray(settlementsRaw) ? settlementsRaw : [];
+      const storeProducts = Array.isArray(storeProdRaw) ? storeProdRaw : [];
+      const storeOrders = Array.isArray(storeOrdersRaw) ? storeOrdersRaw : [];
+      const services = Array.isArray(servicesRaw?.services) ? servicesRaw.services : [];
+
+      const notifItems = Array.isArray(notifRaw?.items)
+        ? notifRaw.items.map(normalizeNotification)
+        : (Array.isArray(notifRaw) ? notifRaw.map(normalizeNotification) : []);
+      const unreadNotifications =
+        typeof notifRaw?.unreadCount === 'number'
+          ? notifRaw.unreadCount
+          : notifItems.filter((n) => !n.read).length;
 
       const invoices = bookings.map((b) => {
         const subtotal = b.amount || 0;
@@ -348,47 +456,51 @@ export function FranchiseProvider({ children }) {
           subtotal,
           gst,
           total: subtotal + gst,
-          status: ['delivered', 'completed'].includes(b.rawStatus) ? 'Paid' : 'Pending',
+          status: ['delivered', 'completed'].includes(b.rawStatus) || String(b.paymentStatus).toUpperCase() === 'PAID' ? 'Paid' : b.advancePaid > 0 ? 'Partial' : 'Pending',
           date: b.date,
-          method: ['delivered', 'completed'].includes(b.rawStatus) ? 'UPI / Online' : 'Pending',
+          method: b.paymentMethod || 'UPI / Online',
         };
       });
 
-      const liveNotifications = [
-        ...emergencyBookings
-          .filter((e) => e.status === 'New')
-          .map((e) => ({
-            id: `N-EMG-${e.id}`,
-            title: `Roadside Emergency: ${e.serviceCategory}`,
-            message: `${e.customerName} (${e.regNumber}) needs assistance near ${e.address || e.pincode}.`,
-            date: e.date,
-            read: false,
-            to: '/franchise/emergency-bookings',
-          })),
-        ...bookings
-          .filter((b) => ['pending', 'confirmed'].includes(b.rawStatus))
-          .map((b) => ({
-            id: `N-BK-${b.id}`,
-            title: 'Incoming Service Booking',
-            message: `${b.id} — ${b.customerName} (${b.vehicleBrand} ${b.vehicleModel}) for ${b.serviceCategory}.`,
-            date: b.date,
-            read: false,
-            to: '/franchise/bookings',
-          })),
-        ...inventory
-          .filter((p) => p.qty <= p.minQty)
-          .map((p) => ({
-            id: `N-INV-${p.id}`,
-            title: 'Low Stock Alert',
-            message: `${p.name} has only ${p.qty} units left (min ${p.minQty}).`,
-            date: new Date().toISOString().split('T')[0],
-            read: false,
-            to: '/franchise/inventory',
-          })),
-      ];
+      const franchiseDoc = dashboardRaw?.franchise || servicesRaw?.franchise || null;
+      const kpis = dashboardRaw?.kpis || {
+        totalBookings: bookings.length,
+        pendingBookings: bookings.filter((b) => ['awaiting_payment', 'booked', 'pending'].includes(b.rawStatus)).length,
+        confirmedBookings: bookings.filter((b) => b.rawStatus === 'confirmed').length,
+        activeJobs: bookings.filter((b) => ['assigned', 'accepted', 'in_progress', 'qc_pending', 'rework_required'].includes(b.rawStatus)).length,
+        completedJobs: bookings.filter((b) => ['completed', 'delivered'].includes(b.rawStatus)).length,
+        cancelledBookings: bookings.filter((b) => b.rawStatus === 'cancelled').length,
+        totalTechnicians: technicians.length,
+        availableTechnicians: technicians.filter((t) => t.isActive && t.isOnDuty).length,
+        totalServices: services.length,
+        emergencyBookings: emergencyBookings.length,
+        activeEmergencies: emergencyBookings.filter((e) => !['resolved', 'completed', 'cancelled'].includes(String(e.status).toLowerCase())).length,
+        revenue: bookings.reduce((s, b) => (b.rawStatus === 'cancelled' ? s : s + Number(b.amount || 0)), 0),
+        collectedAmount: bookings.reduce((s, b) => s + Number(b.advancePaid || 0), 0),
+        pendingPayments: bookings.reduce((s, b) => (b.rawStatus === 'cancelled' ? s : s + Number(b.balanceDue || 0)), 0),
+        storeOrders: storeOrders.length,
+        pendingStoreOrders: storeOrders.filter((o) => ['pending_verification', 'pending', 'processing'].includes(o.status)).length,
+      };
 
       setData((prev) => ({
         ...prev,
+        garage: franchiseDoc || prev.garage,
+        profile: franchiseDoc ? buildProfileFromAuth(authUser, franchiseDoc, prev.profile) : prev.profile,
+        centres: franchiseDoc
+          ? [
+              {
+                id: franchiseDoc.franchiseCode || franchiseDoc._id,
+                name: franchiseDoc.garageName,
+                city: franchiseDoc.city || '',
+                capacity: `${franchiseDoc.serviceBays || 4} Bays`,
+                hours: franchiseDoc.operatingHours || franchiseDoc.hours || '8:30 AM – 8:00 PM',
+                status: franchiseDoc.isActive === false ? 'Inactive' : 'Active',
+              },
+            ]
+          : prev.centres,
+        kpis,
+        reports: reportsRaw || prev.reports,
+        services,
         bookings,
         jobs,
         technicians,
@@ -396,14 +508,64 @@ export function FranchiseProvider({ children }) {
         emergencyBookings,
         invoices,
         settlements,
-        storeProducts: Array.isArray(storeProdRaw) ? storeProdRaw : prev.storeProducts,
-        storeOrders: Array.isArray(storeOrdersRaw) ? storeOrdersRaw : prev.storeOrders,
-        notifications: liveNotifications.length > 0 ? liveNotifications : prev.notifications,
+        storeProducts,
+        storeOrders,
+        notifications: notifItems,
+        unreadNotifications,
       }));
     } finally {
       setLoadingLive(false);
     }
-  }, [authToken, authFetch]);
+  }, [authToken, authFetch, authUser]);
+
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      refreshLiveData();
+    }, 300);
+  }, [refreshLiveData]);
+
+  // Real-time WebSocket subscription
+  useEffect(() => {
+    if (!authToken) {
+      franchiseRealtime.disconnect();
+      return;
+    }
+    franchiseRealtime.connect(authToken);
+    const events = [
+      'booking:created',
+      'booking:accepted',
+      'booking:rejected',
+      'booking:cancelled',
+      'booking:updated',
+      'job:assigned',
+      'job:reassigned',
+      'job:accepted',
+      'job:started',
+      'job:completed',
+      'emergency:created',
+      'emergency:assigned',
+      'emergency:updated',
+      'service:updated',
+      'inventory:updated',
+      'order:created',
+      'order:updated',
+      'payment:completed',
+      'payment:updated',
+      'payout:updated',
+      'franchise:updated',
+      'technician:updated',
+      'notification:created',
+    ];
+    const unsubs = events.map((ev) => franchiseRealtime.subscribe(ev, () => scheduleRefresh()));
+    const unsubResync = franchiseRealtime.onResync(() => scheduleRefresh());
+
+    return () => {
+      unsubs.forEach((u) => u());
+      unsubResync();
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    };
+  }, [authToken, scheduleRefresh]);
 
   useEffect(() => {
     if (!authToken) {
@@ -420,7 +582,7 @@ export function FranchiseProvider({ children }) {
         const user = body?.data?.user;
         const franchise = body?.data?.franchise;
         const liveStatus = franchise?.kycStatus || user?.kycStatus;
-        if (!ok || !body?.success || user?.role !== 'franchise_owner' || liveStatus !== 'verified') {
+        if (!ok || !body?.success || user?.role !== 'franchise_owner' || (liveStatus && liveStatus !== 'verified')) {
           try {
             sessionStorage.removeItem(SESSION_TOKEN_KEY);
           } catch {
@@ -435,16 +597,18 @@ export function FranchiseProvider({ children }) {
         setIsAuth(true);
         setData((prev) => ({
           ...prev,
+          owner: user,
+          garage: franchise || prev.garage,
           profile: buildProfileFromAuth(user, franchise, prev.profile),
           centres: franchise
             ? [
                 {
                   id: franchise.franchiseCode || franchise._id,
                   name: franchise.garageName,
-                  city: franchise.city || 'Bengaluru',
+                  city: franchise.city || '',
                   capacity: `${franchise.serviceBays || 4} Bays`,
-                  hours: '8:00 AM – 8:00 PM',
-                  status: 'Active',
+                  hours: franchise.operatingHours || franchise.hours || '8:30 AM – 8:00 PM',
+                  status: franchise.isActive === false ? 'Inactive' : 'Active',
                 },
               ]
             : prev.centres,
@@ -484,11 +648,14 @@ export function FranchiseProvider({ children }) {
     setIsAuth(true);
     setData((prev) => ({
       ...prev,
+      owner: user,
+      garage: franchise || prev.garage,
       profile: buildProfileFromAuth(user, franchise, prev.profile),
     }));
   };
 
   const logout = () => {
+    franchiseRealtime.disconnect();
     try {
       localStorage.removeItem(AUTH_KEY);
       sessionStorage.removeItem(SESSION_TOKEN_KEY);
@@ -501,33 +668,56 @@ export function FranchiseProvider({ children }) {
     setData(INITIAL_DATA);
   };
 
+  const acceptBooking = async (bookingId) => {
+    const target = data.bookings.find((b) => b.id === bookingId || b.backendId === bookingId);
+    const backendId = target?.backendId || bookingId;
+    const res = await authFetch(`/api/v1/bookings/${backendId}/franchise-accept`, {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    });
+    await refreshLiveData();
+    return res;
+  };
+
+  const rejectBooking = async (bookingId, reason) => {
+    const target = data.bookings.find((b) => b.id === bookingId || b.backendId === bookingId);
+    const backendId = target?.backendId || bookingId;
+    const res = await authFetch(`/api/v1/bookings/${backendId}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ reason }),
+    });
+    await refreshLiveData();
+    return res;
+  };
+
   const updateBooking = async (id, patch) => {
     const target = data.bookings.find((b) => b.id === id || b.backendId === id);
     const backendId = target?.backendId || id;
-    try {
-      if (patch.technicianId) {
-        await authFetch(`/api/v1/bookings/${backendId}/assign`, {
-          method: 'PATCH',
-          body: JSON.stringify({ technicianId: patch.technicianId }),
-        });
-        await refreshLiveData();
-        return;
-      }
-      if (patch.status === 'Completed' || patch.rawStatus === 'delivered') {
-        await authFetch(`/api/v1/bookings/${backendId}/deliver`, {
-          method: 'PATCH',
-          body: JSON.stringify({}),
-        });
-        await refreshLiveData();
-        return;
-      }
-    } catch (err) {
-      console.error('Booking update error:', err);
+    if (patch.technicianId) {
+      await authFetch(`/api/v1/bookings/${backendId}/assign`, {
+        method: 'PATCH',
+        body: JSON.stringify({ technicianId: patch.technicianId }),
+      });
+      await refreshLiveData();
+      return;
     }
-    setData((prev) => ({
-      ...prev,
-      bookings: prev.bookings.map((b) => (b.id === id || b.backendId === id ? { ...b, ...patch } : b)),
-    }));
+    if (patch.status === 'Confirmed' || patch.rawStatus === 'confirmed') {
+      await acceptBooking(backendId);
+      return;
+    }
+    if (patch.status === 'Cancelled' && (patch.rejectReason || patch.reason)) {
+      await rejectBooking(backendId, patch.rejectReason || patch.reason);
+      return;
+    }
+    if (patch.status === 'Completed' || patch.rawStatus === 'delivered') {
+      await authFetch(`/api/v1/bookings/${backendId}/deliver`, {
+        method: 'PATCH',
+        body: JSON.stringify({}),
+      });
+      await refreshLiveData();
+      return;
+    }
+    await refreshLiveData();
   };
 
   const deliverBooking = async (bookingId) => {
@@ -543,16 +733,12 @@ export function FranchiseProvider({ children }) {
   const updateJob = async (id, patch) => {
     const target = data.jobs.find((j) => j.id === id || j.backendId === id);
     if (target?.backendId && (patch.status === 'Closed' || patch.rawStatus === 'delivered')) {
-      try {
-        await authFetch(`/api/v1/bookings/${target.backendId}/deliver`, {
-          method: 'PATCH',
-          body: JSON.stringify({}),
-        });
-        await refreshLiveData();
-        return;
-      } catch (err) {
-        console.error('Deliver job error:', err);
-      }
+      await authFetch(`/api/v1/bookings/${target.backendId}/deliver`, {
+        method: 'PATCH',
+        body: JSON.stringify({}),
+      });
+      await refreshLiveData();
+      return;
     }
     setData((prev) => ({
       ...prev,
@@ -568,7 +754,9 @@ export function FranchiseProvider({ children }) {
       password: tech.password || 'Password@123',
       role: 'technician',
       specialization: tech.specialization,
-      experience: tech.experience,
+      experienceYears: Number.parseInt(tech.experience, 10) || 0,
+      skills: Array.isArray(tech.skills) ? tech.skills : tech.specialization ? [tech.specialization] : [],
+      payoutUpiId: tech.payoutUpiId || '',
     };
     const created = await authFetch('/api/v1/admin/staff', {
       method: 'POST',
@@ -578,11 +766,13 @@ export function FranchiseProvider({ children }) {
     return created;
   };
 
-  const updateTechnician = (id, patch) => {
-    setData((prev) => ({
-      ...prev,
-      technicians: prev.technicians.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-    }));
+  const updateTechnician = async (id, patch) => {
+    const updated = await authFetch(`/api/v1/admin/staff/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    await refreshLiveData();
+    return updated;
   };
 
   const updateTechnicianStatus = async (id, action, reason = '') => {
@@ -594,18 +784,30 @@ export function FranchiseProvider({ children }) {
     return res;
   };
 
+  const updateCenterProfile = async (patch) => {
+    const updated = await authFetch('/api/v1/franchise/center', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+    await refreshLiveData();
+    return updated;
+  };
+
   const addPart = async (part) => {
     await authFetch('/api/v1/franchise/inventory', {
       method: 'POST',
       body: JSON.stringify({
+        productName: part.name,
         name: part.name,
         sku: part.partNo,
         brand: part.brand || 'OEM',
         category: part.category || 'General',
+        quantity: Number(part.qty || 0),
         stock: Number(part.qty || 0),
         minStock: Number(part.minQty || 5),
         unitPrice: Number(part.price || 0),
-        supplier: part.supplier || 'Metro Spares',
+        purchasePrice: Number(part.price || 0),
+        supplier: part.supplier || 'FIC Central Supply',
       }),
     });
     await refreshLiveData();
@@ -617,6 +819,8 @@ export function FranchiseProvider({ children }) {
       body: JSON.stringify({
         stock: patch.qty !== undefined ? Number(patch.qty) : undefined,
         unitPrice: patch.price !== undefined ? Number(patch.price) : undefined,
+        minStock: patch.minQty !== undefined ? Number(patch.minQty) : undefined,
+        delta: patch.delta,
       }),
     });
     await refreshLiveData();
@@ -632,12 +836,13 @@ export function FranchiseProvider({ children }) {
     await refreshLiveData();
   };
 
-  const placeStoreOrder = async (items) => {
-    await authFetch('/api/v1/store/orders', {
+  const placeStoreOrder = async (items, paymentRef) => {
+    const res = await authFetch('/api/v1/store/orders', {
       method: 'POST',
-      body: JSON.stringify({ items }),
+      body: JSON.stringify({ items, paymentRef }),
     });
     await refreshLiveData();
+    return res;
   };
 
   const updatePartsRequest = (id, status) => {
@@ -675,18 +880,22 @@ export function FranchiseProvider({ children }) {
     }));
   };
 
-  const markNotificationRead = (id) => {
+  const markNotificationRead = async (id) => {
     setData((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+      unreadNotifications: Math.max(0, prev.notifications.filter((n) => !n.read && n.id !== id).length),
     }));
+    await authFetch(`/api/v1/notifications/${id}/read`, { method: 'PATCH' }).catch(() => {});
   };
 
-  const markAllNotificationsRead = () => {
+  const markAllNotificationsRead = async () => {
     setData((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+      unreadNotifications: 0,
     }));
+    await authFetch('/api/v1/notifications/read-all', { method: 'PATCH' }).catch(() => {});
   };
 
   const updateProfile = async (patch) => {
@@ -698,6 +907,7 @@ export function FranchiseProvider({ children }) {
     setAuthUser(updatedUser);
     setData((prev) => ({
       ...prev,
+      owner: updatedUser,
       profile: {
         ...prev.profile,
         ownerName: updatedUser.name || prev.profile.ownerName,
@@ -731,17 +941,21 @@ export function FranchiseProvider({ children }) {
       value={{
         isAuth,
         authUser,
+        authToken,
         loadingLive,
         login,
         logout,
         refreshLiveData,
         data,
+        acceptBooking,
+        rejectBooking,
         updateBooking,
         deliverBooking,
         updateJob,
         addTechnician,
         updateTechnician,
         updateTechnicianStatus,
+        updateCenterProfile,
         addPart,
         updatePart,
         updateEmergencyBooking,
@@ -763,6 +977,4 @@ export function FranchiseProvider({ children }) {
   );
 }
 
-export function useFranchise() {
-  return useContext(FranchiseContext);
-}
+export const useFranchise = () => useContext(FranchiseContext);

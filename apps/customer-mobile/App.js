@@ -1,9 +1,49 @@
-import React, { useState, useEffect } from 'react';
-import { SafeAreaView, View, Text, TouchableOpacity, StyleSheet, StatusBar, BackHandler, Modal, Image, PermissionsAndroid, Platform } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+  SafeAreaView,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  StatusBar,
+  BackHandler,
+  Modal,
+  Image,
+  PermissionsAndroid,
+  Platform,
+  AppState,
+  Alert,
+} from 'react-native';
 import { Home, Wrench, Car, Calendar, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { initPushNotifications } from './src/services/pushNotificationService';
+import {
+  loadStoredSession,
+  saveStoredSession,
+  clearStoredSession,
+  setOnUnauthorized,
+  loginApi,
+  registerApi,
+  getCurrentUserApi,
+  updateProfileApi,
+  fetchServices,
+  fetchServiceCenters,
+  fetchVehiclesApi,
+  addVehicleApi,
+  updateVehicleApi,
+  deleteVehicleApi,
+  fetchBookingsApi,
+  payRemainingApi,
+  cancelBookingApi,
+  createEmergencyApi,
+  fetchInsuranceLeadsApi,
+  createInsuranceLeadApi,
+  fetchNotificationsApi,
+  markNotificationReadApi,
+  fetchMyMemberships,
+} from './src/services/api';
+import { realtimeClient } from './src/services/realtime';
 import {
   SplashScreen,
   LoginScreen,
@@ -36,6 +76,24 @@ import {
   SafetyTipsScreen,
 } from './src/screens/ProfileAndSupportScreens';
 
+const MAIN_SCREENS = ['Home', 'Services', 'MyVehicle', 'Bookings', 'Profile', 'Login'];
+
+function normalizeUserPayload(raw) {
+  if (!raw) return null;
+  const id = String(raw._id || raw.id || '');
+  return {
+    ...raw,
+    id,
+    _id: id,
+    name: raw.name || 'Customer',
+    email: raw.email || '',
+    phone: raw.phone || raw.mobile || '',
+    mobile: raw.mobile || raw.phone || '',
+    pinCode: raw.pinCode || raw.pincode || '',
+    pincode: raw.pincode || raw.pinCode || '',
+  };
+}
+
 function AppContent() {
   const { theme } = useTheme();
   const [screen, setScreen] = useState('Splash');
@@ -53,57 +111,33 @@ function AppContent() {
   const [selectedCenterForBooking, setSelectedCenterForBooking] = useState(null);
   const [editingPolicy, setEditingPolicy] = useState(null);
   const [selectedPolicy, setSelectedPolicy] = useState(null);
-  const [insurancePolicies, setInsurancePolicies] = useState([
-    {
-      id: 'ins-1',
-      vehicleId: 'v1',
-      vehicleReg: 'KA 01 AB 1234',
-      vehicleModel: 'Hyundai Creta SX',
-      provider: 'CCCP Protect',
-      policyNumber: 'POL-2026-7890',
-      insuranceType: 'Comprehensive',
-      startDate: '2026-01-01',
-      expiryDate: '2027-01-01',
-      premium: '12500',
-    },
-  ]);
-  const [vehicles, setVehicles] = useState([
-    {
-      id: 'v1',
-      reg: 'KA 01 AB 1234',
-      brand: 'Hyundai',
-      model: 'Creta SX',
-      type: 'SUV',
-      fuel: 'Petrol',
-      year: '2023',
-      color: 'Polar White',
-      isDefault: true,
-    },
-    {
-      id: 'v2',
-      reg: 'KA 05 MN 9876',
-      brand: 'Maruti',
-      model: 'Swift ZXI',
-      type: 'Hatchback',
-      fuel: 'Petrol',
-      year: '2021',
-      color: 'Metallic Silver',
-      isDefault: false,
-    },
-  ]);
 
-  const MAIN_SCREENS = ['Home', 'Services', 'MyVehicle', 'Bookings', 'Profile', 'Login'];
+  const [services, setServices] = useState([]);
+  const [centers, setCenters] = useState([]);
+  const [insurancePolicies, setInsurancePolicies] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [myMemberships, setMyMemberships] = useState([]);
 
-  const navigate = (nextScreen, resetHistory = false) => {
-    if (resetHistory) {
-      setHistory([]);
-    } else if (screen !== nextScreen) {
-      setHistory((prev) => [...prev, screen]);
-    }
-    setScreen(nextScreen);
-  };
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
-  const goBack = () => {
+  const navigate = useCallback(
+    (nextScreen, resetHistory = false) => {
+      if (resetHistory) {
+        setHistory([]);
+      } else if (screen !== nextScreen) {
+        setHistory((prev) => [...prev, screen]);
+      }
+      setScreen(nextScreen);
+    },
+    [screen]
+  );
+
+  const goBack = useCallback(() => {
     if (history.length > 0) {
       const prev = history[history.length - 1];
       setHistory((h) => h.slice(0, -1));
@@ -111,7 +145,151 @@ function AppContent() {
       return true;
     }
     return false;
-  };
+  }, [history]);
+
+  const refreshPublicData = useCallback(async () => {
+    const [srvs, ctrs] = await Promise.allSettled([fetchServices(), fetchServiceCenters()]);
+    if (srvs.status === 'fulfilled') setServices(srvs.value);
+    if (ctrs.status === 'fulfilled') setCenters(ctrs.value);
+  }, []);
+
+  const refreshCustomerData = useCallback(async () => {
+    const [vRes, bRes, iRes, nRes, mRes] = await Promise.allSettled([
+      fetchVehiclesApi(),
+      fetchBookingsApi(),
+      fetchInsuranceLeadsApi(),
+      fetchNotificationsApi(),
+      fetchMyMemberships(),
+    ]);
+    if (vRes.status === 'fulfilled') setVehicles(vRes.value);
+    if (bRes.status === 'fulfilled') setBookings(bRes.value);
+    if (iRes.status === 'fulfilled') setInsurancePolicies(iRes.value);
+    if (nRes.status === 'fulfilled') setNotifications(nRes.value);
+    if (mRes.status === 'fulfilled') setMyMemberships(mRes.value);
+  }, []);
+
+  const refreshAll = useCallback(async () => {
+    await refreshPublicData();
+    if (userRef.current) {
+      await refreshCustomerData();
+    }
+  }, [refreshPublicData, refreshCustomerData]);
+
+  const handleLogout = useCallback(async () => {
+    await clearStoredSession();
+    realtimeClient.disconnect();
+    setUser(null);
+    setVehicles([]);
+    setBookings([]);
+    setInsurancePolicies([]);
+    setNotifications([]);
+    setMyMemberships([]);
+    setScreen('Login');
+    setHistory([]);
+  }, []);
+
+  // Unauthorized session handler
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      if (userRef.current) {
+        handleLogout();
+      }
+    });
+    return () => setOnUnauthorized(null);
+  }, [handleLogout]);
+
+  // Restore session & load initial live catalog
+  useEffect(() => {
+    let mounted = true;
+    refreshPublicData();
+    loadStoredSession().then(async ({ token, user: storedUser }) => {
+      if (!mounted) return;
+      if (token) {
+        try {
+          const meRes = await getCurrentUserApi();
+          const me = normalizeUserPayload(meRes?.data?.user || meRes?.data || storedUser);
+          if (mounted && me) {
+            setUser(me);
+            userRef.current = me;
+            await saveStoredSession(token, me);
+            realtimeClient.connect(token);
+            refreshCustomerData();
+          }
+        } catch {
+          await clearStoredSession();
+        }
+      } else {
+        realtimeClient.connect(null);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [refreshPublicData, refreshCustomerData]);
+
+  // Real-time WebSocket event subscriptions
+  useEffect(() => {
+    const unsubs = [
+      realtimeClient.subscribe('service:updated', () => {
+        fetchServices().then(setServices).catch(() => {});
+      }),
+      realtimeClient.subscribe('center:updated', () => {
+        fetchServiceCenters().then(setCenters).catch(() => {});
+      }),
+      realtimeClient.subscribe('vehicle:updated', () => {
+        if (userRef.current) fetchVehiclesApi().then(setVehicles).catch(() => {});
+      }),
+      realtimeClient.subscribe('booking:created', () => {
+        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
+      }),
+      realtimeClient.subscribe('booking:updated', () => {
+        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
+      }),
+      realtimeClient.subscribe('payment:updated', () => {
+        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
+      }),
+      realtimeClient.subscribe('estimate:created', () => {
+        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
+      }),
+      realtimeClient.subscribe('estimate:updated', () => {
+        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
+      }),
+      realtimeClient.subscribe('emergency:created', () => {
+        if (userRef.current) fetchNotificationsApi().then(setNotifications).catch(() => {});
+      }),
+      realtimeClient.subscribe('emergency:updated', () => {
+        if (userRef.current) fetchNotificationsApi().then(setNotifications).catch(() => {});
+      }),
+      realtimeClient.subscribe('insurance:updated', () => {
+        if (userRef.current) fetchInsuranceLeadsApi().then(setInsurancePolicies).catch(() => {});
+      }),
+      realtimeClient.subscribe('membership:updated', () => {
+        if (userRef.current) fetchMyMemberships().then(setMyMemberships).catch(() => {});
+      }),
+      realtimeClient.subscribe('notification:created', () => {
+        if (userRef.current) fetchNotificationsApi().then(setNotifications).catch(() => {});
+      }),
+      realtimeClient.onResync(() => {
+        refreshAll();
+      }),
+    ];
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [refreshAll]);
+
+  // Foreground resync when returning to app
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshAll();
+        if (userRef.current && !realtimeClient.connected) {
+          realtimeClient.reconnect();
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [refreshAll]);
 
   useEffect(() => {
     let cleanup = () => {};
@@ -121,7 +299,7 @@ function AppContent() {
       if (typeof fn === 'function') cleanup = fn;
     });
     return () => cleanup();
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -146,13 +324,140 @@ function AppContent() {
     if (Platform.OS === 'android' && Platform.Version >= 33) {
       PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
     }
-    const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
+    return () => subscription.remove();
+  }, [screen, history, drawerOpen, goBack]);
+
+  const handleLoginSubmit = async ({ identifier, mobile, password }) => {
+    const res = await loginApi(identifier || mobile, password);
+    const token = res?.data?.token || res?.token;
+    const rawUser = res?.data?.user || res?.user;
+    if (!token || !rawUser) {
+      throw new Error(res?.message || 'Login failed. Please check your credentials.');
+    }
+    const normalized = normalizeUserPayload(rawUser);
+    await saveStoredSession(token, normalized);
+    setUser(normalized);
+    userRef.current = normalized;
+    realtimeClient.updateToken(token);
+    await refreshAll();
+    navigate('Home', true);
+  };
+
+  const handleRegisterSubmit = async (payload) => {
+    const res = await registerApi(payload);
+    const token = res?.data?.token || res?.token;
+    const rawUser = res?.data?.user || res?.user;
+    if (token && rawUser) {
+      const normalized = normalizeUserPayload(rawUser);
+      await saveStoredSession(token, normalized);
+      setUser(normalized);
+      userRef.current = normalized;
+      realtimeClient.updateToken(token);
+      await refreshAll();
+      navigate('Home', true);
+      return;
+    }
+    navigate('Login', true);
+  };
+
+  const handleSaveVehicle = async (saved) => {
+    const exists = saved?.id && vehicles.some((item) => item.id === saved.id || item._id === saved.id);
+    if (exists) {
+      await updateVehicleApi(saved._id || saved.id, saved);
+    } else {
+      await addVehicleApi(saved);
+    }
+    const updated = await fetchVehiclesApi();
+    setVehicles(updated);
+    return updated.find((v) => v.reg === String(saved.reg || '').toUpperCase()) || updated[0] || saved;
+  };
+
+  const handleDeleteVehicle = async (id) => {
+    try {
+      await deleteVehicleApi(id);
+      const updated = await fetchVehiclesApi();
+      setVehicles(updated);
+    } catch (err) {
+      Alert.alert('Delete Failed', err?.message || 'Unable to delete vehicle.');
+    }
+  };
+
+  const handleSetDefaultVehicle = async (id) => {
+    try {
+      await updateVehicleApi(id, { isDefault: true });
+      const updated = await fetchVehiclesApi();
+      setVehicles(updated);
+    } catch (err) {
+      Alert.alert('Update Failed', err?.message || 'Unable to set default vehicle.');
+    }
+  };
+
+  const handlePayBalance = async (bookingId, method, txnId) => {
+    const res = await payRemainingApi(bookingId, {
+      paymentMethod: method,
+      transactionId: txnId,
+    });
+    if (!res?.success) {
+      throw new Error(res?.message || 'Payment verification failed.');
+    }
+    const updated = await fetchBookingsApi();
+    setBookings(updated);
+  };
+
+  const handleCancelBooking = async (bookingId) => {
+    const res = await cancelBookingApi(bookingId, 'Cancelled by customer');
+    if (!res?.success) {
+      throw new Error(res?.message || 'Unable to cancel booking.');
+    }
+    const updated = await fetchBookingsApi();
+    setBookings(updated);
+  };
+
+  const handleUpdateProfile = async (updatedUser) => {
+    const res = await updateProfileApi(updatedUser);
+    const nextUser = normalizeUserPayload(res?.data?.user || res?.data || updatedUser);
+    setUser(nextUser);
+    userRef.current = nextUser;
+    const { token } = await loadStoredSession();
+    if (token) {
+      await saveStoredSession(token, nextUser);
+    }
+  };
+
+  const handleSaveInsurance = async (policyData) => {
+    const payload = {
+      customerName: user?.name || '',
+      customerPhone: user?.phone || user?.mobile || '',
+      customerEmail: user?.email || '',
+      vehicleId: policyData.vehicleId,
+      vehicleRegNo: policyData.vehicleReg,
+      vehicleModel: policyData.vehicleModel,
+      provider: policyData.provider,
+      policyNumber: policyData.policyNumber,
+      insuranceType: policyData.insuranceType,
+      startDate: policyData.startDate,
+      expiryDate: policyData.expiryDate,
+      quotedPremium: Number(policyData.premium || 0),
+    };
+    const res = await createInsuranceLeadApi(payload);
+    if (!res?.success) {
+      throw new Error(res?.message || 'Unable to save insurance policy.');
+    }
+    const updated = await fetchInsuranceLeadsApi();
+    setInsurancePolicies(updated);
+  };
+
+  const handleMarkNotificationRead = async (id) => {
+    setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, read: true } : item)));
+    try {
+      await markNotificationReadApi(id);
+    } catch {
+      // ignore transient network failure; next sync will reconcile
+    }
+  };
 
   const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
+    handleMarkNotificationRead(n.id);
     if (n.type === 'emergency') {
       navigate('LiveTracking');
     } else if (n.type === 'booking' || n.type === 'done') {
@@ -170,98 +475,28 @@ function AppContent() {
     }
   };
 
-  return () => subscription.remove();
-  }, [screen, history, drawerOpen]);
-
-  const [bookings, setBookings] = useState([
-    {
-      id: 'CCCP12345',
-      service: 'Towing Service',
-      date: 'Dec 09, 2026',
-      time: '10:30 AM',
-      eta: 'On the Way • ETA 12 min',
-      status: 'Active',
-    },
-    {
-      id: 'CCCP12344',
-      service: 'Fuel Delivery',
-      date: 'Dec 08, 2026',
-      time: '04:25 PM',
-      eta: 'Delivered',
-      status: 'Completed',
-    },
-  ]);
-
-  const [notifications, setNotifications] = useState([
-    { id: 'n1', type: 'emergency', title: 'Emergency Assistance', message: 'Nearby technician is on the way.', time: '2 min ago', read: false },
-    { id: 'n2', type: 'booking', title: 'Booking Confirmed', message: 'Your booking #CCCP12345 has been confirmed.', time: '1 hour ago', read: false },
-    { id: 'n3', type: 'done', title: 'Service Completed', message: 'Your service has been completed successfully.', time: '1 day ago', read: true },
-    { id: 'n4', type: 'offer', title: 'Special Offer', message: 'Get 20% off on next service!', time: '2 days ago', read: true },
-  ]);
+  const insuranceStatus =
+    insurancePolicies.length > 0
+      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
+      : 'Not Available';
+  void insuranceStatus;
+  void myMemberships;
 
   if (screen === 'Splash') {
-    const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
-
-  const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
-    if (n.type === 'emergency') {
-      navigate('LiveTracking');
-    } else if (n.type === 'booking' || n.type === 'done') {
-      navigate('Bookings', true);
-    } else if (n.type === 'insurance') {
-      navigate('Insurance');
-    } else if (n.type === 'vehicle') {
-      navigate('MyVehicle', true);
-    } else if (n.type === 'offer') {
-      navigate('OffersRewards');
-    } else if (n.type === 'profile') {
-      navigate('Profile', true);
-    } else {
-      navigate('HelpSupport');
-    }
-  };
-
-  return (
+    return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
-        <SplashScreen onContinue={() => setScreen('Login')} />
+        <SplashScreen onContinue={() => setScreen(user ? 'Home' : 'Login')} />
       </>
     );
   }
 
   if (screen === 'Register') {
-    const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
-
-  const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
-    if (n.type === 'emergency') {
-      navigate('LiveTracking');
-    } else if (n.type === 'booking' || n.type === 'done') {
-      navigate('Bookings', true);
-    } else if (n.type === 'insurance') {
-      navigate('Insurance');
-    } else if (n.type === 'vehicle') {
-      navigate('MyVehicle', true);
-    } else if (n.type === 'offer') {
-      navigate('OffersRewards');
-    } else if (n.type === 'profile') {
-      navigate('Profile', true);
-    } else {
-      navigate('HelpSupport');
-    }
-  };
-
-  return (
+    return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <RegisterScreen
-          onRegisterSuccess={() => navigate('Login', true)}
+          onRegisterSuccess={handleRegisterSubmit}
           onLoginPress={() => goBack() || navigate('Login', true)}
         />
       </>
@@ -269,31 +504,7 @@ function AppContent() {
   }
 
   if (screen === 'ForgotPassword') {
-    const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
-
-  const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
-    if (n.type === 'emergency') {
-      navigate('LiveTracking');
-    } else if (n.type === 'booking' || n.type === 'done') {
-      navigate('Bookings', true);
-    } else if (n.type === 'insurance') {
-      navigate('Insurance');
-    } else if (n.type === 'vehicle') {
-      navigate('MyVehicle', true);
-    } else if (n.type === 'offer') {
-      navigate('OffersRewards');
-    } else if (n.type === 'profile') {
-      navigate('Profile', true);
-    } else {
-      navigate('HelpSupport');
-    }
-  };
-
-  return (
+    return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <ForgotPasswordScreen
@@ -308,31 +519,7 @@ function AppContent() {
   }
 
   if (screen === 'OtpVerify') {
-    const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
-
-  const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
-    if (n.type === 'emergency') {
-      navigate('LiveTracking');
-    } else if (n.type === 'booking' || n.type === 'done') {
-      navigate('Bookings', true);
-    } else if (n.type === 'insurance') {
-      navigate('Insurance');
-    } else if (n.type === 'vehicle') {
-      navigate('MyVehicle', true);
-    } else if (n.type === 'offer') {
-      navigate('OffersRewards');
-    } else if (n.type === 'profile') {
-      navigate('Profile', true);
-    } else {
-      navigate('HelpSupport');
-    }
-  };
-
-  return (
+    return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <OtpVerificationScreen
@@ -345,31 +532,7 @@ function AppContent() {
   }
 
   if (screen === 'ResetPassword') {
-    const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
-
-  const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
-    if (n.type === 'emergency') {
-      navigate('LiveTracking');
-    } else if (n.type === 'booking' || n.type === 'done') {
-      navigate('Bookings', true);
-    } else if (n.type === 'insurance') {
-      navigate('Insurance');
-    } else if (n.type === 'vehicle') {
-      navigate('MyVehicle', true);
-    } else if (n.type === 'offer') {
-      navigate('OffersRewards');
-    } else if (n.type === 'profile') {
-      navigate('Profile', true);
-    } else {
-      navigate('HelpSupport');
-    }
-  };
-
-  return (
+    return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <ResetPasswordScreen
@@ -381,38 +544,11 @@ function AppContent() {
   }
 
   if (screen === 'Login' || !user) {
-    const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
-
-  const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
-    if (n.type === 'emergency') {
-      navigate('LiveTracking');
-    } else if (n.type === 'booking' || n.type === 'done') {
-      navigate('Bookings', true);
-    } else if (n.type === 'insurance') {
-      navigate('Insurance');
-    } else if (n.type === 'vehicle') {
-      navigate('MyVehicle', true);
-    } else if (n.type === 'offer') {
-      navigate('OffersRewards');
-    } else if (n.type === 'profile') {
-      navigate('Profile', true);
-    } else {
-      navigate('HelpSupport');
-    }
-  };
-
-  return (
+    return (
       <>
         <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
         <LoginScreen
-          onLogin={(u) => {
-            setUser(u);
-            navigate('Home', true);
-          }}
+          onLogin={handleLoginSubmit}
           onRegisterPress={() => navigate('Register')}
           onForgotPasswordPress={() => navigate('ForgotPassword')}
         />
@@ -422,31 +558,10 @@ function AppContent() {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const activeBooking = bookings.find((b) => b.status === 'Active');
-  const showBottomNav = Boolean(user) && !drawerOpen && !['Splash', 'Login', 'Register', 'ForgotPassword', 'OtpVerify', 'ResetPassword'].includes(screen);
-
-  const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
-
-  const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
-    if (n.type === 'emergency') {
-      navigate('LiveTracking');
-    } else if (n.type === 'booking' || n.type === 'done') {
-      navigate('Bookings', true);
-    } else if (n.type === 'insurance') {
-      navigate('Insurance');
-    } else if (n.type === 'vehicle') {
-      navigate('MyVehicle', true);
-    } else if (n.type === 'offer') {
-      navigate('OffersRewards');
-    } else if (n.type === 'profile') {
-      navigate('Profile', true);
-    } else {
-      navigate('HelpSupport');
-    }
-  };
+  const showBottomNav =
+    Boolean(user) &&
+    !drawerOpen &&
+    !['Splash', 'Login', 'Register', 'ForgotPassword', 'OtpVerify', 'ResetPassword'].includes(screen);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.background }]}>
@@ -460,6 +575,7 @@ function AppContent() {
             activeBooking={activeBooking}
             bookings={bookings}
             vehicles={vehicles}
+            centers={centers}
             insuranceCount={insurancePolicies.length}
             openEmergencyTick={openEmergencyTick}
             onNavigate={(next) => navigate(next === 'OffersRewards' ? 'Insurance' : next)}
@@ -474,6 +590,7 @@ function AppContent() {
         )}
         {screen === 'Services' && (
           <ServicesCatalogScreen
+            services={services}
             onBack={() => navigate('Home', true)}
             onViewDetails={(srv) => {
               setSelectedServiceForDetails(srv);
@@ -508,26 +625,20 @@ function AppContent() {
             vehicles={vehicles}
             initialService={selectedServiceForBooking}
             initialCenter={selectedCenterForBooking}
-            onAddVehicle={(v) => setVehicles((prev) => [v, ...prev])}
+            onAddVehicle={handleSaveVehicle}
             onBack={() => goBack() || navigate('Home', true)}
-            onConfirm={(booking) => {
-              setBookings((prev) => [
-                {
-                  id: booking.id,
-                  service: booking.serviceName,
-                  date: booking.date,
-                  time: booking.time,
-                  eta: `Confirmed • ${booking.centerName || 'Service Center'}`,
-                  status: 'Active',
-                },
-                ...prev,
-              ]);
+            onConfirm={async () => {
+              const updated = await fetchBookingsApi().catch(() => null);
+              if (updated) setBookings(updated);
             }}
             onViewBookings={() => navigate('Bookings', true)}
           />
         )}
         {screen === 'LiveTracking' && (
-          <LiveTrackingScreen onBack={() => goBack() || navigate('Home', true)} />
+          <LiveTrackingScreen
+            activeBooking={activeBooking}
+            onBack={() => goBack() || navigate('Home', true)}
+          />
         )}
         {screen === 'Bookings' && (
           <MyBookingsScreen
@@ -535,26 +646,14 @@ function AppContent() {
             onBack={() => navigate('Home', true)}
             onTrack={() => navigate('LiveTracking')}
             onBookAgain={() => navigate('Services')}
-            onCancelBooking={(bookingId) =>
-              setBookings((prev) =>
-                prev.map((b) =>
-                  b.id === bookingId ? { ...b, status: 'Cancelled', bookingStatus: 'Cancelled' } : b
-                )
-              )
-            }
-            onPayBalance={(bookingId, method, txnId) =>
-              setBookings((prev) =>
-                prev.map((b) =>
-                  b.id === bookingId
-                    ? { ...b, paymentStatus: 'Fully Paid', remainingAmount: 0, balanceMethod: method, balanceTxnId: txnId }
-                    : b
-                )
-              )
-            }
+            onCancelBooking={handleCancelBooking}
+            onPayBalance={handlePayBalance}
           />
         )}
         {screen === 'ServiceCenters' && (
           <ServiceCentersScreen
+            centers={centers}
+            services={services}
             selectedService={selectedServiceForCenters}
             onBack={() => goBack() || navigate('Home', true)}
             onBookService={(center, srv) => {
@@ -576,34 +675,16 @@ function AppContent() {
               setEditingVehicle(v);
               navigate('AddVehicle');
             }}
-            onDeleteVehicle={(id) =>
-              setVehicles((prev) => {
-                const next = prev.filter((item) => item.id !== id);
-                if (next.length > 0 && !next.some((item) => item.isDefault)) {
-                  next[0] = { ...next[0], isDefault: true };
-                }
-                return next;
-              })
-            }
-            onSetDefault={(id) =>
-              setVehicles((prev) =>
-                prev.map((item) => ({ ...item, isDefault: item.id === id }))
-              )
-            }
+            onDeleteVehicle={handleDeleteVehicle}
+            onSetDefault={handleSetDefaultVehicle}
           />
         )}
         {screen === 'AddVehicle' && (
           <AddVehicleScreen
             initialVehicle={editingVehicle}
             onBack={() => goBack() || navigate('MyVehicle', true)}
-            onSave={(saved) => {
-              setVehicles((prev) => {
-                const exists = prev.some((item) => item.id === saved.id);
-                if (exists) {
-                  return prev.map((item) => (item.id === saved.id ? saved : item));
-                }
-                return [{ ...saved, isDefault: prev.length === 0 }, ...prev];
-              });
+            onSave={async (saved) => {
+              await handleSaveVehicle(saved);
               setEditingVehicle(null);
               goBack() || navigate('MyVehicle', true);
             }}
@@ -613,9 +694,7 @@ function AppContent() {
           <NotificationsScreen
             notifications={notifications}
             onBack={() => goBack() || navigate('Home', true)}
-            onMarkRead={(id) =>
-              setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
-            }
+            onMarkRead={handleMarkNotificationRead}
             onNotificationPress={handleNotificationPress}
           />
         )}
@@ -638,11 +717,8 @@ function AppContent() {
             vehicles={vehicles}
             initialPolicy={editingPolicy}
             onBack={() => goBack() || navigate('Insurance')}
-            onSave={(saved) => {
-              setInsurancePolicies((prev) => {
-                const exists = prev.some((item) => item.id === saved.id);
-                return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
-              });
+            onSave={async (saved) => {
+              await handleSaveInsurance(saved);
               setEditingPolicy(null);
               goBack() || navigate('Insurance');
             }}
@@ -677,8 +753,8 @@ function AppContent() {
           <EditProfileScreen
             user={user}
             onBack={() => goBack() || navigate('Profile', true)}
-            onSave={(updatedUser) => {
-              setUser(updatedUser);
+            onSave={async (updatedUser) => {
+              await handleUpdateProfile(updatedUser);
               goBack() || navigate('Profile', true);
             }}
           />
@@ -704,6 +780,11 @@ function AppContent() {
             vehicles={vehicles}
             onBack={() => goBack() || navigate('Home', true)}
             onTrack={() => navigate('LiveTracking')}
+            onSubmitEmergency={async (payload) => {
+              const res = await createEmergencyApi(payload);
+              fetchNotificationsApi().then(setNotifications).catch(() => {});
+              return res?.data || res;
+            }}
           />
         )}
         {screen === 'OffersRewards' && <OffersRewardsScreen onBack={() => goBack() || navigate('Home', true)} />}
@@ -721,31 +802,7 @@ function AppContent() {
           ].map((t) => {
             const Icon = t.icon;
             const active = screen === t.id;
-            const insuranceStatus =
-    insurancePolicies.length > 0
-      ? getInsuranceStatusInfo(insurancePolicies[0].expiryDate).status
-      : 'Not Available';
-
-  const handleNotificationPress = (n) => {
-    setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)));
-    if (n.type === 'emergency') {
-      navigate('LiveTracking');
-    } else if (n.type === 'booking' || n.type === 'done') {
-      navigate('Bookings', true);
-    } else if (n.type === 'insurance') {
-      navigate('Insurance');
-    } else if (n.type === 'vehicle') {
-      navigate('MyVehicle', true);
-    } else if (n.type === 'offer') {
-      navigate('OffersRewards');
-    } else if (n.type === 'profile') {
-      navigate('Profile', true);
-    } else {
-      navigate('HelpSupport');
-    }
-  };
-
-  return (
+            return (
               <TouchableOpacity
                 key={t.id}
                 style={[styles.navItem, active && styles.navItemActive]}
@@ -799,8 +856,7 @@ function AppContent() {
                 style={styles.modalConfirmBtn}
                 onPress={() => {
                   setLogoutModalVisible(false);
-                  setUser(null);
-                  navigate('Login', true);
+                  handleLogout();
                 }}
               >
                 <Text style={styles.modalConfirmText}>Logout</Text>

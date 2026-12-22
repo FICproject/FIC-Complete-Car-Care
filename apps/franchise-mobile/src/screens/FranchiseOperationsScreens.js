@@ -3,14 +3,23 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet, TextInput, Alert 
 import { Search, Users, Wallet, CheckCircle2, Phone } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
 
-export function FranchiseBookingsScreen({ bookings, onAssignTech }) {
+export function FranchiseBookingsScreen({ bookings = [], onAcceptBooking, onRejectBooking, onAssignTech }) {
   const [filter, setFilter] = useState('All');
   const [search, setSearch] = useState('');
 
   const filtered = bookings.filter((b) => {
-    const matchTab = filter === 'All' || b.status === filter;
+    const matchTab =
+      filter === 'All' ||
+      b.status === filter ||
+      (filter === 'Pending' && b.status === 'Confirmed') ||
+      (filter === 'In Progress' && (b.status === 'Assigned' || b.status === 'QC Pending'));
     const q = search.trim().toLowerCase();
-    const matchQ = !q || b.id.toLowerCase().includes(q) || b.service.toLowerCase().includes(q) || b.customer.toLowerCase().includes(q);
+    const matchQ =
+      !q ||
+      (b.id || '').toLowerCase().includes(q) ||
+      (b.service || '').toLowerCase().includes(q) ||
+      (b.customer || '').toLowerCase().includes(q) ||
+      (b.vehicle || '').toLowerCase().includes(q);
     return matchTab && matchQ;
   });
 
@@ -48,31 +57,66 @@ export function FranchiseBookingsScreen({ bookings, onAssignTech }) {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        {filtered.map((b) => (
-          <View key={b.id} style={styles.card}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>#{b.id} • {b.service}</Text>
-                <Text style={styles.cardSub}>{b.customer} • {b.vehicle}</Text>
-              </View>
-              <Text style={styles.amount}>₹{b.amount}</Text>
-            </View>
-            <View style={styles.cardFooter}>
-              <Text style={styles.cardSub}>Tech: {b.technician || 'Unassigned'}</Text>
-              {!b.technician && (
-                <TouchableOpacity style={styles.assignBtn} onPress={() => onAssignTech(b.id)}>
-                  <Text style={styles.assignBtnText}>Assign Tech</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+        {filtered.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.cardSub}>No bookings found for this filter.</Text>
           </View>
-        ))}
+        ) : (
+          filtered.map((b) => {
+            const targetId = b.backendId || b.id;
+            const isPendingDecision =
+              ['booked', 'pending', 'awaiting_payment'].includes(b.rawStatus) || b.status === 'Pending';
+            const canAssign =
+              !b.technician &&
+              !['cancelled', 'completed', 'delivered', 'qc_approved'].includes(b.rawStatus);
+            return (
+              <View key={targetId} style={styles.card}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>#{b.id} • {b.service}</Text>
+                    <Text style={styles.cardSub}>{b.customer} • {b.vehicle}</Text>
+                    <Text style={styles.cardSub}>
+                      {b.status}{b.scheduledDate ? ` • ${b.scheduledDate}` : ''}{b.timeSlot ? ` • ${b.timeSlot}` : ''}
+                    </Text>
+                  </View>
+                  <Text style={styles.amount}>₹{b.amount}</Text>
+                </View>
+                <View style={styles.cardFooter}>
+                  <Text style={styles.cardSub}>Tech: {b.technician || 'Unassigned'}</Text>
+                  <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                    {isPendingDecision && onAcceptBooking ? (
+                      <TouchableOpacity
+                        style={[styles.assignBtn, { backgroundColor: COLORS.success }]}
+                        onPress={() => onAcceptBooking(targetId, b.id)}
+                      >
+                        <Text style={styles.assignBtnText}>Accept</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    {isPendingDecision && onRejectBooking ? (
+                      <TouchableOpacity
+                        style={[styles.assignBtn, { backgroundColor: COLORS.emergency }]}
+                        onPress={() => onRejectBooking(targetId, b.id)}
+                      >
+                        <Text style={styles.assignBtnText}>Reject</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    {canAssign && onAssignTech ? (
+                      <TouchableOpacity style={styles.assignBtn} onPress={() => onAssignTech(targetId, b.id)}>
+                        <Text style={styles.assignBtnText}>Assign Tech</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+            );
+          })
+        )}
       </ScrollView>
     </View>
   );
 }
 
-export function FranchiseTechniciansScreen({ technicians, onToggleTech }) {
+export function FranchiseTechniciansScreen({ technicians = [], onToggleTech }) {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -80,38 +124,66 @@ export function FranchiseTechniciansScreen({ technicians, onToggleTech }) {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
-        {technicians.map((t) => (
-          <View key={t.id} style={styles.card}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={styles.techAvatar}>
-                <Users size={20} color={COLORS.primary} strokeWidth={1.9} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>{t.name}</Text>
-                <Text style={styles.cardSub}>{t.skills} • Rating {t.rating}</Text>
-              </View>
-              <TouchableOpacity
-                style={[styles.statusPill, { backgroundColor: t.available ? '#ECFDF5' : '#FEF2F2' }]}
-                onPress={() => onToggleTech(t.id)}
-              >
-                <Text style={{ fontSize: 11, fontWeight: '800', color: t.available ? COLORS.success : COLORS.emergency }}>
-                  {t.available ? 'Online' : 'Offline'}
-                </Text>
-              </TouchableOpacity>
-            </View>
+        {technicians.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.cardSub}>No technicians assigned to this franchise center yet.</Text>
           </View>
-        ))}
+        ) : (
+          technicians.map((t) => (
+            <View key={t.id} style={styles.card}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={styles.techAvatar}>
+                  <Users size={20} color={COLORS.primary} strokeWidth={1.9} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>{t.name}</Text>
+                  <Text style={styles.cardSub}>{t.skills} • Rating {t.rating}</Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.statusPill, { backgroundColor: t.available ? '#ECFDF5' : '#FEF2F2' }]}
+                  onPress={() => onToggleTech && onToggleTech(t.id, !t.available)}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: t.available ? COLORS.success : COLORS.emergency }}>
+                    {t.available ? 'Online' : 'Offline'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))
+        )}
       </ScrollView>
     </View>
   );
 }
 
-export function FranchiseRevenueScreen() {
-  const txns = [
-    { id: 'INV8821', service: 'Periodic Maintenance', date: 'Today', amount: '3,999' },
-    { id: 'INV8820', service: 'General Car Service', date: 'Yesterday', amount: '2,499' },
-    { id: 'INV8819', service: 'Battery Replacement', date: 'Dec 09', amount: '4,499' },
-  ];
+export function FranchiseRevenueScreen({ dashboardKpis = null, bookings = [], settlements = [] }) {
+  const computedRevenue =
+    dashboardKpis?.revenue !== undefined
+      ? Number(dashboardKpis.revenue || 0)
+      : bookings
+          .filter((b) => ['completed', 'delivered', 'qc_approved'].includes(b.rawStatus) || b.status === 'Completed')
+          .reduce((sum, b) => sum + Number(b.totalAmount || 0), 0);
+
+  const txns =
+    settlements.length > 0
+      ? settlements.map((s) => ({
+          id: s.settlementCode || s.referenceId || s._id,
+          service: s.description || s.type || 'Franchise Settlement',
+          date: s.createdAt
+            ? new Date(s.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+            : 'Recent',
+          amount: Number(s.netAmount ?? s.amount ?? 0).toLocaleString('en-IN'),
+          status: s.status || 'Settled',
+        }))
+      : bookings
+          .filter((b) => ['completed', 'delivered', 'qc_approved'].includes(b.rawStatus) || b.status === 'Completed')
+          .map((b) => ({
+            id: b.id,
+            service: b.service,
+            date: b.scheduledDate || 'Completed',
+            amount: Number(b.totalAmount || 0).toLocaleString('en-IN'),
+            status: b.paymentStatus || 'Settled',
+          }));
 
   return (
     <View style={styles.container}>
@@ -124,26 +196,34 @@ export function FranchiseRevenueScreen() {
           <Wallet size={28} color={COLORS.white} strokeWidth={1.9} />
           <View>
             <Text style={{ color: '#FED7AA', fontSize: 12, fontWeight: '700' }}>Monthly Center Revenue</Text>
-            <Text style={{ color: COLORS.white, fontSize: 28, fontWeight: '900' }}>₹1,42,800</Text>
+            <Text style={{ color: COLORS.white, fontSize: 28, fontWeight: '900' }}>
+              ₹{computedRevenue.toLocaleString('en-IN')}
+            </Text>
           </View>
         </View>
 
         <Text style={styles.sectionTitle}>Recent Settlements</Text>
-        {txns.map((t) => (
-          <View key={t.id} style={[styles.card, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
-            <View>
-              <Text style={styles.cardTitle}>{t.service}</Text>
-              <Text style={styles.cardSub}>#{t.id} • {t.date}</Text>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ fontSize: 15, fontWeight: '900', color: COLORS.success }}>+₹{t.amount}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <CheckCircle2 size={12} color={COLORS.success} strokeWidth={2} />
-                <Text style={{ fontSize: 11, color: COLORS.success, fontWeight: '700' }}>Settled</Text>
+        {txns.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={styles.cardSub}>No settled transactions recorded yet.</Text>
+          </View>
+        ) : (
+          txns.map((t) => (
+            <View key={t.id} style={[styles.card, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{t.service}</Text>
+                <Text style={styles.cardSub}>#{t.id} • {t.date}</Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: COLORS.success }}>+₹{t.amount}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <CheckCircle2 size={12} color={COLORS.success} strokeWidth={2} />
+                  <Text style={{ fontSize: 11, color: COLORS.success, fontWeight: '700' }}>{t.status}</Text>
+                </View>
               </View>
             </View>
-          </View>
-        ))}
+          ))
+        )}
       </ScrollView>
     </View>
   );

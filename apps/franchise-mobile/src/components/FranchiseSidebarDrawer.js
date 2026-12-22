@@ -41,7 +41,7 @@ const MENU_ITEMS = [
   { id: 'Inventory', label: 'Franchise Store', icon: ShoppingBag, target: 'Inventory' },
   { id: 'Finance', label: 'Finance', icon: Wallet, target: 'Revenue' },
   { id: 'Reports', label: 'Reports & Analytics', icon: BarChart2, target: 'Reports' },
-  { id: 'Notifications', label: 'Notifications', icon: Bell, target: 'Notifications', badge: 2 },
+  { id: 'Notifications', label: 'Notifications', icon: Bell, target: 'Notifications' },
   { id: 'Profile', label: 'Profile', icon: User, target: 'Profile' },
   { id: 'Settings', label: 'Settings', icon: Settings, target: 'Settings' },
 ];
@@ -49,6 +49,7 @@ const MENU_ITEMS = [
 export default function FranchiseSidebarDrawer({
   visible,
   user,
+  unreadCount = 0,
   activeScreen,
   onClose,
   onSelectScreen,
@@ -84,9 +85,9 @@ export default function FranchiseSidebarDrawer({
             <Image source={{ uri: 'franchise_app_logo' }} style={styles.logo} />
             <View style={{ flex: 1 }}>
               <Text style={styles.brandName} numberOfLines={1}>
-                {user?.franchiseName || 'CCCP Hub - Indiranagar'}
+                {user?.shopName || user?.franchiseName || 'CCCP Service Center'}
               </Text>
-              <Text style={styles.brandCity}>{user?.city || 'Bengaluru'}</Text>
+              <Text style={styles.brandCity}>{user?.city || ''}</Text>
             </View>
           </View>
           <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -119,9 +120,9 @@ export default function FranchiseSidebarDrawer({
                     {item.label}
                   </Text>
                 </View>
-                {item.badge ? (
+                {item.id === 'Notifications' && unreadCount > 0 ? (
                   <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{item.badge}</Text>
+                    <Text style={styles.badgeText}>{unreadCount}</Text>
                   </View>
                 ) : null}
               </TouchableOpacity>

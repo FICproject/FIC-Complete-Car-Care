@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { techRealtime } from '../services/realtime';
 
 const SESSION_TOKEN_KEY = 'cccp_tech_session_v2';
 
@@ -17,76 +18,224 @@ function mapRawStatusToTechStatus(raw) {
     pending: 'Assigned',
     confirmed: 'Assigned',
     assigned: 'Assigned',
+    accepted: 'Accepted',
+    dispatched: 'Assigned',
     in_progress: 'In Progress',
     qc_pending: 'Pending Verification',
+    rework_required: 'In Progress',
     qc_rejected: 'In Progress',
     qc_approved: 'QC Approved',
     delivered: 'Completed',
     completed: 'Completed',
+    resolved: 'Completed',
     cancelled: 'Cancelled',
   };
-  return map[raw] || raw || 'Assigned';
+  return map[String(raw || '').toLowerCase()] || raw || 'Assigned';
 }
 
-function normalizeServerJob(b) {
-  const scheduled = b.scheduledSlot ? new Date(b.scheduledSlot) : null;
+function normalizeServerJob(b, estimateMap = new Map()) {
+  const scheduledStr = b.scheduledDate || (b.scheduledSlot ? String(b.scheduledSlot).split('T')[0] : '');
+  const timeSlot = b.timeSlot || '';
   const appointment =
-    scheduled && !Number.isNaN(scheduled.getTime())
-      ? `${scheduled.toISOString().split('T')[0]} ${scheduled.toLocaleTimeString('en-IN', {
-          hour: '2-digit',
-          minute: '2-digit',
-        })}`
-      : 'Scheduled Slot';
+    scheduledStr && timeSlot
+      ? `${scheduledStr} • ${timeSlot}`
+      : b.scheduledSlot
+      ? new Date(b.scheduledSlot).toLocaleString('en-IN')
+      : scheduledStr || 'Scheduled Slot';
 
-  const make = b.vehicleId?.make || 'Car';
-  const model = b.vehicleId?.model || '';
-  const reg = b.vehicleId?.regNumber || 'N/A';
-  const vehicle = `${make} ${model} (${reg})`.trim();
-  const category =
-    Array.isArray(b.serviceIds) && b.serviceIds.length > 0
-      ? b.serviceIds.map((s) => (typeof s === 'object' ? s.name : s)).join(', ')
-      : b.serviceName || 'General Car Service';
+  const snap = b.vehicleSnapshot || b.vehicleId || {};
+  const make = snap.make || '';
+  const model = snap.model || '';
+  const reg = snap.registrationNumber || snap.regNumber || '';
+  const vehicle = `${make} ${model}`.trim() ? `${`${make} ${model}`.trim()}${reg ? ` (${reg})` : ''}` : reg || 'Vehicle';
+
+  let category = b.serviceName || b.servicePackage?.serviceName || '';
+  if (!category && Array.isArray(b.services) && b.services.length > 0) {
+    category = b.services.map((s) => (typeof s === 'object' ? s.serviceName || s.name : s)).filter(Boolean).join(', ');
+  }
+  if (!category && Array.isArray(b.serviceIds) && b.serviceIds.length > 0) {
+    category = b.serviceIds.map((s) => (typeof s === 'object' ? s.name : s)).filter(Boolean).join(', ');
+  }
+  if (!category) category = 'General Car Service';
+
+  const estimatesForJob = estimateMap.get(String(b._id)) || (Array.isArray(b.estimates) ? b.estimates : []);
 
   return {
     id: b.bookingCode || b._id,
     backendId: b._id,
+    isEmergency: false,
     requestId: b.bookingCode || b._id,
-    customerName: b.customerId?.name || 'Customer',
-    customerPhone: b.customerId?.phone || '—',
-    customerEmail: b.customerId?.email || '—',
+    customerName: b.customerId?.name || b.customerName || 'Customer',
+    customerPhone: b.customerId?.phone || b.customerPhone || '',
+    customerEmail: b.customerId?.email || '',
     vehicle,
     vehicleMakeModel: `${make} ${model}`.trim(),
     vehicleReg: reg,
     category,
-    problem: b.customerNotes || 'Standard scheduled maintenance.',
-    address: b.pickupAddress || b.franchiseId?.address || b.franchiseId?.garageName || 'Assigned Workshop Bay',
-    deliveryMode: b.deliveryMode || 'shop_visit',
+    problem: b.customerNotes || b.notes || 'Standard scheduled maintenance.',
+    address: b.serviceAddress || b.pickupAddress || b.franchiseId?.address || b.franchiseId?.garageName || '',
+    franchiseName: b.franchiseId?.garageName || '',
+    deliveryMode: b.serviceMode || b.deliveryMode || 'shop_visit',
     pincode: b.servicePincode || b.franchiseId?.pincode || '',
+    latitude: b.completionLocation?.latitude ?? b.franchiseId?.latitude ?? null,
+    longitude: b.completionLocation?.longitude ?? b.franchiseId?.longitude ?? null,
+    scheduledDate: scheduledStr,
+    timeSlot,
     appointment,
     supervisor: 'Service Supervisor (QC Desk)',
-    estimatedAmount: Number(b.totalAmount || b.baseAmount || 0),
+    estimatedAmount: Number(b.totalAmount || b.price || b.baseAmount || 0),
+    techPayoutAmount: Number(b.techPayoutAmount || 0),
+    techPayoutStatus: b.techPayoutStatus || 'pending',
+    paymentStatus: b.paymentStatus || 'UNPAID',
     priority: 'High',
-    instructions: 'Follow standard CCCP checklist & upload QC notes before submission.',
+    instructions: b.serviceSupRemarks || 'Follow standard CCCP checklist & capture completion verification.',
     status: mapRawStatusToTechStatus(b.status),
     rawStatus: b.status || 'assigned',
-    qcStatus: b.qcStatus || 'not_started',
-    qcNotes: b.qcNotes || '',
-    estimates: Array.isArray(b.estimates) ? b.estimates : [],
-    inspectionNotes: b.qcNotes || '',
+    qcStatus: b.qcStatus || (b.status === 'qc_pending' ? 'pending' : b.status === 'completed' ? 'approved' : 'not_started'),
+    qcNotes: b.completionNotes || b.qcNotes || '',
+    estimates: estimatesForJob.map((e) => ({
+      _id: e._id,
+      description: e.description || e.lineItems?.[0]?.label || e.items?.[0]?.name || 'Extra work',
+      reason: e.notes || '',
+      amount: Number(e.totalAmount || e.amount || 0),
+      status: e.customerDecision || e.status || 'pending',
+    })),
+    acceptedAt: b.acceptedAt || null,
+    startedAt: b.startedAt || null,
+    completedAt: b.completedAt || null,
+    afterPhotoUrl: b.afterPhotoUrl || '',
+    completionPhotos: Array.isArray(b.completionPhotos) ? b.completionPhotos : [],
+    completionLocation: b.completionLocation || null,
+    inspectionNotes: b.qcNotes || b.completionNotes || '',
     diagnosis: '',
-    workPerformed: '',
-    completionNotes: '',
+    workPerformed: b.completionNotes || '',
+    completionNotes: b.completionNotes || '',
     partsUsed: [],
-    beforeImages: [],
-    afterImages: [],
+    beforeImages: b.beforePhotoUrl ? [b.beforePhotoUrl] : [],
+    afterImages: Array.isArray(b.completionPhotos) && b.completionPhotos.length > 0 ? b.completionPhotos : (b.afterPhotoUrl ? [b.afterPhotoUrl] : []),
     customerConfirmed: ['delivered', 'completed'].includes(b.status),
     history: [
       {
-        time: b.createdAt ? new Date(b.createdAt).toLocaleString('en-IN') : 'Recent',
-        action: `Booking ${b.bookingCode || b._id} assigned (${mapRawStatusToTechStatus(b.status)})`,
+        time: b.createdAt ? new Date(b.createdAt).toLocaleString('en-IN') : '',
+        action: `Booking ${b.bookingCode || b._id} (${mapRawStatusToTechStatus(b.status)})`,
         by: 'Franchise Desk',
       },
     ],
+  };
+}
+
+function normalizeEmergencyJob(e) {
+  return {
+    id: e.ticketCode || e._id,
+    backendId: e._id,
+    isEmergency: true,
+    requestId: e.ticketCode || e._id,
+    customerName: e.customerName || 'Customer',
+    customerPhone: e.customerPhone || '',
+    customerEmail: '',
+    vehicle: `${e.vehicleModel || 'Vehicle'}${e.vehicleRegNo ? ` (${e.vehicleRegNo})` : ''}`,
+    vehicleMakeModel: e.vehicleModel || '',
+    vehicleReg: e.vehicleRegNo || '',
+    category: `Emergency: ${e.issueType || 'Roadside Assistance'}`,
+    issueType: e.issueType || 'Roadside Assistance',
+    problem: e.notes || `Roadside assistance required: ${e.issueType || 'Breakdown'}`,
+    address: e.locationText || '',
+    franchiseName: e.franchiseId?.garageName || '',
+    deliveryMode: 'doorstep',
+    pincode: e.pincode || '',
+    latitude: e.latitude ?? e.completionLocation?.latitude ?? null,
+    longitude: e.longitude ?? e.completionLocation?.longitude ?? null,
+    scheduledDate: e.createdAt ? String(e.createdAt).split('T')[0] : '',
+    timeSlot: e.etaMinutes ? `ETA ${e.etaMinutes} min` : 'Immediate',
+    appointment: e.createdAt ? new Date(e.createdAt).toLocaleString('en-IN') : 'Immediate',
+    estimatedAmount: 0,
+    techPayoutAmount: 0,
+    techPayoutStatus: 'pending',
+    paymentStatus: 'EMERGENCY',
+    priority: 'Critical',
+    instructions: 'Navigate to customer location immediately and resolve roadside issue.',
+    status: mapRawStatusToTechStatus(e.status),
+    rawStatus: e.status || 'dispatched',
+    qcStatus: e.status === 'resolved' ? 'approved' : 'not_started',
+    qcNotes: e.completionNotes || '',
+    estimates: [],
+    acceptedAt: e.acceptedAt || null,
+    startedAt: e.createdAt || null,
+    completedAt: e.completedAt || null,
+    completionPhotos: Array.isArray(e.completionPhotos) ? e.completionPhotos : [],
+    completionLocation: e.completionLocation || null,
+    completionNotes: e.completionNotes || '',
+    customerConfirmed: e.status === 'resolved',
+    history: [
+      {
+        time: e.createdAt ? new Date(e.createdAt).toLocaleString('en-IN') : '',
+        action: `Emergency Ticket ${e.ticketCode || e._id} (${mapRawStatusToTechStatus(e.status)})`,
+        by: 'SOS Dispatch',
+      },
+    ],
+  };
+}
+
+function normalizeNotification(n) {
+  return {
+    id: n._id || n.id,
+    _id: n._id || n.id,
+    title: n.title || 'Update',
+    message: n.body || n.message || '',
+    category: n.category || '',
+    link: n.actionPath || '',
+    time: n.createdAt ? new Date(n.createdAt).toLocaleString('en-IN') : '',
+    read: Boolean(n.isRead),
+  };
+}
+
+function mapUserToTechnician(user, franchise = null) {
+  return {
+    id: user.employeeCode || user.techCode || user._id || '',
+    backendId: user._id || '',
+    name: user.name || '',
+    mobile: user.phone || '',
+    altMobile: user.altPhone || '',
+    email: user.email || '',
+    dob: user.dob || '',
+    gender: user.gender || '',
+    address: user.address || '',
+    city: user.city || '',
+    district: user.district || '',
+    state: user.state || '',
+    pincode: user.pincode || '',
+    category: user.designation || '',
+    designation: user.designation || '',
+    specialization: Array.isArray(user.skills) ? user.skills.join(', ') : (user.specialization || ''),
+    experience: user.experienceYears ? `${user.experienceYears} Years` : (user.experience || ''),
+    joiningDate: user.joiningDate || '',
+    employmentType: user.employmentType || '',
+    reportingManager: user.reportingManager || '',
+    assignedZone: user.assignedZone || franchise?.garageName || '',
+    franchiseName: franchise?.garageName || user.franchiseId?.garageName || '',
+    franchiseId: franchise?._id || user.franchiseId?._id || user.franchiseId || '',
+    skills: Array.isArray(user.skills) ? user.skills : [],
+    serviceAreas: Array.isArray(user.assignedPincodes) ? user.assignedPincodes : [],
+    workingHours: user.workShift || '',
+    payoutUpiId: user.payoutUpiId || '',
+    verificationStatus: user.accountStatus === 'active' || user.isActive !== false ? 'Verified' : (user.accountStatus || 'Pending'),
+    accountStatus: user.accountStatus || 'active',
+    available: user.isOnDuty !== false,
+    avatarUrl: user.avatarUrl || '',
+    documents: {
+      idProof: user.idProofType ? `${user.idProofType}${user.idProofNumber ? ` (${user.idProofNumber})` : ''}` : '',
+      addressProof: '',
+      certificates: '',
+      experienceCert: '',
+      bankDetails: user.payoutUpiId || '',
+    },
+    preferences: {
+      emailAlerts: true,
+      smsAlerts: true,
+      pushAlerts: true,
+      language: 'English',
+      shareLocation: true,
+    },
   };
 }
 
@@ -94,8 +243,10 @@ const INITIAL_STATE = {
   isAuthenticated: false,
   technician: {
     id: '',
+    backendId: '',
     name: '',
     mobile: '',
+    altMobile: '',
     email: '',
     address: '',
     city: '',
@@ -104,6 +255,7 @@ const INITIAL_STATE = {
     category: '',
     specialization: '',
     experience: '',
+    franchiseName: '',
     skills: [],
     serviceAreas: [],
     workingHours: '',
@@ -126,6 +278,14 @@ const INITIAL_STATE = {
   },
   requests: [],
   jobs: [],
+  emergencyJobs: [],
+  earningsSummary: {
+    totalEarned: 0,
+    paidAmount: 0,
+    pendingAmount: 0,
+    completedJobsCount: 0,
+    referralTotal: 0,
+  },
   referralWallet: {
     totalEarned: 0,
     pendingAmount: 0,
@@ -140,9 +300,7 @@ const INITIAL_STATE = {
   payments: [],
   reviews: [],
   notifications: [],
-  tickets: [
-    { id: 'TKT-101', category: 'Payment', subject: 'Referral reward payout query', description: 'Confirmed referral payout cycle.', status: 'Resolved', date: '2026-12-01' },
-  ],
+  tickets: [],
 };
 
 const TechContext = createContext(null);
@@ -160,10 +318,24 @@ export function TechProvider({ children }) {
     isAuthenticated: Boolean(authToken),
   }));
   const [loadingLive, setLoadingLive] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const tokenRef = useRef(authToken);
+  tokenRef.current = authToken;
+
+  const logout = useCallback(() => {
+    try {
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    } catch {
+      // ignore
+    }
+    techRealtime.disconnect();
+    setAuthToken('');
+    setState({ ...INITIAL_STATE, isAuthenticated: false });
+  }, []);
 
   const authFetch = useCallback(
     async (url, options = {}, tokenOverride) => {
-      const token = tokenOverride || authToken;
+      const token = tokenOverride || tokenRef.current;
       if (!token) throw new Error('Not authenticated');
       const res = await fetch(url, {
         ...options,
@@ -174,24 +346,32 @@ export function TechProvider({ children }) {
         },
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 401 || (res.status === 403 && /suspended|dismissed|revoked|inactive/i.test(json.message || ''))) {
+        setAuthError(json.message || 'Session expired or account restricted.');
+        logout();
+        throw new Error(json.message || 'Session expired. Please login again.');
+      }
       if (!res.ok || json.success === false) {
         throw new Error(json.message || `Request failed (${res.status})`);
       }
       return json.data;
     },
-    [authToken]
+    [logout]
   );
 
   const refreshLiveData = useCallback(
     async (tokenOverride) => {
-      const token = tokenOverride || authToken;
+      const token = tokenOverride || tokenRef.current;
       if (!token) return;
       setLoadingLive(true);
       try {
-        const [bookingsRaw, referralRaw, leadsRaw] = await Promise.all([
+        const [bookingsRaw, emergenciesRaw, earningsRaw, referralRaw, leadsRaw, notifsRaw] = await Promise.all([
           authFetch('/api/v1/bookings', {}, token).catch(() => []),
+          authFetch('/api/v1/emergency-bookings', {}, token).catch(() => []),
+          authFetch('/api/v1/technician/earnings', {}, token).catch(() => null),
           authFetch('/api/v1/technician/referral-earnings', {}, token).catch(() => null),
           authFetch('/api/v1/insurance/leads', {}, token).catch(() => []),
+          authFetch('/api/v1/notifications', {}, token).catch(() => ({ items: [] })),
         ]);
 
         const bookingsArr = Array.isArray(bookingsRaw)
@@ -199,10 +379,23 @@ export function TechProvider({ children }) {
           : Array.isArray(bookingsRaw?.bookings)
           ? bookingsRaw.bookings
           : [];
-        const jobs = bookingsArr.map(normalizeServerJob);
+        const estimatesArr = Array.isArray(bookingsRaw?.estimates) ? bookingsRaw.estimates : [];
+        const estimateMap = new Map();
+        estimatesArr.forEach((est) => {
+          const bid = String(est.bookingId?._id || est.bookingId || '');
+          if (!estimateMap.has(bid)) estimateMap.set(bid, []);
+          estimateMap.get(bid).push(est);
+        });
+
+        const serviceJobs = bookingsArr.map((b) => normalizeServerJob(b, estimateMap));
+        const emergencyArr = Array.isArray(emergenciesRaw) ? emergenciesRaw : [];
+        const emergencyJobs = emergencyArr.map(normalizeEmergencyJob);
+        const jobs = [...emergencyJobs, ...serviceJobs];
+
         const requests = jobs.map((j) => ({
           id: j.id,
           backendId: j.backendId,
+          isEmergency: j.isEmergency,
           customerName: j.customerName,
           customerPhone: j.customerPhone,
           vehicle: j.vehicle,
@@ -212,8 +405,9 @@ export function TechProvider({ children }) {
           appointment: j.appointment,
           priority: j.priority,
           estimatedCharges: j.estimatedAmount,
-          assignedDate: j.appointment.split(' ')[0],
-          status: j.rawStatus === 'assigned' ? 'Assigned' : j.rawStatus === 'in_progress' ? 'Accepted' : j.status,
+          techPayoutAmount: j.techPayoutAmount,
+          assignedDate: j.scheduledDate,
+          status: j.status,
           rawStatus: j.rawStatus,
           rejectionReason: '',
         }));
@@ -224,89 +418,89 @@ export function TechProvider({ children }) {
           ? referralRaw.leads
           : [];
 
-        const ledger = Array.isArray(referralRaw?.ledger) ? referralRaw.ledger : [];
-        const totalEarned = Number(referralRaw?.totalEarned ?? ledger.reduce((s, r) => s + Number(r.amount || 0), 0));
-        const paidAmount = Number(
-          referralRaw?.paidAmount ??
-            ledger.filter((r) => r.status === 'paid').reduce((s, r) => s + Number(r.amount || 0), 0)
-        );
-        const pendingAmount = Number(
-          referralRaw?.pendingAmount ??
-            ledger.filter((r) => r.status !== 'paid').reduce((s, r) => s + Number(r.amount || 0), 0)
-        );
+        const refLedger = Array.isArray(referralRaw?.payouts)
+          ? referralRaw.payouts
+          : Array.isArray(referralRaw?.ledger)
+          ? referralRaw.ledger
+          : Array.isArray(earningsRaw?.referralEarnings)
+          ? earningsRaw.referralEarnings
+          : [];
+
+        const jobEarnings = Array.isArray(earningsRaw?.jobEarnings) ? earningsRaw.jobEarnings : [];
 
         const payments = [
-          ...ledger.map((l) => ({
-            id: l._id || `REF-${Date.now()}`,
-            jobId: l.leadCode || l.leadId || 'Insurance Referral',
-            serviceAmount: Number(l.amount || 0),
-            commission: Number(l.amount || 0),
+          ...refLedger.map((l) => ({
+            id: l._id || l.leadCode,
+            jobId: l.leadCode || l.leadId?.leadCode || l.leadId || 'Insurance Referral',
+            serviceAmount: Number(l.rewardAmount || l.amount || 0),
+            commission: Number(l.rewardAmount || l.amount || 0),
             deductions: 0,
-            netPayable: Number(l.amount || 0),
+            netPayable: Number(l.rewardAmount || l.amount || 0),
             method: 'Referral Reward Wallet',
-            date: l.creditedAt ? String(l.creditedAt).split('T')[0] : 'Recent',
-            status: l.status === 'paid' ? 'Completed' : 'Pending',
+            date: l.paidAt || l.creditedAt || l.createdAt ? String(l.paidAt || l.creditedAt || l.createdAt).split('T')[0] : '',
+            status: (l.payoutStatus || l.status) === 'paid' ? 'Completed' : 'Pending',
           })),
-          ...jobs
-            .filter((j) => ['delivered', 'completed', 'qc_approved'].includes(j.rawStatus))
-            .map((j) => ({
-              id: `PAY-${j.id}`,
-              jobId: j.id,
-              serviceAmount: j.estimatedAmount,
-              commission: Math.round(j.estimatedAmount * 0.25),
-              deductions: 0,
-              netPayable: Math.round(j.estimatedAmount * 0.25),
-              method: 'Workshop Payout',
-              date: j.appointment.split(' ')[0],
-              status: ['delivered', 'completed'].includes(j.rawStatus) ? 'Completed' : 'Pending',
-            })),
+          ...jobEarnings.map((j) => ({
+            id: j._id || j.bookingId,
+            jobId: j.jobId,
+            serviceAmount: Number(j.serviceAmount || 0),
+            commission: Number(j.amount || 0),
+            deductions: 0,
+            netPayable: Number(j.amount || 0),
+            method: j.source || 'Workshop Payout',
+            date: j.date ? String(j.date).split('T')[0] : '',
+            status: j.payoutStatus === 'paid' ? 'Completed' : 'Pending',
+          })),
         ];
 
-        const notifications = [
-          ...jobs
-            .filter((j) => j.rawStatus === 'assigned')
-            .map((j) => ({
-              id: `N-JOB-${j.id}`,
-              title: 'New Assigned Job',
-              message: `${j.id} — ${j.vehicle} (${j.category}) is assigned to you.`,
-              time: j.appointment,
-              read: false,
-            })),
-          ...jobs
-            .filter((j) => j.rawStatus === 'qc_rejected')
-            .map((j) => ({
-              id: `N-QC-${j.id}`,
-              title: 'QC Rework Requested',
-              message: `${j.id}: ${j.qcNotes || 'Please inspect and resubmit QC.'}`,
-              time: 'Needs attention',
-              read: false,
-            })),
-        ];
+        const refEarned = Number(referralRaw?.totalEarned ?? refLedger.reduce((s, r) => s + Number(r.rewardAmount || r.amount || 0), 0));
+        const refPaid = Number(
+          referralRaw?.paidAmount ??
+            refLedger.filter((r) => (r.payoutStatus || r.status) === 'paid').reduce((s, r) => s + Number(r.rewardAmount || r.amount || 0), 0)
+        );
+        const refPending = Math.max(0, refEarned - refPaid);
+
+        const notifItems = Array.isArray(notifsRaw?.items)
+          ? notifsRaw.items.map(normalizeNotification)
+          : Array.isArray(notifsRaw)
+          ? notifsRaw.map(normalizeNotification)
+          : [];
 
         setState((prev) => ({
           ...prev,
           jobs,
+          emergencyJobs,
           requests,
           payments,
+          earningsSummary: earningsRaw?.summary || {
+            totalEarned: refEarned,
+            paidAmount: refPaid,
+            pendingAmount: refPending,
+            completedJobsCount: serviceJobs.filter((j) => ['completed', 'delivered'].includes(j.rawStatus)).length,
+            referralTotal: refEarned,
+          },
           referralWallet: {
-            totalEarned,
-            pendingAmount,
-            paidAmount,
-            ledger,
+            totalEarned: refEarned,
+            pendingAmount: refPending,
+            paidAmount: refPaid,
+            ledger: refLedger,
             leads: referralLeads,
             config: referralRaw?.config || null,
           },
-          notifications: notifications.length > 0 ? notifications : prev.notifications,
+          notifications: notifItems,
         }));
       } finally {
         setLoadingLive(false);
       }
     },
-    [authToken, authFetch]
+    [authFetch]
   );
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!authToken) {
+      techRealtime.disconnect();
+      return;
+    }
     let cancelled = false;
     fetch('/api/v1/auth/me/profile', {
       headers: { Authorization: `Bearer ${authToken}` },
@@ -315,47 +509,78 @@ export function TechProvider({ children }) {
       .then(({ ok, body }) => {
         if (cancelled) return;
         const user = body?.data?.user;
+        const franchise = body?.data?.franchise || null;
         if (!ok || !body?.success || user?.role !== 'technician') {
-          try {
-            sessionStorage.removeItem(SESSION_TOKEN_KEY);
-          } catch {
-            // ignore
-          }
-          setAuthToken('');
-          setState((prev) => ({ ...prev, isAuthenticated: false }));
+          setAuthError(body?.message || 'Access denied.');
+          logout();
           return;
         }
+        setAuthError('');
         setState((prev) => ({
           ...prev,
           isAuthenticated: true,
           technician: {
             ...prev.technician,
-            id: user.techCode || user._id || prev.technician.id,
-            name: user.name || prev.technician.name,
-            email: user.email || prev.technician.email,
-            mobile: user.phone || prev.technician.mobile,
-            specialization: user.specialization || prev.technician.specialization,
-            experience: user.experience || prev.technician.experience,
+            ...mapUserToTechnician(user, franchise),
           },
         }));
         refreshLiveData(authToken);
+        techRealtime.connect(authToken);
       })
       .catch(() => {
-        if (!cancelled) {
-          setAuthToken('');
-          setState((prev) => ({ ...prev, isAuthenticated: false }));
-        }
+        if (!cancelled) logout();
       });
+
+    const events = [
+      'job:assigned',
+      'job:reassigned',
+      'job:accepted',
+      'job:started',
+      'job:completed',
+      'job:cancelled',
+      'booking:updated',
+      'emergency:assigned',
+      'emergency:updated',
+      'payout:updated',
+      'estimate:updated',
+      'notification:created',
+    ];
+    const unsubs = events.map((ev) =>
+      techRealtime.subscribe(ev, () => {
+        if (!cancelled) refreshLiveData(authToken).catch(() => {});
+      })
+    );
+    unsubs.push(
+      techRealtime.subscribe('technician:updated', (data) => {
+        if (!cancelled && data) {
+          setState((prev) => ({
+            ...prev,
+            technician: {
+              ...prev.technician,
+              ...mapUserToTechnician(data),
+            },
+          }));
+        }
+      })
+    );
+    unsubs.push(
+      techRealtime.onResync(() => {
+        if (!cancelled) refreshLiveData(authToken).catch(() => {});
+      })
+    );
+
     return () => {
       cancelled = true;
+      unsubs.forEach((fn) => fn && fn());
     };
-  }, [authToken, refreshLiveData]);
+  }, [authToken, refreshLiveData, logout]);
 
   const updateState = (updater) => {
     setState((prev) => (typeof updater === 'function' ? updater(prev) : { ...prev, ...updater }));
   };
 
   const login = async (identifier, password) => {
+    setAuthError('');
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8000);
     let res;
@@ -383,6 +608,7 @@ export function TechProvider({ children }) {
       throw new Error('This account is not a Technician account. Please use the matching portal.');
     }
     const token = json.data?.token;
+    const franchise = json.data?.franchise || null;
     try {
       sessionStorage.setItem(SESSION_TOKEN_KEY, token);
     } catch {
@@ -394,15 +620,10 @@ export function TechProvider({ children }) {
       isAuthenticated: true,
       technician: {
         ...prev.technician,
-        id: user.techCode || user._id || prev.technician.id,
-        name: user.name || prev.technician.name,
-        email: user.email || prev.technician.email,
-        mobile: user.phone || prev.technician.mobile,
-        specialization: user.specialization || prev.technician.specialization,
-        experience: user.experience || prev.technician.experience,
+        ...mapUserToTechnician(user, franchise),
       },
     }));
-    // Load secondary dashboard data asynchronously without blocking navigation
+    techRealtime.connect(token);
     refreshLiveData(token).catch(() => {});
     return user;
   };
@@ -413,24 +634,30 @@ export function TechProvider({ children }) {
       technician: {
         ...prev.technician,
         ...data,
-        verificationStatus: 'Under Verification',
+        verificationStatus: 'Pending Admin Approval',
       },
     }));
   };
 
-  const logout = () => {
-    try {
-      sessionStorage.removeItem(SESSION_TOKEN_KEY);
-    } catch {
-      // ignore
-    }
-    setAuthToken('');
-    setState({ ...INITIAL_STATE, isAuthenticated: false });
+  const findJobTarget = (jobId) => state.jobs.find((j) => j.id === jobId || j.backendId === jobId);
+
+  const acceptJob = async (jobId) => {
+    const target = findJobTarget(jobId);
+    const backendId = target?.backendId || jobId;
+    const path = target?.isEmergency
+      ? `/api/v1/emergency-bookings/${backendId}/accept`
+      : `/api/v1/bookings/${backendId}/accept`;
+    await authFetch(path, { method: 'PATCH', body: JSON.stringify({}) });
+    await refreshLiveData();
   };
 
   const startJob = async (jobId) => {
-    const target = state.jobs.find((j) => j.id === jobId || j.backendId === jobId);
+    const target = findJobTarget(jobId);
     const backendId = target?.backendId || jobId;
+    if (target?.isEmergency) {
+      await acceptJob(backendId);
+      return;
+    }
     await authFetch(`/api/v1/bookings/${backendId}/start`, {
       method: 'PATCH',
       body: JSON.stringify({}),
@@ -438,8 +665,21 @@ export function TechProvider({ children }) {
     await refreshLiveData();
   };
 
+  const completeJob = async (jobId, payload = {}) => {
+    const target = findJobTarget(jobId);
+    const backendId = target?.backendId || jobId;
+    const path = target?.isEmergency
+      ? `/api/v1/emergency-bookings/${backendId}/complete`
+      : `/api/v1/bookings/${backendId}/complete`;
+    await authFetch(path, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    await refreshLiveData();
+  };
+
   const acceptRequest = async (reqId) => {
-    await startJob(reqId);
+    await acceptJob(reqId);
   };
 
   const rejectRequest = (reqId, reason) => {
@@ -450,7 +690,7 @@ export function TechProvider({ children }) {
   };
 
   const submitEstimate = async (jobId, { description, amount, reason }) => {
-    const target = state.jobs.find((j) => j.id === jobId || j.backendId === jobId);
+    const target = findJobTarget(jobId);
     const backendId = target?.backendId || jobId;
     const res = await authFetch(`/api/v1/bookings/${backendId}/estimates`, {
       method: 'POST',
@@ -464,14 +704,23 @@ export function TechProvider({ children }) {
     return res;
   };
 
-  const submitQc = async (jobId, { qcNotes, checklist }) => {
-    const target = state.jobs.find((j) => j.id === jobId || j.backendId === jobId);
+  const submitQc = async (jobId, { qcNotes, checklist, completionPhotos, completionLocation }) => {
+    const target = findJobTarget(jobId);
     const backendId = target?.backendId || jobId;
-    const res = await authFetch(`/api/v1/bookings/${backendId}/submit-qc`, {
+    if (target?.isEmergency) {
+      await completeJob(backendId, { completionNotes: qcNotes, completionPhotos, completionLocation });
+      return;
+    }
+    const res = await authFetch(`/api/v1/bookings/${backendId}/complete`, {
       method: 'PATCH',
       body: JSON.stringify({
+        completionNotes: String(qcNotes || '').trim(),
         qcNotes: String(qcNotes || '').trim(),
-        qcChecklist: Array.isArray(checklist) ? checklist : [],
+        completionPhotos,
+        completionLocation,
+        qcChecklist: Array.isArray(checklist)
+          ? { exteriorWash: true, interiorVac: true, glassMirrors: true, tyresWheels: true, zeroScratches: true }
+          : checklist,
       }),
     });
     await refreshLiveData();
@@ -487,32 +736,58 @@ export function TechProvider({ children }) {
     return res;
   };
 
-  const updateJob = async (jobId, updates, logAction) => {
+  const updateJob = async (jobId, updates) => {
+    if (updates?.status === 'Accepted') {
+      await acceptJob(jobId);
+      return;
+    }
     if (updates?.status === 'In Progress') {
-      try {
-        await startJob(jobId);
-        return;
-      } catch (err) {
-        console.error(err);
-      }
+      await startJob(jobId);
+      return;
     }
     if (updates?.status === 'Completed' || updates?.status === 'Pending Verification') {
-      try {
-        await submitQc(jobId, { qcNotes: updates.completionNotes || updates.workPerformed || 'Work completed; ready for QC review.' });
-        return;
-      } catch (err) {
-        console.error(err);
-      }
+      await completeJob(jobId, { completionNotes: updates.completionNotes || updates.workPerformed || '' });
+      return;
     }
-    updateState((prev) => ({
+  };
+
+  const toggleAvailability = async (nextAvailable) => {
+    const isOnDuty = nextAvailable !== undefined ? Boolean(nextAvailable) : !state.technician.available;
+    const res = await authFetch('/api/v1/technician/availability', {
+      method: 'PATCH',
+      body: JSON.stringify({ isOnDuty }),
+    });
+    setState((prev) => ({
       ...prev,
-      jobs: prev.jobs.map((j) => {
-        if (j.id !== jobId) return j;
-        const nextHistory = logAction
-          ? [...j.history, { time: new Date().toLocaleString(), action: logAction, by: prev.technician.name }]
-          : j.history;
-        return { ...j, ...updates, history: nextHistory };
-      }),
+      technician: {
+        ...prev.technician,
+        available: res?.isOnDuty !== undefined ? Boolean(res.isOnDuty) : isOnDuty,
+      },
+    }));
+    return res;
+  };
+
+  const markNotificationRead = async (notifId) => {
+    await authFetch(`/api/v1/notifications/${notifId}/read`, { method: 'PATCH' }).catch(() => {});
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => (n.id === notifId ? { ...n, read: true } : n)),
+    }));
+  };
+
+  const markAllNotificationsRead = async () => {
+    await authFetch('/api/v1/notifications/read-all', { method: 'PATCH' }).catch(() => {});
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+    }));
+  };
+
+  const deleteNotification = async (notifId) => {
+    await authFetch(`/api/v1/notifications/${notifId}`, { method: 'DELETE' }).catch(() => {});
+    setState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter((n) => n.id !== notifId),
     }));
   };
 
@@ -523,21 +798,12 @@ export function TechProvider({ children }) {
         jobId,
         partName: part.name,
         qty,
-        status: 'Approved',
+        status: 'Pending',
         date: new Date().toISOString().split('T')[0],
       };
       return {
         ...prev,
         partsRequests: [newReq, ...prev.partsRequests],
-        jobs: prev.jobs.map((j) =>
-          j.id === jobId
-            ? {
-                ...j,
-                partsUsed: [...j.partsUsed, { id: part.id, name: part.name, qty, unitPrice: part.unitPrice }],
-                history: [...j.history, { time: new Date().toLocaleString(), action: `Added part: ${part.name} x${qty}`, by: prev.technician.name }],
-              }
-            : j
-        ),
       };
     });
   };
@@ -546,7 +812,7 @@ export function TechProvider({ children }) {
     updateState((prev) => {
       const partsCost = (job.partsUsed || []).reduce((s, p) => s + p.unitPrice * p.qty, 0);
       const newReport = {
-        id: `RPT-${Math.floor(7000 + Math.random() * 999)}`,
+        id: `RPT-${Date.now().toString().slice(-4)}`,
         jobId: job.id,
         customerName: job.customerName,
         technicianName: prev.technician.name,
@@ -605,18 +871,25 @@ export function TechProvider({ children }) {
       value={{
         state,
         loadingLive,
+        authError,
         refreshLiveData,
         updateState,
         login,
         registerTech,
         logout,
+        acceptJob,
         acceptRequest,
         rejectRequest,
         startJob,
+        completeJob,
         submitEstimate,
         submitQc,
         submitInsuranceReferral,
         updateJob,
+        toggleAvailability,
+        markNotificationRead,
+        markAllNotificationsRead,
+        deleteNotification,
         requestSparePart,
         generateReport,
         updateTechProfile,

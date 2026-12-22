@@ -1,0 +1,216 @@
+/**
+ * Native WebSocket real-time client for the CCCP Franchise Owner Website.
+ * Connects to /ws on the same host with automatic reconnect & focus resync.
+ */
+
+class FranchiseRealtimeClient {
+  constructor() {
+    this.ws = null;
+    this.token = '';
+    this.listeners = new Map();
+    this.resyncListeners = new Set();
+    this.reconnectTimer = null;
+    this.pingTimer = null;
+    this.reconnectAttempt = 0;
+    this.manuallyClosed = false;
+    this.lifecycleBound = false;
+  }
+
+  buildUrl(token) {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const base = `${proto}//${window.location.host}/ws`;
+    return token ? `${base}?token=${encodeURIComponent(token)}` : base;
+  }
+
+  bindLifecycle() {
+    if (this.lifecycleBound || typeof window === 'undefined') return;
+    this.lifecycleBound = true;
+    const handleFocus = () => {
+      if (this.token && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
+        this.connect(this.token);
+      }
+      this.resyncListeners.forEach((fn) => {
+        try {
+          fn();
+        } catch {
+          // ignore
+        }
+      });
+    };
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleFocus);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') handleFocus();
+    });
+  }
+
+  connect(token = '') {
+    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
+    this.bindLifecycle();
+    this.manuallyClosed = false;
+    if (token !== undefined) this.token = token || '';
+
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      if (this.ws.readyState === WebSocket.OPEN && this.token) {
+        try {
+          this.ws.send(JSON.stringify({ type: 'auth', token: this.token }));
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    try {
+      this.ws = new WebSocket(this.buildUrl(this.token));
+    } catch {
+      this.scheduleReconnect();
+      return;
+    }
+
+    this.ws.onopen = () => {
+      const wasReconnect = this.reconnectAttempt > 0;
+      this.reconnectAttempt = 0;
+      this.startPing();
+      if (wasReconnect) {
+        this.resyncListeners.forEach((fn) => {
+          try {
+            fn();
+          } catch {
+            // ignore
+          }
+        });
+      }
+    };
+
+    this.ws.onmessage = (evt) => {
+      let msg;
+      try {
+        msg = JSON.parse(evt.data);
+      } catch {
+        return;
+      }
+      if (!msg?.event) return;
+      const set = this.listeners.get(msg.event);
+      if (set) {
+        set.forEach((cb) => {
+          try {
+            cb(msg.data, msg);
+          } catch {
+            // ignore
+          }
+        });
+      }
+      const wildcard = this.listeners.get('*');
+      if (wildcard) {
+        wildcard.forEach((cb) => {
+          try {
+            cb(msg.event, msg.data, msg);
+          } catch {
+            // ignore
+          }
+        });
+      }
+    };
+
+    this.ws.onclose = () => {
+      this.stopPing();
+      this.ws = null;
+      if (!this.manuallyClosed && this.token) {
+        this.scheduleReconnect();
+      }
+    };
+
+    this.ws.onerror = () => {
+      try {
+        this.ws?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }
+
+  startPing() {
+    this.stopPing();
+    this.pingTimer = setInterval(() => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        try {
+          this.ws.send(JSON.stringify({ type: 'ping' }));
+        } catch {
+          // ignore
+        }
+      }
+    }, 25000);
+  }
+
+  stopPing() {
+    if (this.pingTimer) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
+  scheduleReconnect() {
+    if (this.reconnectTimer || this.manuallyClosed || !this.token) return;
+    const delay = Math.min(15000, 1000 * Math.pow(1.6, this.reconnectAttempt));
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect(this.token);
+    }, delay);
+  }
+
+  updateToken(token = '') {
+    this.token = token || '';
+    if (!this.token) {
+      this.disconnect();
+      return;
+    }
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify({ type: 'auth', token: this.token }));
+      } catch {
+        // ignore
+      }
+    } else {
+      this.connect(this.token);
+    }
+  }
+
+  subscribe(eventName, callback) {
+    if (!this.listeners.has(eventName)) {
+      this.listeners.set(eventName, new Set());
+    }
+    this.listeners.get(eventName).add(callback);
+    return () => {
+      const set = this.listeners.get(eventName);
+      if (set) set.delete(callback);
+    };
+  }
+
+  onResync(callback) {
+    this.resyncListeners.add(callback);
+    return () => {
+      this.resyncListeners.delete(callback);
+    };
+  }
+
+  disconnect() {
+    this.manuallyClosed = true;
+    this.stopPing();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+  }
+}
+
+export const franchiseRealtime = new FranchiseRealtimeClient();

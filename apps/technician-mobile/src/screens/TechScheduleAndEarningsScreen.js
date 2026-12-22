@@ -3,13 +3,15 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet, TextInput, BackHa
 import { Calendar, Clock, Wallet, CheckCircle2, Search, ChevronLeft, Briefcase, User, Car, Wrench, Landmark } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
 
-export function TechScheduleScreen({ available, onToggleAvailable }) {
-  const slots = [
-    { time: '09:00 AM - 11:00 AM', job: 'Periodic Maintenance • KA 01 AB 1234', active: true },
-    { time: '11:30 AM - 01:00 PM', job: 'AC Service • KA 05 MN 9876', active: true },
-    { time: '02:00 PM - 04:00 PM', job: 'Available Slot', active: false },
-    { time: '04:30 PM - 06:30 PM', job: 'Brake Service • KA 03 CD 5544', active: true },
-  ];
+export function TechScheduleScreen({ jobs = [], available, onToggleAvailable }) {
+  const slots = jobs
+    .filter((j) => j.status !== 'Cancelled')
+    .map((j) => ({
+      id: j.id,
+      time: j.bookingDateTime || 'Scheduled',
+      job: `${j.service}${j.vehicle ? ` • ${j.vehicle}` : ''} (${j.status})`,
+      active: j.status !== 'Completed',
+    }));
 
   return (
     <View style={styles.container}>
@@ -33,16 +35,22 @@ export function TechScheduleScreen({ available, onToggleAvailable }) {
           </View>
         </View>
 
-        <Text style={styles.sectionTitle}>Today&apos;s Time Slots</Text>
-        {slots.map((s) => (
-          <View key={s.time} style={styles.card}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Clock size={16} color={COLORS.primary} strokeWidth={2} />
-              <Text style={styles.slotTime}>{s.time}</Text>
-            </View>
-            <Text style={styles.cardSub}>{s.job}</Text>
+        <Text style={styles.sectionTitle}>Assigned Schedule</Text>
+        {slots.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.cardSub}>No jobs scheduled yet.</Text>
           </View>
-        ))}
+        ) : (
+          slots.map((s) => (
+            <View key={s.id} style={styles.card}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Clock size={16} color={COLORS.primary} strokeWidth={2} />
+                <Text style={styles.slotTime}>{s.time}</Text>
+              </View>
+              <Text style={styles.cardSub}>{s.job}</Text>
+            </View>
+          ))
+        )}
       </ScrollView>
     </View>
   );
@@ -110,7 +118,7 @@ export function TechEarningsScreen({ earnings = [] }) {
           <View style={styles.card}>
             <View style={styles.secHead}><User size={15} color={COLORS.primary} strokeWidth={1.75} /><Text style={styles.sectionTitle}>Customer Information</Text></View>
             <EarnRow label="Customer Name" value={selectedEarning.customerName} />
-            <EarnRow label="Mobile Number" value={`+91 ${selectedEarning.customerMobile}`} />
+            <EarnRow label="Mobile Number" value={selectedEarning.customerMobile ? `+91 ${selectedEarning.customerMobile}` : '—'} />
           </View>
 
           <View style={styles.card}>

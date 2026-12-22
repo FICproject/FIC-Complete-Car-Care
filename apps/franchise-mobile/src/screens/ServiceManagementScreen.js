@@ -14,7 +14,15 @@ import {
   SafeAreaView,
 } from 'react-native';
 
-const API_BASE = 'http://10.0.2.2:5000/api/v1';
+import {
+  fetchFranchiseServicesApi,
+  fetchMasterServicesApi,
+  createFranchiseServiceApi,
+  updateFranchiseServiceApi,
+  toggleFranchiseServiceAvailabilityApi,
+  deleteFranchiseServiceApi,
+} from '../services/api';
+import { franchiseRealtime } from '../services/realtime';
 
 export default function ServiceManagementScreen({ token, onBack }) {
   const [services, setServices] = useState([]);
@@ -41,23 +49,15 @@ export default function ServiceManagementScreen({ token, onBack }) {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [frRes, mRes] = await Promise.all([
-        fetch(`${API_BASE}/services/franchise`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        }),
-        fetch(`${API_BASE}/services/master`),
+      const [frData, mData] = await Promise.all([
+        fetchFranchiseServicesApi(),
+        fetchMasterServicesApi().catch(() => []),
       ]);
-      const frJson = await frRes.json().catch(() => null);
-      const mJson = await mRes.json().catch(() => null);
-      if (frRes.ok && frJson?.success) {
-        setServices(frJson.data?.services || []);
-        setStats(frJson.data?.stats || { total: 0, active: 0, pending: 0, inactive: 0 });
-      }
-      if (mRes.ok && mJson?.success) {
-        setMasterCatalog(mJson.data || []);
-      }
-    } catch {
-      Alert.alert('Error', 'Unable to load services from server.');
+      setServices(frData?.services || []);
+      setStats(frData?.stats || { total: 0, active: 0, pending: 0, inactive: 0 });
+      setMasterCatalog(Array.isArray(mData) ? mData : []);
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Unable to load services from server.');
     } finally {
       setLoading(false);
     }
@@ -65,6 +65,8 @@ export default function ServiceManagementScreen({ token, onBack }) {
 
   useEffect(() => {
     loadData();
+    const unsub = franchiseRealtime.subscribe('service:updated', loadData);
+    return () => unsub();
   }, [loadData]);
 
   const openAdd = () => {
@@ -104,29 +106,21 @@ export default function ServiceManagementScreen({ token, onBack }) {
     }
     setSaving(true);
     try {
-      const url = editing ? `${API_BASE}/services/franchise/${editing._id}` : `${API_BASE}/services/franchise`;
-      const res = await fetch(url, {
-        method: editing ? 'PATCH' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          ...form,
-          price: Number(form.price),
-          isDraft,
-          resubmit: !isDraft && editing && (editing.approvalStatus === 'Rejected' || editing.approvalStatus === 'Draft'),
-        }),
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        Alert.alert('Error', json?.message || 'Failed to save service');
-        return;
+      const payload = {
+        ...form,
+        price: Number(form.price),
+        isDraft,
+        resubmit: !isDraft && editing && (editing.approvalStatus === 'Rejected' || editing.approvalStatus === 'Draft'),
+      };
+      if (editing) {
+        await updateFranchiseServiceApi(editing._id, payload);
+      } else {
+        await createFranchiseServiceApi(payload);
       }
       setModalVisible(false);
       await loadData();
-    } catch {
-      Alert.alert('Error', 'Network error while saving service.');
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Failed to save service.');
     } finally {
       setSaving(false);
     }
@@ -139,26 +133,24 @@ export default function ServiceManagementScreen({ token, onBack }) {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await fetch(`${API_BASE}/services/franchise/${srv._id}`, {
-            method: 'DELETE',
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-          });
-          await loadData();
+          try {
+            await deleteFranchiseServiceApi(srv._id);
+            await loadData();
+          } catch (err) {
+            Alert.alert('Error', err?.message || 'Failed to delete service.');
+          }
         },
       },
     ]);
   };
 
   const toggleAvailability = async (srv) => {
-    await fetch(`${API_BASE}/services/franchise/${srv._id}/availability`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ availability: !srv.availability }),
-    });
-    await loadData();
+    try {
+      await toggleFranchiseServiceAvailabilityApi(srv._id, !srv.availability);
+      await loadData();
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Failed to update availability.');
+    }
   };
 
   const filtered = services.filter((s) => {
@@ -170,7 +162,9 @@ export default function ServiceManagementScreen({ token, onBack }) {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>Service Management</Text>
+        <TouchableOpacity onPress={onBack} disabled={!onBack}>
+          <Text style={styles.title}>{onBack ? '‹ ' : ''}Service Management</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.addBtn} onPress={openAdd}>
           <Text style={styles.addBtnText}>+ Add Service</Text>
         </TouchableOpacity>

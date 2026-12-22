@@ -19,7 +19,7 @@ import {
   Wrench,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
-import { fetchServices, WEBSITE_SERVICES_CATALOG } from '../services/api';
+import { fetchServices } from '../services/api';
 
 const CATEGORIES = [
   'All',
@@ -34,20 +34,31 @@ const CATEGORIES = [
 
 const ACCENT_ORANGE = '#F97316';
 
-export function ServicesCatalogScreen({ onBack, onViewDetails, onBookNow }) {
-  const [services, setServices] = useState([]);
-  const [loading, setLoading] = useState(false);
+export function ServicesCatalogScreen({ services: propServices = null, onBack, onViewDetails, onBookNow }) {
+  const [services, setServices] = useState(Array.isArray(propServices) ? propServices : []);
+  const [loading, setLoading] = useState(!Array.isArray(propServices) || propServices.length === 0);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
 
   useEffect(() => {
+    if (Array.isArray(propServices)) {
+      setServices(propServices);
+      setLoading(false);
+    }
+  }, [propServices]);
+
+  useEffect(() => {
     let mounted = true;
-    fetchServices().then((data) => {
-      if (mounted) {
-        setServices(data);
-        setLoading(false);
-      }
-    });
+    fetchServices()
+      .then((data) => {
+        if (mounted) {
+          setServices(data);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (mounted) setLoading(false);
+      });
     return () => {
       mounted = false;
     };

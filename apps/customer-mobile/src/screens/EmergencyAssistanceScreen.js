@@ -119,40 +119,89 @@ export default function EmergencyAssistanceScreen({
   const [pincode, setPincode] = useState(user?.pincode || '');
   const [instructions, setInstructions] = useState('');
   const [problemDesc, setProblemDesc] = useState('');
-  const [contactPhone, setContactPhone] = useState(user?.phone || '+91 9876543210');
+  const [contactPhone, setContactPhone] = useState(user?.phone || user?.mobile || '');
+  const [coords, setCoords] = useState({ latitude: null, longitude: null });
+  const [submitting, setSubmitting] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const handleDetectLocation = () => {
+    if (!navigator?.geolocation) {
+      setErrorMsg('GPS is unavailable on this device. Please enter your address and PIN code manually.');
+      return;
+    }
     setDetecting(true);
-    setTimeout(() => {
-      setAddress('12th Main Road, HAL 2nd Stage');
-      setStreet('Indiranagar');
-      setCity('Bengaluru');
-      setPincode('560038');
-      setDetecting(false);
-    }, 600);
+    setErrorMsg('');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const { latitude, longitude } = pos.coords || {};
+        setCoords({ latitude: latitude ?? null, longitude: longitude ?? null });
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`,
+            { headers: { 'User-Agent': 'CCCPCustomerApp/1.0' } }
+          );
+          const data = await res.json();
+          const addr = data?.address || {};
+          setAddress(addr.road || addr.neighbourhood || addr.suburb || address);
+          setStreet(addr.suburb || addr.neighbourhood || street);
+          setCity(addr.city || addr.town || addr.village || addr.state_district || city);
+          setPincode(addr.postcode || pincode);
+        } catch {
+          setErrorMsg('GPS coordinates captured. Please verify your address and PIN code.');
+        } finally {
+          setDetecting(false);
+        }
+      },
+      () => {
+        setDetecting(false);
+        setErrorMsg('Unable to detect location. Please enable GPS or enter your address manually.');
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
+    );
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (submitting) return;
     if (!vehicleBrand.trim() || !vehicleModel.trim() || !regNumber.trim() || !address.trim() || !city.trim()) {
       setErrorMsg('Please select vehicle brand, model, registration number, address, and city.');
       return;
     }
     setErrorMsg('');
-    const reqId = `EMG-${Date.now().toString().slice(-6)}`;
-    const reqObj = {
-      id: reqId,
-      service: selectedService.title,
-      vehicle: `${vehicleBrand} ${vehicleModel} (${regNumber})`,
-      address: `${address}${street ? `, ${street}` : ''}, ${city}${pincode ? ` - ${pincode}` : ''}`,
-      dateTime: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
-      status: 'Dispatched',
+    setSubmitting(true);
+    const fullAddress = `${address}${street ? `, ${street}` : ''}, ${city}${pincode ? ` - ${pincode}` : ''}`;
+    const payload = {
+      serviceType: selectedService.title,
+      customerName: user?.name || '',
+      customerPhone: contactPhone.trim() || user?.phone || user?.mobile || '',
+      vehicleMake: vehicleBrand.trim(),
+      vehicleModel: vehicleModel.trim(),
+      vehicleRegNo: regNumber.trim().toUpperCase(),
+      address: fullAddress,
+      city: city.trim(),
+      pincode: pincode.trim(),
+      description: problemDesc.trim() || instructions.trim(),
+      instructions: instructions.trim(),
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      idempotencyKey: `mob-emg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     };
-    if (onSubmitEmergency) {
-      onSubmitEmergency(reqObj);
+    try {
+      const saved = onSubmitEmergency ? await onSubmitEmergency(payload) : null;
+      const reqObj = {
+        id: saved?.requestCode || saved?.bookingCode || saved?._id || saved?.id || 'SUBMITTED',
+        service: selectedService.title,
+        vehicle: `${vehicleBrand} ${vehicleModel} (${regNumber})`,
+        address: fullAddress,
+        dateTime: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+        status: saved?.status || 'Submitted',
+      };
+      setConfirmedRequest(reqObj);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unable to submit emergency request. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
-    setConfirmedRequest(reqObj);
   };
 
   // 3. Confirmation Screen

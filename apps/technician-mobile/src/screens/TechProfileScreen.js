@@ -40,22 +40,8 @@ import {
 import { COLORS } from '../theme/colors';
 import { TechDialog, TechToast } from '../components/TechDialog';
 
-const INITIAL_DOCS = [
-  { id: 'aadhaar', name: 'Aadhaar Card', status: 'Verified', updated: '12 Jan 2025' },
-  { id: 'pan', name: 'PAN Card', status: 'Verified', updated: '12 Jan 2025' },
-  { id: 'dl', name: 'Driving Licence', status: 'Verified', updated: '14 Jan 2025' },
-  { id: 'exp', name: 'Experience Certificate', status: 'Pending', updated: 'Pending Review' },
-  { id: 'tech', name: 'Technical Certificates', status: 'Verified', updated: '18 Jan 2025' },
-];
-
-const SKILLS = [
-  'Engine Repair',
-  'Battery Service',
-  'Brake Repair',
-  'Car AC Service',
-  'Oil Change',
-  'General Car Service',
-];
+const EMPTY_DOCS = [];
+const EMPTY_SKILLS = [];
 
 function InfoRow({ label, value }) {
   return (
@@ -77,38 +63,52 @@ function SectionHeader({ icon: Icon, title }) {
   );
 }
 
+function buildProfileFromUser(u) {
+  return {
+    fullName: u?.name || '',
+    techId: u?.employeeCode || u?._id || '—',
+    designation: u?.designation || 'Technician',
+    email: u?.email || '',
+    mobile: u?.mobile || u?.phone || '',
+    dob: u?.dob || '—',
+    gender: u?.gender || '—',
+    bloodGroup: u?.bloodGroup || '—',
+    houseStreet: u?.address || '—',
+    city: u?.city || '—',
+    district: u?.district || '—',
+    state: u?.state || '—',
+    pincode: u?.pincode || '—',
+    workingLocation: u?.franchiseName || u?.workingLocation || '—',
+    emergencyName: u?.emergencyContactName || '—',
+    emergencyRelation: u?.emergencyContactRelation || '—',
+    emergencyMobile: u?.emergencyContactMobile || '',
+    emergencyAlt: u?.emergencyContactAlt || '',
+  };
+}
+
 export default function TechProfileScreen({
   user,
   available = true,
   jobs = [],
   onUpdateUser,
+  onChangePassword,
   onNavigate,
   onLogout,
 }) {
-  const [profile, setProfile] = useState({
-    fullName: user?.name || 'Rajesh Kumar',
-    techId: 'TECH-1042',
-    designation: 'Senior Automotive Technician',
-    email: user?.email || 'rajesh.kumar@cccp.in',
-    mobile: user?.mobile || '9876543210',
-    dob: '14 Aug 1994',
-    gender: 'Male',
-    bloodGroup: 'O+',
-    houseStreet: '42, 2nd Cross, HAL 2nd Stage',
-    city: 'Bengaluru',
-    district: 'Bengaluru Urban',
-    state: 'Karnataka',
-    pincode: '560038',
-    workingLocation: 'Indiranagar & Koramangala Hub',
-    emergencyName: 'Suresh Kumar',
-    emergencyRelation: 'Brother',
-    emergencyMobile: '9845011223',
-    emergencyAlt: '9845044556',
-  });
-
-  const [docs, setDocs] = useState(INITIAL_DOCS);
+  const [profile, setProfile] = useState(() => buildProfileFromUser(user));
+  const [docs, setDocs] = useState(Array.isArray(user?.documents) ? user.documents : EMPTY_DOCS);
+  const skills = Array.isArray(user?.skills) && user.skills.length > 0 ? user.skills : EMPTY_SKILLS;
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editForm, setEditForm] = useState({ ...profile });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  React.useEffect(() => {
+    const next = buildProfileFromUser(user);
+    setProfile(next);
+    setEditForm(next);
+    setDocs(Array.isArray(user?.documents) ? user.documents : EMPTY_DOCS);
+  }, [user]);
 
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
   const [pwForm, setPwForm] = useState({ current: '', next: '', confirm: '' });
@@ -145,7 +145,8 @@ export default function TechProfileScreen({
   const completedCount = jobs.filter((j) => j.status === 'Completed').length;
   const pendingCount = jobs.filter((j) => j.status !== 'Completed').length;
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
+    if (savingProfile) return;
     if (!editForm.fullName.trim() || !editForm.email.trim() || !/^\d{10}$/.test(editForm.mobile.trim())) {
       setDialog({
         visible: true,
@@ -155,34 +156,72 @@ export default function TechProfileScreen({
       });
       return;
     }
-    setProfile({ ...editForm });
-    if (onUpdateUser) {
-      onUpdateUser({ name: editForm.fullName.trim(), email: editForm.email.trim(), mobile: editForm.mobile.trim() });
+    setSavingProfile(true);
+    try {
+      const payload = {
+        name: editForm.fullName.trim(),
+        email: editForm.email.trim(),
+        phone: editForm.mobile.trim(),
+        mobile: editForm.mobile.trim(),
+        address: editForm.houseStreet === '—' ? '' : editForm.houseStreet.trim(),
+        emergencyContactName: editForm.emergencyName === '—' ? '' : editForm.emergencyName.trim(),
+      };
+      if (onUpdateUser) {
+        await onUpdateUser(payload);
+      }
+      setProfile({ ...editForm });
+      setEditModalVisible(false);
+      showToast('Profile updated successfully.');
+    } catch (err) {
+      setDialog({
+        visible: true,
+        title: 'Update Failed',
+        message: err?.message || 'Unable to update your profile. Please try again.',
+        type: 'error',
+      });
+    } finally {
+      setSavingProfile(false);
     }
-    setEditModalVisible(false);
-    showToast('Profile updated successfully.');
   };
 
-  const handleSavePassword = () => {
-    if (!pwForm.current || pwForm.next.length < 6 || pwForm.next !== pwForm.confirm) {
+  const handleSavePassword = async () => {
+    if (savingPassword) return;
+    if (!pwForm.current || pwForm.next.length < 8 || pwForm.next !== pwForm.confirm) {
       setDialog({
         visible: true,
         title: 'Password Error',
-        message: 'Enter current password and ensure new password is at least 6 characters and matches confirmation.',
+        message: 'Enter current password and ensure new password is at least 8 characters (letters + numbers) and matches confirmation.',
         type: 'error',
       });
       return;
     }
-    setPasswordModalVisible(false);
-    setPwForm({ current: '', next: '', confirm: '' });
-    showToast('Password changed successfully.');
+    setSavingPassword(true);
+    try {
+      if (onChangePassword) {
+        await onChangePassword(pwForm.current, pwForm.next);
+      }
+      setPasswordModalVisible(false);
+      setPwForm({ current: '', next: '', confirm: '' });
+      showToast('Password changed successfully.');
+    } catch (err) {
+      setDialog({
+        visible: true,
+        title: 'Password Update Failed',
+        message: err?.message || 'Unable to update password. Check your current password.',
+        type: 'error',
+      });
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
-  const handleUploadDoc = (docId) => {
-    setDocs((prev) =>
-      prev.map((d) => (d.id === docId ? { ...d, status: 'Pending', updated: 'Uploaded just now' } : d))
-    );
-    showToast('Document uploaded successfully.');
+  const handleUploadDoc = () => {
+    setDialog({
+      visible: true,
+      title: 'Document Verification',
+      message: 'Please submit updated KYC documents through your Franchise Owner or Admin desk.',
+      type: 'info',
+    });
   };
 
   const getDocBadge = (status) => {
@@ -333,7 +372,7 @@ export default function TechProfileScreen({
               <View style={styles.kpiBox}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                   <Star size={15} color="#D97706" strokeWidth={1.75} />
-                  <Text style={styles.kpiValue}>{user?.rating || '4.9'}</Text>
+                  <Text style={styles.kpiValue}>{user?.rating || '—'}</Text>
                 </View>
                 <Text style={styles.kpiLabel}>Customer Rating</Text>
               </View>
@@ -344,9 +383,9 @@ export default function TechProfileScreen({
                 <Text style={styles.kpiLabel}>Availability</Text>
               </View>
             </View>
-            <InfoRow label="Assigned Franchise" value="CCCP Hub - Indiranagar" />
-            <InfoRow label="Working Area" value="Indiranagar, Koramangala" />
-            <InfoRow label="Working Hours" value="08:30 AM - 07:30 PM" />
+            <InfoRow label="Assigned Franchise" value={user?.franchiseName || '—'} />
+            <InfoRow label="Working Area" value={user?.city || user?.franchiseName || '—'} />
+            <InfoRow label="Working Hours" value={user?.workingHours || '—'} />
           </View>
         )}
 
@@ -365,7 +404,7 @@ export default function TechProfileScreen({
             </View>
             <InfoRow label="Full Name" value={profile.fullName} />
             <InfoRow label="Email Address" value={profile.email} />
-            <InfoRow label="Mobile Number" value={`+91 ${profile.mobile}`} />
+            <InfoRow label="Mobile Number" value={profile.mobile ? `+91 ${profile.mobile}` : '—'} />
             <InfoRow label="Date of Birth" value={profile.dob} />
             <InfoRow label="Gender" value={profile.gender} />
             <InfoRow label="Blood Group" value={profile.bloodGroup} />
@@ -377,11 +416,11 @@ export default function TechProfileScreen({
             <SectionHeader icon={Building2} title="Professional Information" />
             <InfoRow label="Technician ID" value={profile.techId} />
             <InfoRow label="Designation" value={profile.designation} />
-            <InfoRow label="Experience" value="6 Years" />
-            <InfoRow label="Specialization" value={user?.specialization || 'Engine, AC & Roadside'} />
-            <InfoRow label="Joining Date" value="10 Jan 2023" />
-            <InfoRow label="Assigned Franchise" value="CCCP Hub - Indiranagar" />
-            <InfoRow label="Reporting Manager" value="Vikram Mehta (Service Sup.)" />
+            <InfoRow label="Experience" value={user?.experience || '—'} />
+            <InfoRow label="Specialization" value={user?.specialization || '—'} />
+            <InfoRow label="Joining Date" value={user?.joiningDate || '—'} />
+            <InfoRow label="Assigned Franchise" value={user?.franchiseName || '—'} />
+            <InfoRow label="Reporting Manager" value={user?.reportingManager || '—'} />
           </View>
         )}
 
@@ -400,13 +439,17 @@ export default function TechProfileScreen({
         {activeSection === 'skills' && (
           <View style={styles.card}>
             <SectionHeader icon={Wrench} title="Skills & Services" />
-            <View style={styles.skillsWrap}>
-              {SKILLS.map((skill) => (
-                <View key={skill} style={styles.skillBadge}>
-                  <Text style={styles.skillText}>{skill}</Text>
-                </View>
-              ))}
-            </View>
+            {skills.length === 0 ? (
+              <Text style={styles.noteText}>No approved skills listed yet.</Text>
+            ) : (
+              <View style={styles.skillsWrap}>
+                {skills.map((skill) => (
+                  <View key={skill} style={styles.skillBadge}>
+                    <Text style={styles.skillText}>{skill}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
             <Text style={styles.noteText}>
               Approved skills are managed by your Service Supervisor.
             </Text>
@@ -416,25 +459,29 @@ export default function TechProfileScreen({
         {activeSection === 'documents' && (
           <View style={styles.card}>
             <SectionHeader icon={FileText} title="Documents & Verification" />
-            {docs.map((doc, idx) => {
-              const badge = getDocBadge(doc.status);
-              const BadgeIcon = badge.Icon;
-              return (
-                <View key={doc.id} style={[styles.docRow, idx < docs.length - 1 && styles.divider]}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.docName}>{doc.name}</Text>
-                    <Text style={styles.docSub}>{doc.updated}</Text>
+            {docs.length === 0 ? (
+              <Text style={styles.noteText}>No documents uploaded yet. Verification is managed by Admin.</Text>
+            ) : (
+              docs.map((doc, idx) => {
+                const badge = getDocBadge(doc.status);
+                const BadgeIcon = badge.Icon;
+                return (
+                  <View key={doc.id} style={[styles.docRow, idx < docs.length - 1 && styles.divider]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.docName}>{doc.name}</Text>
+                      <Text style={styles.docSub}>{doc.updated}</Text>
+                    </View>
+                    <View style={[styles.docBadge, { backgroundColor: badge.bg }]}>
+                      <BadgeIcon size={12} color={badge.color} strokeWidth={1.75} />
+                      <Text style={[styles.docBadgeText, { color: badge.color }]}>{doc.status}</Text>
+                    </View>
+                    <TouchableOpacity style={styles.uploadBtn} onPress={() => handleUploadDoc(doc.id)}>
+                      <Upload size={14} color={COLORS.secondary} strokeWidth={1.75} />
+                    </TouchableOpacity>
                   </View>
-                  <View style={[styles.docBadge, { backgroundColor: badge.bg }]}>
-                    <BadgeIcon size={12} color={badge.color} strokeWidth={1.75} />
-                    <Text style={[styles.docBadgeText, { color: badge.color }]}>{doc.status}</Text>
-                  </View>
-                  <TouchableOpacity style={styles.uploadBtn} onPress={() => handleUploadDoc(doc.id)}>
-                    <Upload size={14} color={COLORS.secondary} strokeWidth={1.75} />
-                  </TouchableOpacity>
-                </View>
-              );
-            })}
+                );
+              })
+            )}
           </View>
         )}
 
@@ -448,11 +495,11 @@ export default function TechProfileScreen({
                 </TouchableOpacity>
               ) : null}
             </View>
-            <InfoRow label="Account Holder" value={profile.fullName} />
-            <InfoRow label="Bank Name" value="HDFC Bank" />
-            <InfoRow label="Account Number" value="•••• •••• 4821" />
-            <InfoRow label="IFSC Code" value="HDFC0001234" />
-            <InfoRow label="UPI ID" value="rajesh.cccp@okhdfcbank" />
+            <InfoRow label="Account Holder" value={profile.fullName || '—'} />
+            <InfoRow label="Bank Name" value={user?.bankName || '—'} />
+            <InfoRow label="Account Number" value={user?.bankAccountMasked || '—'} />
+            <InfoRow label="IFSC Code" value={user?.ifscCode || '—'} />
+            <InfoRow label="UPI ID" value={user?.upiId || '—'} />
           </View>
         )}
 
@@ -461,8 +508,8 @@ export default function TechProfileScreen({
             <SectionHeader icon={AlertTriangle} title="Emergency Contact" />
             <InfoRow label="Contact Person" value={profile.emergencyName} />
             <InfoRow label="Relationship" value={profile.emergencyRelation} />
-            <InfoRow label="Mobile Number" value={`+91 ${profile.emergencyMobile}`} />
-            <InfoRow label="Alternate Number" value={`+91 ${profile.emergencyAlt}`} />
+            <InfoRow label="Mobile Number" value={profile.emergencyMobile ? `+91 ${profile.emergencyMobile}` : '—'} />
+            <InfoRow label="Alternate Number" value={profile.emergencyAlt ? `+91 ${profile.emergencyAlt}` : '—'} />
           </View>
         )}
       </ScrollView>
@@ -522,8 +569,8 @@ export default function TechProfileScreen({
               <TouchableOpacity style={styles.cancelBtn} onPress={() => setEditModalVisible(false)}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.saveBtn} onPress={handleSaveProfile}>
-                <Text style={styles.saveText}>Save Changes</Text>
+              <TouchableOpacity style={[styles.saveBtn, savingProfile && { opacity: 0.7 }]} disabled={savingProfile} onPress={handleSaveProfile}>
+                <Text style={styles.saveText}>{savingProfile ? 'Saving...' : 'Save Changes'}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -576,8 +623,8 @@ export default function TechProfileScreen({
               <TouchableOpacity style={styles.cancelBtn} onPress={() => setPasswordModalVisible(false)}>
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.saveBtn} onPress={handleSavePassword}>
-                <Text style={styles.saveText}>Update</Text>
+              <TouchableOpacity style={[styles.saveBtn, savingPassword && { opacity: 0.7 }]} disabled={savingPassword} onPress={handleSavePassword}>
+                <Text style={styles.saveText}>{savingPassword ? 'Updating...' : 'Update'}</Text>
               </TouchableOpacity>
             </View>
           </View>

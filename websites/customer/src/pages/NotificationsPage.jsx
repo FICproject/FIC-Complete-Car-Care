@@ -7,13 +7,7 @@ import {
   Trash2,
   CheckCircle2,
 } from 'lucide-react';
-import {
-  getNotifications,
-  markNotificationRead,
-  markAllNotificationsRead,
-  deleteNotification,
-  clearAllNotifications,
-} from '../utils/localStore';
+import { useCustomer } from '../context/CustomerContext';
 
 const CATEGORIES = [
   'All',
@@ -27,14 +21,14 @@ const CATEGORIES = [
 
 export default function NotificationsPage() {
   const navigate = useNavigate();
-  const [notifications, setNotifications] = useState(() => getNotifications());
+  const {
+    notifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    deleteNotification,
+    clearNotifications,
+  } = useCustomer();
   const [categoryFilter, setCategoryFilter] = useState('All');
-
-  useEffect(() => {
-    const sync = () => setNotifications(getNotifications());
-    window.addEventListener('cccp:notifications-updated', sync);
-    return () => window.removeEventListener('cccp:notifications-updated', sync);
-  }, []);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const filtered =
@@ -69,7 +63,7 @@ export default function NotificationsPage() {
           <div className="flex flex-wrap gap-2">
             {unreadCount > 0 && (
               <button
-                onClick={() => setNotifications(markAllNotificationsRead())}
+                onClick={() => markAllNotificationsRead()}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#171717] text-white text-xs font-bold hover:bg-black"
               >
                 <CheckCheck className="w-4 h-4" strokeWidth={1.75} />
@@ -78,7 +72,7 @@ export default function NotificationsPage() {
             )}
             {notifications.length > 0 && (
               <button
-                onClick={() => setNotifications(clearAllNotifications())}
+                onClick={() => clearNotifications()}
                 className="px-4 py-2 rounded-xl border border-[#E5E5E5] bg-white text-xs font-semibold text-[#555555] hover:text-[#E5091B]"
               >
                 Clear All
@@ -147,7 +141,7 @@ export default function NotificationsPage() {
                 <div className="flex items-center gap-2 shrink-0">
                   {!n.read && (
                     <button
-                      onClick={() => setNotifications(markNotificationRead(n.id))}
+                      onClick={() => markNotificationRead(n.id)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E5E5E5] text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" strokeWidth={1.75} />
@@ -155,7 +149,7 @@ export default function NotificationsPage() {
                     </button>
                   )}
                   <button
-                    onClick={() => setNotifications(deleteNotification(n.id))}
+                    onClick={() => deleteNotification(n.id)}
                     className="p-2 rounded-xl border border-[#E5E5E5] text-[#666666] hover:text-[#E5091B] hover:border-red-200"
                     title="Delete notification"
                   >

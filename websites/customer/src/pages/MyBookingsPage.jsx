@@ -80,7 +80,19 @@ function getStatusBadgeClass(status) {
 }
 
 export default function MyBookingsPage() {
-  const { bookings, setBookings, syncCustomerData, emergencyRequests, vehicles, updateBooking, deleteBooking } = useCustomer();
+  const {
+    bookings,
+    setBookings,
+    syncCustomerData,
+    emergencyRequests,
+    vehicles,
+    updateBooking,
+    deleteBooking,
+    payRemainingBalance,
+    cancelBooking: cancelBookingApi,
+    rescheduleBooking: rescheduleBookingApi,
+    handleAdditionalRepair,
+  } = useCustomer();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -121,83 +133,27 @@ export default function MyBookingsPage() {
   const handlePayRemaining = async () => {
     if (!payRemainingBooking) return;
     setPayingRemaining(true);
-    const total = Number(payRemainingBooking.totalAmount || payRemainingBooking.amount || 0);
     const remaining = Number(payRemainingBooking.balanceDue ?? payRemainingBooking.remainingAmount ?? 0);
-    const txnId = `TXN-BAL-${Date.now()}`;
-    const paidAt = new Date().toISOString();
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const targetId = payRemainingBooking._id || payRemainingBooking.id;
     try {
-      const targetId = payRemainingBooking._id || payRemainingBooking.id;
-      const token =
-        localStorage.getItem('cccp_customer_token') ||
-        localStorage.getItem('cccp_token') ||
-        localStorage.getItem('token');
-      const res = await fetch(`/api/v1/bookings/${targetId}`, {
-        method: 'PATCH',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          advancePaid: total,
-          paidAmount: total,
-          balanceDue: 0,
-          remainingAmount: 0,
-          paymentMethod: payRemainingMethod,
-          paymentStatus: 'Paid',
-          transactionId: txnId,
-          finalPaidAt: paidAt,
-        }),
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        console.error('Failed to persist remaining payment:', res.status, errData);
-      } else if (typeof syncCustomerData === 'function') {
-        syncCustomerData();
+      const result = await payRemainingBalance(targetId, payRemainingMethod);
+      if (!result?.success) {
+        showToast(result?.message || 'Unable to verify payment. Please try again.');
+        return;
       }
-    } catch {
-      // fallback to local state update (handles timeouts/network errors cleanly)
+      const total = Number(payRemainingBooking.totalAmount || payRemainingBooking.amount || 0);
+      if (detailBooking?.id === payRemainingBooking.id) {
+        setDetailBooking((prev) =>
+          prev
+            ? { ...prev, advancePaid: total, balanceDue: 0, remainingAmount: 0, paymentStatus: 'PAID', paymentMethod: payRemainingMethod }
+            : null
+        );
+      }
+      setPayRemainingBooking(null);
+      showToast(`Remaining payment of ₹${remaining.toLocaleString('en-IN')} verified!`);
     } finally {
-      clearTimeout(timeoutId);
       setPayingRemaining(false);
     }
-    const paymentPatch = {
-      advancePaid: total,
-      paidAmount: total,
-      balanceDue: 0,
-      remainingAmount: 0,
-      paymentMethod: payRemainingMethod,
-      paymentStatus: 'Paid',
-      transactionId: txnId,
-      finalPaidAt: paidAt,
-    };
-    if (typeof updateBooking === 'function') {
-      updateBooking(payRemainingBooking.id, paymentPatch);
-    }
-    try {
-      const stored = JSON.parse(localStorage.getItem('cccp_paid_bookings_v1') || '{}');
-      stored[payRemainingBooking.id] = paymentPatch;
-      if (payRemainingBooking._id) stored[payRemainingBooking._id] = paymentPatch;
-      localStorage.setItem('cccp_paid_bookings_v1', JSON.stringify(stored));
-    } catch {
-      // ignore storage errors
-    }
-    if (typeof setBookings === 'function') {
-      setBookings((prev) =>
-        prev.map((b) =>
-          b.id === payRemainingBooking.id || b._id === payRemainingBooking._id
-            ? { ...b, ...paymentPatch }
-            : b
-        )
-      );
-    }
-    if (detailBooking?.id === payRemainingBooking.id) {
-      setDetailBooking((prev) => (prev ? { ...prev, ...paymentPatch } : null));
-    }
-    setPayRemainingBooking(null);
-    showToast(`Remaining payment of ₹${remaining.toLocaleString('en-IN')} completed!`);
   };
 
   const showToast = (msg) => {
@@ -206,20 +162,10 @@ export default function MyBookingsPage() {
   };
 
   const mergedBookings = useMemo(() => {
-    let paidMap = {};
-    try {
-      paidMap = JSON.parse(localStorage.getItem('cccp_paid_bookings_v1') || '{}');
-    } catch {
-      paidMap = {};
-    }
-    const regular = (bookings || []).map((b) => {
-      const override = paidMap[b.id] || paidMap[b._id];
-      return {
-        ...b,
-        ...(override || {}),
-        bookingType: b.bookingType || 'regular',
-      };
-    });
+    const regular = (bookings || []).map((b) => ({
+      ...b,
+      bookingType: b.bookingType || 'regular',
+    }));
     const emergency = (emergencyRequests || []).map((sos) => ({
       ...sos,
       id: sos.bookingId || sos.id || sos._id,
@@ -298,27 +244,25 @@ export default function MyBookingsPage() {
     showToast(`Invoice downloaded for ${b.id}`);
   };
 
-  const handleRescheduleSubmit = (e) => {
+  const handleRescheduleSubmit = async (e) => {
     e.preventDefault();
     if (!rescheduleBooking || !rescheduleDate) return;
-    if (updateBooking) {
-      updateBooking(rescheduleBooking.id, {
-        date: rescheduleDate,
-        timeSlot: rescheduleTime,
-      });
+    const res = await rescheduleBookingApi(rescheduleBooking._id || rescheduleBooking.id, rescheduleDate, rescheduleTime);
+    if (!res?.success) {
+      showToast(res?.message || 'Unable to reschedule booking.');
+      return;
     }
     showToast(`Booking ${rescheduleBooking.id} rescheduled to ${rescheduleDate} (${rescheduleTime}).`);
     setRescheduleBooking(null);
   };
 
-  const handleCancelSubmit = (e) => {
+  const handleCancelSubmit = async (e) => {
     e.preventDefault();
     if (!cancelBooking) return;
-    if (updateBooking) {
-      updateBooking(cancelBooking.id, {
-        status: 'Cancelled',
-        cancellationReason: cancelReason || 'Cancelled by customer',
-      });
+    const res = await cancelBookingApi(cancelBooking._id || cancelBooking.id, cancelReason || 'Cancelled by customer');
+    if (!res?.success) {
+      showToast(res?.message || 'Unable to cancel booking.');
+      return;
     }
     showToast(`Booking ${cancelBooking.id} cancelled.`);
     setCancelBooking(null);
@@ -336,12 +280,12 @@ export default function MyBookingsPage() {
     setFeedback('');
   };
 
-  const handleEstimateDecision = (b, approved) => {
-    if (updateBooking) {
-      updateBooking(b.id, {
-        status: approved ? 'In Progress' : 'Cancelled',
-        estimateApproved: approved,
-      });
+  const handleEstimateDecision = async (b, approved) => {
+    const estId = b.additionalRepairs?.[0]?.id;
+    if (estId && handleAdditionalRepair) {
+      await handleAdditionalRepair(b._id || b.id, estId, approved ? 'Approved' : 'Rejected');
+    } else if (updateBooking) {
+      await updateBooking(b.id, { status: approved ? 'In Progress' : 'Cancelled' });
     }
     showToast(approved ? `Estimate approved for ${b.id}.` : `Estimate rejected for ${b.id}.`);
   };

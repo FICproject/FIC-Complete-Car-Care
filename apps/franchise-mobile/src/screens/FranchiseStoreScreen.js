@@ -30,8 +30,12 @@ import {
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
 import { FranchiseDialog } from '../components/FranchiseDialog';
-
-const API_BASE = 'http://10.0.2.2:5000/api';
+import {
+  fetchStoreProductsApi,
+  fetchStoreOrdersApi,
+  createStoreOrderApi,
+} from '../services/api';
+import { franchiseRealtime } from '../services/realtime';
 
 const STORE_CATEGORIES = [
   { name: 'Pressure Washers & Vacuums', icon: Droplets, sub: 'Washers, vacuums, foam cannons' },
@@ -41,103 +45,20 @@ const STORE_CATEGORIES = [
   { name: 'Car Care Chemicals & PPF', icon: ShieldCheck, sub: 'PPF, ceramic, shampoos, wax' },
 ];
 
-const FALLBACK_PRODUCTS = [
-  {
-    _id: 'p1',
-    name: 'Karcher HD 5/11 P Pressure Washer',
-    brand: 'Karcher',
-    category: 'Pressure Washers & Vacuums',
-    sku: 'CCCP-PW-101',
-    image: 'https://images.unsplash.com/photo-1607860108855-64acf2078ed9?w=400&q=80',
-    description: 'Compact high-pressure washer for commercial car detailing bays.',
-    specs: '160 Bar • 490 L/h • 2.2 kW',
-    b2bPrice: 28500,
-    mrp: 34999,
-    gstRate: 18,
-    stockQty: 14,
-    lowStockAlert: 5,
-    moq: 1,
-    warrantyMonths: 12,
-    estimatedDelivery: '3-5 business days',
-    isActive: true,
-  },
-  {
-    _id: 'p2',
-    name: 'Rupes LHR 15 Mark III DA Polisher',
-    brand: 'Rupes',
-    category: 'Polishing & Detailing Machines',
-    sku: 'CCCP-PD-204',
-    image: 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=400&q=80',
-    description: '15mm random orbital polisher for swirl-free paint correction.',
-    specs: '500W • 3000-5200 OPM • 125mm Backing',
-    b2bPrice: 31200,
-    mrp: 38000,
-    gstRate: 18,
-    stockQty: 4,
-    lowStockAlert: 5,
-    moq: 1,
-    warrantyMonths: 12,
-    estimatedDelivery: '3-5 business days',
-    isActive: true,
-  },
-  {
-    _id: 'p3',
-    name: 'Launch CRP129X OBD2 Diagnostic Scanner',
-    brand: 'Launch',
-    category: 'Diagnostics & Air Tools',
-    sku: 'CCCP-DG-302',
-    image: 'https://images.unsplash.com/photo-1487754180451-c456f719a1fc?w=400&q=80',
-    description: 'Full-system OBD2 scanner with oil, EPB, SAS & TPMS resets.',
-    specs: '5-inch Touch • WiFi Updates • 57 Brands',
-    b2bPrice: 18900,
-    mrp: 24500,
-    gstRate: 18,
-    stockQty: 9,
-    lowStockAlert: 3,
-    moq: 1,
-    warrantyMonths: 24,
-    estimatedDelivery: '2-4 business days',
-    isActive: true,
-  },
-  {
-    _id: 'p4',
-    name: 'Stanley 108-Piece Mechanic Toolkit',
-    brand: 'Stanley',
-    category: 'Hand Toolkits & Lifts',
-    sku: 'CCCP-HT-405',
-    image: 'https://images.unsplash.com/photo-1530124566582-a618bc2615dc?w=400&q=80',
-    description: 'Chrome vanadium socket & spanner set for multi-brand service.',
-    specs: '1/4" & 1/2" Drive • Hard Case',
-    b2bPrice: 7400,
-    mrp: 9800,
-    gstRate: 18,
-    stockQty: 22,
-    lowStockAlert: 5,
-    moq: 2,
-    warrantyMonths: 12,
-    estimatedDelivery: '2-4 business days',
-    isActive: true,
-  },
-  {
-    _id: 'p5',
-    name: 'CCCP Pro 9H Ceramic Coating Kit (50ml)',
-    brand: 'CCCP Pro',
-    category: 'Car Care Chemicals & PPF',
-    sku: 'CCCP-CH-501',
-    image: 'https://images.unsplash.com/photo-1600880292203-757bb62b4baf?w=400&q=80',
-    description: 'High-gloss hydrophobic 9H ceramic coating with 3-year durability.',
-    specs: '50ml Bottle • 2 Applicators • 2 Suede Cloths',
-    b2bPrice: 2400,
-    mrp: 3500,
-    gstRate: 18,
-    stockQty: 0,
-    lowStockAlert: 10,
-    moq: 5,
-    warrantyMonths: 0,
-    estimatedDelivery: '2-3 business days',
-    isActive: true,
-  },
-];
+function normalizeStoreProduct(p) {
+  return {
+    ...p,
+    _id: p._id || p.id,
+    b2bPrice: Number(p.b2bPrice ?? p.unitPrice ?? p.price ?? 0),
+    mrp: Number(p.mrp ?? p.b2bPrice ?? p.unitPrice ?? p.price ?? 0),
+    gstRate: Number(p.gstRate ?? p.gstPercent ?? 18),
+    stockQty: Number(p.stockQty ?? p.stock ?? 0),
+    lowStockAlert: Number(p.lowStockAlert ?? p.lowStockThreshold ?? 5),
+    moq: Number(p.moq ?? p.minOrderQty ?? 1),
+    image: p.image || p.imageUrl || '',
+    isActive: p.isActive !== false,
+  };
+}
 
 function getStockStatus(p) {
   const qty = Number(p.stockQty ?? 0);
@@ -149,9 +70,9 @@ function getStockStatus(p) {
 
 export default function FranchiseStoreScreen({ user, onBack }) {
   const [view, setView] = useState('home'); // home | products | details | cart | checkout | orders | orderDetails
-  const [products, setProducts] = useState(FALLBACK_PRODUCTS);
+  const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('default'); // default | low | high
@@ -164,29 +85,37 @@ export default function FranchiseStoreScreen({ user, onBack }) {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [dialog, setDialog] = useState({ visible: false, title: '', message: '', type: 'info' });
 
-  const loadStoreData = useCallback(async () => {
+  const loadStoreData = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
     try {
-      const headers = user?.token ? { Authorization: `Bearer ${user.token}` } : {};
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2500);
-      const [prodRes, ordRes] = await Promise.all([
-        fetch(`${API_BASE}/store/products`, { headers, signal: controller.signal }).then((r) => r.json()).catch(() => null),
-        fetch(`${API_BASE}/store/orders`, { headers, signal: controller.signal }).then((r) => r.json()).catch(() => null),
+      const [prodList, ordList] = await Promise.all([
+        fetchStoreProductsApi(),
+        fetchStoreOrdersApi().catch(() => []),
       ]);
-      clearTimeout(timer);
-      if (prodRes?.success && Array.isArray(prodRes.data) && prodRes.data.length > 0) {
-        setProducts(prodRes.data.filter((p) => p.isActive !== false));
-      }
-      if (ordRes?.success && Array.isArray(ordRes.data)) {
-        setOrders(ordRes.data);
-      }
-    } catch {
-      // Keep fallback products
+      setProducts((prodList || []).map(normalizeStoreProduct).filter((p) => p.isActive !== false));
+      setOrders(Array.isArray(ordList) ? ordList : []);
+    } catch (err) {
+      setDialog({
+        visible: true,
+        title: 'Store Sync Failed',
+        message: err?.message || 'Unable to load store catalog from server.',
+        type: 'error',
+      });
+    } finally {
+      setLoading(false);
     }
-  }, [user?.token]);
+  }, []);
 
   useEffect(() => {
-    loadStoreData();
+    loadStoreData(true);
+    const unsubInv = franchiseRealtime.subscribe('inventory:updated', () => loadStoreData(false));
+    const unsubOrd = franchiseRealtime.subscribe('order:updated', () => loadStoreData(false));
+    const unsubOrdNew = franchiseRealtime.subscribe('order:created', () => loadStoreData(false));
+    return () => {
+      unsubInv();
+      unsubOrd();
+      unsubOrdNew();
+    };
   }, [loadStoreData]);
 
   useEffect(() => {
@@ -275,41 +204,19 @@ export default function FranchiseStoreScreen({ user, onBack }) {
     }
     setPlacingOrder(true);
     try {
-      const payload = {
+      const deliveryAddress = [user?.shopName, user?.address || [user?.city, user?.state, user?.pincode].filter(Boolean).join(', ')]
+        .filter(Boolean)
+        .join(', ');
+      const createdOrder = await createStoreOrderApi({
         items: cart.map((i) => ({
           productId: i._id,
           name: i.name,
           sku: i.sku,
           qty: i.qty,
-          unitPrice: i.b2bPrice,
-          gstRate: i.gstRate || 18,
         })),
         paymentRef: paymentRef.trim(),
-      };
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(user?.token ? { Authorization: `Bearer ${user.token}` } : {}),
-      };
-      const res = await fetch(`${API_BASE}/store/orders`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-      })
-        .then((r) => r.json())
-        .catch(() => null);
-
-      const createdOrder = res?.data || {
-        _id: `ORD-${Date.now()}`,
-        orderCode: `ORD-2026-${102 + orders.length}`,
-        createdAt: new Date().toISOString(),
-        items: payload.items,
-        subtotal: cartSubtotal,
-        gstAmount: cartGst,
-        deliveryCharge,
-        totalAmount: finalTotal,
-        paymentRef: paymentRef.trim(),
-        status: 'Order Placed',
-      };
+        deliveryAddress,
+      });
 
       setOrders((prev) => [createdOrder, ...prev]);
       setCart([]);
@@ -319,8 +226,16 @@ export default function FranchiseStoreScreen({ user, onBack }) {
       setDialog({
         visible: true,
         title: 'Order Placed Successfully',
-        message: `Order ${createdOrder.orderCode} has been submitted to the Main Admin Procurement Store.`,
+        message: `Order ${createdOrder.orderCode || createdOrder._id} has been submitted to the Main Admin Procurement Store.`,
         type: 'success',
+      });
+      loadStoreData(false);
+    } catch (err) {
+      setDialog({
+        visible: true,
+        title: 'Order Failed',
+        message: err?.message || 'Unable to place procurement order. Please try again.',
+        type: 'error',
       });
     } finally {
       setPlacingOrder(false);
@@ -633,10 +548,10 @@ export default function FranchiseStoreScreen({ user, onBack }) {
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Franchise Delivery Details</Text>
-            <View style={styles.rowBetween}><Text style={styles.subText}>Franchise</Text><Text style={styles.valText}>{user?.garageName || 'CCCP Hub - Indiranagar'}</Text></View>
-            <View style={styles.rowBetween}><Text style={styles.subText}>Owner</Text><Text style={styles.valText}>{user?.name || 'Suresh Patel'}</Text></View>
-            <View style={styles.rowBetween}><Text style={styles.subText}>Contact</Text><Text style={styles.valText}>+91 {user?.mobile || '9876501234'}</Text></View>
-            <View style={styles.rowBetween}><Text style={styles.subText}>City / State</Text><Text style={styles.valText}>Bengaluru, Karnataka - 560038</Text></View>
+            <View style={styles.rowBetween}><Text style={styles.subText}>Franchise</Text><Text style={styles.valText}>{user?.shopName || user?.garageName || 'Franchise Center'}</Text></View>
+            <View style={styles.rowBetween}><Text style={styles.subText}>Owner</Text><Text style={styles.valText}>{user?.name || '—'}</Text></View>
+            <View style={styles.rowBetween}><Text style={styles.subText}>Contact</Text><Text style={styles.valText}>{user?.phone || user?.mobile ? `+91 ${user?.phone || user?.mobile}` : '—'}</Text></View>
+            <View style={styles.rowBetween}><Text style={styles.subText}>City / State</Text><Text style={styles.valText}>{[user?.city, user?.state, user?.pincode].filter(Boolean).join(', ') || user?.address || '—'}</Text></View>
           </View>
 
           <View style={styles.card}>

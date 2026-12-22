@@ -26,21 +26,7 @@ export function PartsStorePage() {
   const franchise = authFranchise || franchiseData?.garage || null;
   const [activeTab, setActiveTab] = useState('catalog'); // 'catalog' | 'cart' | 'orders'
   const [products, setProducts] = useState([]);
-  const ordersKey = `cccp_parts_orders_${franchise?._id || user?._id || 'default'}`;
-  const [orders, setOrders] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(ordersKey) || '[]');
-      return Array.isArray(saved) ? saved : [];
-    } catch {
-      return [];
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ordersKey, JSON.stringify(orders));
-    } catch {}
-  }, [orders, ordersKey]);
+  const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -200,19 +186,22 @@ export function PartsStorePage() {
     setLoading(true);
     setError('');
     try {
-      if (franchiseData?.storeProducts?.length > 0 || franchiseData?.storeOrders?.length > 0) {
-        setProducts(franchiseData.storeProducts || []);
-        if (franchiseData.storeOrders?.length > 0) {
-          setOrders((prev) => {
-            const ids = new Set(franchiseData.storeOrders.map((o) => o._id));
-            return [...franchiseData.storeOrders, ...prev.filter((o) => !ids.has(o._id))];
-          });
-        }
-      } else {
-        const prodRes = await api.get('/store/products').catch(() => ({ data: [] }));
-        const prodList = Array.isArray(prodRes?.data) ? prodRes.data : (prodRes?.data?.data || []);
-        setProducts(prodList);
-      }
+      const [prodRes, ordRes] = await Promise.all([
+        api.get('/store/products').catch(() => null),
+        api.get('/store/orders').catch(() => null),
+      ]);
+      const prodList = Array.isArray(prodRes?.data?.data)
+        ? prodRes.data.data
+        : Array.isArray(prodRes?.data)
+        ? prodRes.data
+        : (franchiseData?.storeProducts || []);
+      const ordList = Array.isArray(ordRes?.data?.data)
+        ? ordRes.data.data
+        : Array.isArray(ordRes?.data)
+        ? ordRes.data
+        : (franchiseData?.storeOrders || []);
+      setProducts(prodList);
+      setOrders(ordList);
     } catch (err) {
       setError(err?.response?.data?.message || 'Failed to load Parts Store');
     } finally {
@@ -223,6 +212,15 @@ export function PartsStorePage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    if (Array.isArray(franchiseData?.storeProducts) && franchiseData.storeProducts.length > 0) {
+      setProducts(franchiseData.storeProducts);
+    }
+    if (Array.isArray(franchiseData?.storeOrders)) {
+      setOrders(franchiseData.storeOrders);
+    }
+  }, [franchiseData?.storeProducts, franchiseData?.storeOrders]);
 
   const showToast = (msg) => {
     setToast(msg);

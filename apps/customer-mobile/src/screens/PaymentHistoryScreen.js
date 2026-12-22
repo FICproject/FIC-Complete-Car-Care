@@ -32,15 +32,15 @@ export default function PaymentHistoryScreen({ bookings = [], onBack }) {
     const isCancelled = (b.status || '').toLowerCase() === 'cancelled';
     const status = isCancelled ? 'Failed' : isPaid ? 'Successful' : 'Pending';
     return {
-      id: b.balanceTxnId || b.advanceTxnId || `TXN-${1000 + idx}`,
+      id: b.balanceTxnId || b.advanceTxnId || `TXN-${b.id || idx}`,
       bookingId: b.id,
       serviceName: b.service || b.serviceName || 'Car Service',
-      date: b.date || 'Dec 12, 2026',
-      time: b.time || '10:30 AM',
+      date: b.date || '',
+      time: b.time || '',
       method: b.balanceMethod || b.paymentMethod || 'UPI',
-      amount: b.totalAmount || 2499,
-      advancePaid: b.advancePaid || 750,
-      remainingAmount: isPaid ? 0 : (b.remainingAmount ?? 1749),
+      amount: Number(b.totalAmount ?? 0),
+      advancePaid: Number(b.advancePaid ?? 0),
+      remainingAmount: isPaid ? 0 : Number(b.remainingAmount ?? 0),
       status,
     };
   });

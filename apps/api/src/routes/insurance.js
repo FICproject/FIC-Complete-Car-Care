@@ -15,6 +15,7 @@ import {
   serializeLeadForClient,
   validateUploadedPolicyDoc,
 } from '../utils/policyPdf.js';
+import { emitRealtimeEvent } from '../services/realtime.js';
 
 const router = express.Router();
 
@@ -31,6 +32,11 @@ router.post('/public/insurance-quote', async (req, res) => {
       vehicleRegNo,
       inquiryType: inquiryType || 'Renewal',
       status: 'new',
+    });
+    emitRealtimeEvent({
+      event: 'insurance:updated',
+      data: { action: 'created', lead },
+      roles: ['admin', 'insurance_sup'],
     });
     return ok(res, 'Insurance quote request received', lead, 201);
   } catch (err) {
@@ -358,12 +364,19 @@ router.post('/insurance/leads', async (req, res) => {
       status: 'new',
     });
 
+    const serialized = serializeLeadForClient(lead);
+    emitRealtimeEvent({
+      event: 'insurance:updated',
+      data: { action: 'created', lead: serialized },
+      userIds: [lead.customerId, lead.referredBy].filter(Boolean),
+      roles: ['admin', 'insurance_sup'],
+    });
     return ok(
       res,
       req.user.role === 'technician'
         ? `Insurance referral logged (Locked reward: ₹${lockedRewardAmount})`
         : 'Insurance request submitted to Insurance Supervisor',
-      serializeLeadForClient(lead),
+      serialized,
       201
     );
   } catch (err) {
@@ -479,7 +492,14 @@ router.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), asy
       }
     }
 
-    return ok(res, 'Insurance lead updated', serializeLeadForClient(lead));
+    const serialized = serializeLeadForClient(lead);
+    emitRealtimeEvent({
+      event: 'insurance:updated',
+      data: { action: 'updated', lead: serialized },
+      userIds: [lead.customerId, lead.referredBy?._id || lead.referredBy].filter(Boolean),
+      roles: ['admin', 'insurance_sup'],
+    });
+    return ok(res, 'Insurance lead updated', serialized);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -496,6 +516,12 @@ router.delete('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), 
     if (!deleted) {
       return fail(res, 'Lead not found', 404);
     }
+    emitRealtimeEvent({
+      event: 'insurance:updated',
+      data: { action: 'deleted', leadId: String(deleted._id) },
+      userIds: [deleted.customerId, deleted.referredBy].filter(Boolean),
+      roles: ['admin', 'insurance_sup'],
+    });
     return ok(res, 'Insurance lead deleted', { id: String(deleted._id) });
   } catch (err) {
     return fail(res, err.message, 500);
@@ -553,10 +579,17 @@ router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, 
     }
     await lead.save();
 
+    const serialized = serializeLeadForClient(lead);
+    emitRealtimeEvent({
+      event: 'insurance:updated',
+      data: { action: 'paid', lead: serialized },
+      userIds: [lead.customerId, lead.referredBy].filter(Boolean),
+      roles: ['admin', 'insurance_sup'],
+    });
     return ok(
       res,
       `Payment of ₹${payableAmount.toLocaleString('en-IN')} completed. Your Insurance Supervisor will now upload your policy document.`,
-      serializeLeadForClient(lead)
+      serialized
     );
   } catch (err) {
     return fail(res, err.message, 500);
@@ -628,7 +661,14 @@ router.post('/insurance/leads/:id/document', authorizeRoles('insurance_sup', 'ad
       }
     }
 
-    return ok(res, 'Policy document uploaded and available for customer download', serializeLeadForClient(lead));
+    const serialized = serializeLeadForClient(lead);
+    emitRealtimeEvent({
+      event: 'insurance:updated',
+      data: { action: 'document_uploaded', lead: serialized },
+      userIds: [lead.customerId, lead.referredBy?._id || lead.referredBy].filter(Boolean),
+      roles: ['admin', 'insurance_sup'],
+    });
+    return ok(res, 'Policy document uploaded and available for customer download', serialized);
   } catch (err) {
     return fail(res, err.message, 500);
   }

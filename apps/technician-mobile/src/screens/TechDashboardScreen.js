@@ -18,7 +18,9 @@ export default function TechDashboardScreen({
   user,
   available,
   onToggleAvailable,
-  jobs,
+  jobs = [],
+  earnings = [],
+  earningsSummary,
   notifications = [],
   onMarkAllRead,
   onMarkRead,
@@ -37,11 +39,15 @@ export default function TechDashboardScreen({
   }, [kpiAnim]);
 
   const activeCount = jobs.filter((j) => j.status === 'In Progress').length;
-  const newCount = jobs.filter((j) => j.status === 'New').length;
+  const newCount = jobs.filter((j) => j.status === 'New' || j.status === 'Assigned' || j.status === 'Accepted').length;
   const completedCount = jobs.filter((j) => j.status === 'Completed').length;
+  const totalEarned =
+    earningsSummary && Number.isFinite(Number(earningsSummary.totalEarned))
+      ? Number(earningsSummary.totalEarned)
+      : earnings.reduce((sum, e) => sum + (Number(e.netEarning) || 0), 0);
 
   const kpis = [
-    { key: 'earn', label: 'Total Earnings', value: '₹18,450', icon: Wallet, color: COLORS.accent, bg: '#FFF7ED', onPress: () => onNavigate('Earnings') },
+    { key: 'earn', label: 'Total Earnings', value: `₹${totalEarned.toLocaleString('en-IN')}`, icon: Wallet, color: COLORS.accent, bg: '#FFF7ED', onPress: () => onNavigate('Earnings') },
     { key: 'active', label: 'Active Jobs', value: String(activeCount), icon: Briefcase, color: COLORS.primary, bg: '#F0FDFA', onPress: () => onNavigate('Jobs') },
     { key: 'new', label: 'New Requests', value: String(newCount), icon: Clock, color: '#4F46E5', bg: '#EEF2FF', onPress: () => onNavigate('Jobs') },
     { key: 'done', label: 'Completed', value: String(completedCount), icon: CheckCircle2, color: COLORS.success, bg: '#ECFDF5', onPress: () => onNavigate('Jobs') },
@@ -88,7 +94,7 @@ export default function TechDashboardScreen({
         >
           <View style={{ flex: 1, padding: 18, justifyContent: 'space-between' }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={styles.bannerTitle}>Hello, {user?.name || 'Rajesh Kumar'}</Text>
+              <Text style={styles.bannerTitle}>Hello, {user?.name || 'Technician'}</Text>
             </View>
             <View style={styles.bannerActions}>
               <TouchableOpacity style={styles.bannerPrimaryBtn} onPress={() => onNavigate('Jobs')}>
@@ -131,6 +137,11 @@ export default function TechDashboardScreen({
           </TouchableOpacity>
         </View>
 
+        {jobs.length === 0 ? (
+          <View style={styles.jobCard}>
+            <Text style={styles.jobCustomer}>No assigned jobs yet.</Text>
+          </View>
+        ) : null}
         {jobs.slice(0, 3).map((job) => (
           <View key={job.id} style={styles.jobCard}>
             <View style={styles.jobTop}>

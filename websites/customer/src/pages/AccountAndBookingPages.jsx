@@ -3289,161 +3289,162 @@ export function BookServicePage() {
                       setTxnId(`TXN-${Date.now().toString(36).toUpperCase()}`);
                       const advanceAmount = Math.round(totalAmount * 0.25);
                       const token = localStorage.getItem('cccp_customer_token');
-                      let bk = null;
-                      if (token && selectedVehicle?.id && selectedWorkshop?.id && selectedServices[0]?.id) {
-                        try {
-                          const orderRes = await fetch('/api/v1/bookings/create-payment-order', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                            body: JSON.stringify({
-                              vehicleId: selectedVehicle.id,
-                              servicePincode,
-                              serviceAddress,
-                              serviceMode,
-                              franchiseId: selectedWorkshop.id,
-                              serviceId: selectedServices[0].id,
-                              scheduledDate: date,
-                              timeSlot: slot,
-                            }),
-                          });
-                          const orderJson = await orderRes.json().catch(() => null);
-                          if (orderRes.ok && orderJson?.success && orderJson?.data?.booking) {
-                            const { booking: createdBk, orderId, razorpayOrderId, razorpayKeyId, amountPaise, advanceAmount: srvAdv } = orderJson.data;
-                            if (razorpayKeyId && razorpayOrderId && window.Razorpay) {
-                              await new Promise((resolve) => {
-                                const rzp = new window.Razorpay({
-                                  key: razorpayKeyId,
-                                  amount: amountPaise || (srvAdv || advanceAmount) * 100,
-                                  currency: 'INR',
-                                  name: 'CCCP Complete Car Care',
-                                  description: `Service Booking ${createdBk.bookingCode || ''}`,
-                                  order_id: razorpayOrderId,
-                                  prefill: {
-                                    name: customer?.name || '',
-                                    email: customer?.email || '',
-                                    contact: customer?.mobile || customer?.phone || '',
-                                  },
-                                  theme: { color: '#E5091B' },
-                                  handler: async (rzpResp) => {
-                                    try {
-                                      const verifyRes = await fetch(`/api/v1/bookings/${createdBk._id}/verify-advance-payment`, {
-                                        method: 'POST',
-                                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                                        body: JSON.stringify({
-                                          orderId,
-                                          razorpay_order_id: rzpResp.razorpay_order_id,
-                                          razorpay_payment_id: rzpResp.razorpay_payment_id,
-                                          razorpay_signature: rzpResp.razorpay_signature,
-                                          paidAmount: srvAdv || advanceAmount,
-                                        }),
-                                      });
-                                      const verifyJson = await verifyRes.json().catch(() => null);
-                                      if (verifyRes.ok && verifyJson?.success) {
-                                        try { localStorage.setItem('cccp_payment_sync_ts', String(Date.now())); } catch {}
-                                        bk = {
-                                          id: createdBk.bookingCode || createdBk._id,
-                                          centerName: selectedWorkshop?.name || 'CCCP Hub',
-                                          date,
-                                          timeSlot: slot,
-                                          transactionId: rzpResp.razorpay_payment_id,
-                                          advancePaid: srvAdv || advanceAmount,
-                                          remainingBalance: Math.max(0, totalAmount - (srvAdv || advanceAmount)),
-                                        };
-                                      }
-                                    } finally {
-                                      resolve();
-                                    }
-                                  },
-                                  modal: {
-                                    ondismiss: () => resolve(),
-                                  },
-                                });
-                                rzp.on('payment.failed', () => resolve());
-                                rzp.open();
-                              });
-                            } else {
-                              await new Promise((resolve) => {
-                                setGatewayModal({
-                                  booking: createdBk,
-                                  orderId,
-                                  amount: srvAdv || advanceAmount,
-                                  onSuccess: async () => {
-                                    const txId = `TXN_${Date.now()}`;
-                                    const verifyRes = await fetch(`/api/v1/bookings/${createdBk._id}/verify-advance-payment`, {
-                                      method: 'POST',
-                                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                                      body: JSON.stringify({
-                                        orderId,
-                                        transactionId: txId,
-                                        paidAmount: srvAdv || advanceAmount,
-                                      }),
-                                    });
-                                    const verifyJson = await verifyRes.json().catch(() => null);
-                                    if (verifyRes.ok && verifyJson?.success) {
-                                      bk = {
-                                        id: createdBk.bookingCode || createdBk._id,
-                                        centerName: selectedWorkshop?.name || 'CCCP Hub',
-                                        date,
-                                        timeSlot: slot,
-                                        transactionId: txId,
-                                        advancePaid: srvAdv || advanceAmount,
-                                        remainingBalance: Math.max(0, totalAmount - (srvAdv || advanceAmount)),
-                                      };
-                                    }
-                                    setGatewayModal(null);
-                                    resolve();
-                                  },
-                                  onCancel: () => {
-                                    setGatewayModal(null);
-                                    resolve();
-                                  },
-                                });
-                              });
-                            }
-                          }
-                        } catch {
-                          // fallback below
-                        }
+                      if (!token) {
+                        setPayError('Please sign in to complete advance payment and confirm your booking.');
+                        setSubmitting(false);
+                        return;
                       }
-                      if (!bk) {
-                        const advAmt = Math.max(100, Math.round(totalAmount * 0.25));
-                        bk = await createBooking({
-                          vehicleId: selectedVehicle?.id,
-                          vehicleRegNo: selectedVehicle?.regNumber,
-                          vehicleBrand: selectedVehicle?.brand,
-                          vehicleModel: selectedVehicle?.model,
-                          vehicleLabel: selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model} (${selectedVehicle.regNumber})` : 'Vehicle',
-                          serviceId: selectedServices[0]?.id,
-                          serviceName: selectedServices.map((s) => s.name || s.title).join(', '),
-                          services: selectedServices.map((s) => ({
-                            serviceId: s.id || s._id,
-                            name: s.name || s.title,
-                            price: Number(s.price || s.basePrice || 0),
-                            image: s.image || s.imageUrl || '',
-                          })),
-                          serviceImage: selectedServices[0]?.image || selectedServices[0]?.imageUrl || selectedVehicle?.image || '',
-                          centerId: selectedWorkshop?.id,
-                          centerName: selectedWorkshop?.name || 'CCCP Hub',
-                          serviceMode,
-                          servicePincode,
-                          serviceAddress,
-                          date,
-                          timeSlot: slot,
-                          notes,
-                          charges,
-                          serviceEstimate: charges,
-                          discount: 0,
-                          taxes,
-                          gstAmount: taxes,
-                          totalAmount,
-                          amount: totalAmount,
-                          advancePaid: advAmt,
-                          balanceDue: Math.max(0, totalAmount - advAmt),
-                          paymentMethod: payMethod || 'UPI',
-                          paymentStatus: 'Partially Paid (25% Advance)',
+                      if (!selectedVehicle?.id || !selectedWorkshop?.id || !selectedServices[0]?.id) {
+                        setPayError('Please select a valid vehicle, service center, and service before paying.');
+                        setSubmitting(false);
+                        return;
+                      }
+                      const idempotencyKey = `web-bk-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+                      let bk = null;
+                      let paymentCancelled = false;
+                      try {
+                        const orderRes = await fetch('/api/v1/bookings/create-payment-order', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                          body: JSON.stringify({
+                            vehicleId: selectedVehicle.id,
+                            servicePincode,
+                            serviceAddress,
+                            serviceMode,
+                            franchiseId: selectedWorkshop.id,
+                            serviceId: selectedServices[0].id,
+                            services: selectedServices.map((s) => ({
+                              serviceId: s.id || s._id,
+                              name: s.name || s.title,
+                              price: Number(s.price || s.basePrice || 0),
+                            })),
+                            scheduledDate: date,
+                            timeSlot: slot,
+                            notes,
+                            idempotencyKey,
+                          }),
                         });
+                        const orderJson = await orderRes.json().catch(() => null);
+                        if (!orderRes.ok || !orderJson?.success || !orderJson?.data?.booking) {
+                          setPayError(orderJson?.message || 'Unable to initiate advance payment order. Booking was not confirmed.');
+                          setSubmitting(false);
+                          return;
+                        }
+                        const { booking: createdBk, orderId, razorpayOrderId, razorpayKeyId, amountPaise, advanceAmount: srvAdv } = orderJson.data;
+                        const payableAdvance = srvAdv || advanceAmount;
+                        if (razorpayKeyId && razorpayOrderId && window.Razorpay) {
+                          await new Promise((resolve) => {
+                            const rzp = new window.Razorpay({
+                              key: razorpayKeyId,
+                              amount: amountPaise || payableAdvance * 100,
+                              currency: 'INR',
+                              name: 'CCCP Complete Car Care',
+                              description: `Service Booking ${createdBk.bookingCode || ''}`,
+                              order_id: razorpayOrderId,
+                              prefill: {
+                                name: customer?.name || '',
+                                email: customer?.email || '',
+                                contact: customer?.mobile || customer?.phone || '',
+                              },
+                              theme: { color: '#E5091B' },
+                              handler: async (rzpResp) => {
+                                try {
+                                  const verifyRes = await fetch(`/api/v1/bookings/${createdBk._id}/verify-advance-payment`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                    body: JSON.stringify({
+                                      orderId,
+                                      razorpay_order_id: rzpResp.razorpay_order_id,
+                                      razorpay_payment_id: rzpResp.razorpay_payment_id,
+                                      razorpay_signature: rzpResp.razorpay_signature,
+                                      paidAmount: payableAdvance,
+                                    }),
+                                  });
+                                  const verifyJson = await verifyRes.json().catch(() => null);
+                                  if (verifyRes.ok && verifyJson?.success) {
+                                    try { localStorage.setItem('cccp_payment_sync_ts', String(Date.now())); } catch {}
+                                    bk = {
+                                      id: createdBk.bookingCode || createdBk._id,
+                                      centerName: selectedWorkshop?.name || 'CCCP Hub',
+                                      date,
+                                      timeSlot: slot,
+                                      transactionId: rzpResp.razorpay_payment_id,
+                                      advancePaid: payableAdvance,
+                                      remainingBalance: Math.max(0, totalAmount - payableAdvance),
+                                    };
+                                  } else {
+                                    setPayError(verifyJson?.message || 'Advance payment verification failed. Booking was not confirmed.');
+                                  }
+                                } finally {
+                                  resolve();
+                                }
+                              },
+                              modal: {
+                                ondismiss: () => {
+                                  paymentCancelled = true;
+                                  resolve();
+                                },
+                              },
+                            });
+                            rzp.on('payment.failed', () => {
+                              setPayError('Advance payment failed. Booking was not confirmed.');
+                              resolve();
+                            });
+                            rzp.open();
+                          });
+                        } else {
+                          await new Promise((resolve) => {
+                            setGatewayModal({
+                              booking: createdBk,
+                              orderId,
+                              amount: payableAdvance,
+                              onSuccess: async () => {
+                                const txId = `TXN_${Date.now()}`;
+                                const verifyRes = await fetch(`/api/v1/bookings/${createdBk._id}/verify-advance-payment`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                  body: JSON.stringify({
+                                    orderId,
+                                    transactionId: txId,
+                                    paidAmount: payableAdvance,
+                                  }),
+                                });
+                                const verifyJson = await verifyRes.json().catch(() => null);
+                                if (verifyRes.ok && verifyJson?.success) {
+                                  try { localStorage.setItem('cccp_payment_sync_ts', String(Date.now())); } catch {}
+                                  bk = {
+                                    id: createdBk.bookingCode || createdBk._id,
+                                    centerName: selectedWorkshop?.name || 'CCCP Hub',
+                                    date,
+                                    timeSlot: slot,
+                                    transactionId: txId,
+                                    advancePaid: payableAdvance,
+                                    remainingBalance: Math.max(0, totalAmount - payableAdvance),
+                                  };
+                                } else {
+                                  setPayError(verifyJson?.message || 'Advance payment verification failed. Booking was not confirmed.');
+                                }
+                                setGatewayModal(null);
+                                resolve();
+                              },
+                              onCancel: () => {
+                                paymentCancelled = true;
+                                setGatewayModal(null);
+                                resolve();
+                              },
+                            });
+                          });
+                        }
+                      } catch (err) {
+                        setPayError(err?.message || 'Network error during advance payment. Booking was not confirmed.');
                       }
                       setSubmitting(false);
+                      if (!bk) {
+                        if (paymentCancelled) {
+                          setPayError('Payment was cancelled. Your booking has not been confirmed.');
+                        }
+                        return;
+                      }
                       setConfirmed(bk);
                     }}
                     className="px-5 py-2.5 rounded-xl bg-[#E5091B] text-white text-xs font-semibold disabled:opacity-60 inline-flex items-center gap-1.5"

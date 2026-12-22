@@ -4,7 +4,7 @@ import { Wrench, Eye, EyeOff, CheckCircle2, Mail, Lock, Car, ArrowRight } from '
 import { useTech } from '../store/techStore';
 
 export function TechLoginPage() {
-  const { login } = useTech();
+  const { login, authError } = useTech();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const resetToken = searchParams.get('resetToken');
@@ -268,9 +268,9 @@ export function TechLoginPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              {loginError && (
+              {(loginError || authError) && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
-                  {loginError}
+                  {loginError || authError}
                 </div>
               )}
               <div className="relative">
