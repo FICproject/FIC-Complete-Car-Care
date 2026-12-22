@@ -1,11 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.cccp.servicesup">
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
   <application
     android:name=".MainApplication"
     android:label="FIC Service"
     android:icon="@mipmap/ic_launcher"
     android:theme="@style/Theme.AppCompat.Light.NoActionBar"
+    android:usesCleartextTraffic="false"
     android:allowBackup="false">
+    <meta-data
+      android:name="com.google.firebase.messaging.default_notification_channel_id"
+      android:value="fic_operations" />
     <activity
       android:name=".MainActivity"
       android:label="FIC Service"

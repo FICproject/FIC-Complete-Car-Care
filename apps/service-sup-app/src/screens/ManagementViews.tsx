@@ -1964,6 +1964,7 @@ export const ProfileView: React.FC<{
   onSaveProfile: (name: string, phone: string) => Promise<void>;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<boolean>;
   onResetLocalCache: () => void;
+  onOpenNotifSettings?: () => void;
   onSignOut: () => void;
 }> = ({
   theme,
@@ -1974,6 +1975,7 @@ export const ProfileView: React.FC<{
   onSaveProfile,
   onChangePassword,
   onResetLocalCache,
+  onOpenNotifSettings,
   onSignOut,
 }) => {
   const [name, setName] = useState(profile.displayName);
@@ -2076,6 +2078,19 @@ export const ProfileView: React.FC<{
             trackColor={{ true: '#10B981', false: '#F59E0B' }}
           />
         </View>
+        {onOpenNotifSettings ? (
+          <TouchableOpacity
+            onPress={onOpenNotifSettings}
+            style={[
+              styles.outlineActionBtn,
+              { backgroundColor: theme.brandSoft, borderColor: theme.brandEnd, marginTop: 8 },
+            ]}
+          >
+            <Text style={{ color: theme.brandEnd, fontSize: 12.5, fontWeight: '700' }}>
+              Manage Notification Categories & Push
+            </Text>
+          </TouchableOpacity>
+        ) : null}
         <Text style={[styles.itemMeta, { color: theme.textSubtle, marginTop: 4 }]}>
           Connected API: {apiBaseUrl}
         </Text>

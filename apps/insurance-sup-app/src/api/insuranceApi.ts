@@ -2,12 +2,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config';
 import {
   AppPreferences,
+  DEFAULT_NOTIFICATION_PREFS,
   DailyReport,
   DeskHealth,
   DeskNotification,
   GarageCrossLead,
   InsuranceClaim,
   InsuranceLead,
+  NotificationCategory,
+  NotificationPreferences,
   PolicyDocument,
   StaffReferral,
   SupervisorProfile,
@@ -37,6 +40,7 @@ const STORAGE_KEYS = {
   referrals: '@fic_ins_referrals',
   garageLeads: '@fic_ins_garage_leads',
   notifications: '@fic_ins_notifications',
+  notificationPrefs: '@fic_ins_notification_prefs',
   preferences: '@fic_ins_preferences',
 };
 
@@ -159,52 +163,78 @@ export async function resetSampleOperationsData(): Promise<{
 async function requestJson<T>(
   path: string,
   options: RequestInit = {},
-  timeoutMs = 10000,
+  timeoutMs = 20000,
+  retries = 0,
 ): Promise<ApiResult<T>> {
   const token = await getToken();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const isTransientGateway = (status: number) => status === 502 || status === 503 || status === 504;
 
-  try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers || {}),
-      },
-    });
-    clearTimeout(timer);
-    const json = await response.json().catch(() => null);
-    if (!response.ok) {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (isTransientGateway(response.status) && attempt < retries) {
+          clearTimeout(timer);
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          continue;
+        }
+        const fallbackMsg = isTransientGateway(response.status)
+          ? `Server is waking up or temporarily unavailable (${response.status}). Please wait a few seconds and try again.`
+          : `Request failed (${response.status})`;
+        return {
+          success: false,
+          status: response.status,
+          message: json?.message || fallbackMsg,
+          data: null as unknown as T,
+          offline: false,
+        };
+      }
       return {
-        success: false,
+        success: json?.success ?? true,
         status: response.status,
-        message: json?.message || `Request failed (${response.status})`,
-        data: null as unknown as T,
+        message: json?.message || 'OK',
+        data: (json?.data ?? json) as T,
         offline: false,
       };
-    }
-    return {
-      success: json?.success ?? true,
-      status: response.status,
-      message: json?.message || 'OK',
-      data: (json?.data ?? json) as T,
-      offline: false,
-    };
-  } catch (err: any) {
-    clearTimeout(timer);
-    return {
-      success: false,
-      message:
-        err?.name === 'AbortError'
-          ? 'Network timeout. Check your connection and try again.'
+    } catch (err: any) {
+      const isAbort = err?.name === 'AbortError';
+      if (isAbort && attempt < retries) {
+        clearTimeout(timer);
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        continue;
+      }
+      return {
+        success: false,
+        message: isAbort
+          ? 'Server took too long to respond (it may be waking up). Please wait a few seconds and retry.'
           : 'Unable to reach the server. Check your internet connection.',
-      data: null as unknown as T,
-      offline: true,
-    };
+        data: null as unknown as T,
+        offline: true,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
+
+  return {
+    success: false,
+    message: 'Unable to reach the server. Please retry.',
+    data: null as unknown as T,
+    offline: true,
+  };
 }
 
 function normalizeLead(raw: any): InsuranceLead {
@@ -403,7 +433,31 @@ function normalizeDailyReport(raw: any): DailyReport {
   };
 }
 
+const VALID_NOTIF_CATEGORIES: NotificationCategory[] = [
+  'insurance',
+  'alert',
+  'payout',
+  'approval',
+  'notice',
+  'service',
+];
+
+function mapNotifCategory(raw: any): NotificationCategory {
+  const c = String(raw?.category || '').toLowerCase();
+  if (VALID_NOTIF_CATEGORIES.includes(c as NotificationCategory)) {
+    return c as NotificationCategory;
+  }
+  const t = String(raw?.title || raw?.message || raw?.body || '').toLowerCase();
+  if (t.includes('pay') || t.includes('reward') || t.includes('commission')) return 'payout';
+  if (t.includes('urgent') || t.includes('escalat') || t.includes('sla')) return 'alert';
+  if (t.includes('approv') || t.includes('kyc') || t.includes('inspection')) return 'approval';
+  if (t.includes('garage') || t.includes('service') || t.includes('qc')) return 'service';
+  if (t.includes('policy') || t.includes('lead') || t.includes('otp') || t.includes('renewal')) return 'insurance';
+  return 'notice';
+}
+
 function normalizeNotification(raw: any): DeskNotification {
+  const pr = String(raw?.priority || 'normal').toLowerCase();
   return {
     id: String(raw?._id || raw?.id || `N-${Date.now()}`),
     title: String(raw?.title || 'Desk Notification'),
@@ -419,7 +473,36 @@ function normalizeNotification(raw: any): DeskNotification {
         })
       : 'Just now',
     read: Boolean(raw?.isRead ?? raw?.read),
+    category: mapNotifCategory(raw),
+    priority: pr === 'urgent' ? 'urgent' : pr === 'high' ? 'high' : 'normal',
+    senderName: raw?.senderName ? String(raw.senderName) : undefined,
+    isSystemLive: Boolean(raw?.isSystemLive),
+    actionPath: raw?.actionPath ? String(raw.actionPath) : undefined,
+    fromBackend: Boolean(raw?.fromBackend ?? !String(raw?.id || '').startsWith('N-')),
   };
+}
+
+export async function loadLocalNotificationPrefs(): Promise<NotificationPreferences> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEYS.notificationPrefs);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        pushEnabled: typeof parsed?.pushEnabled === 'boolean' ? parsed.pushEnabled : true,
+        categories: {
+          ...DEFAULT_NOTIFICATION_PREFS.categories,
+          ...(parsed?.categories || {}),
+        },
+      };
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  return { ...DEFAULT_NOTIFICATION_PREFS, categories: { ...DEFAULT_NOTIFICATION_PREFS.categories } };
+}
+
+export async function saveLocalNotificationPrefs(prefs: NotificationPreferences): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEYS.notificationPrefs, JSON.stringify(prefs)).catch(() => {});
 }
 
 export async function loginSupervisor(
@@ -427,10 +510,22 @@ export async function loginSupervisor(
   password: string,
 ): Promise<ApiResult<{ token: string; user: SupervisorProfile }>> {
   const cleanId = identifier.trim();
-  const res = await requestJson<any>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email: cleanId, identifier: cleanId, password }),
-  });
+  const isEmail = cleanId.includes('@');
+  const normalizedId = isEmail ? cleanId.toLowerCase() : cleanId;
+  const payload = {
+    identifier: normalizedId,
+    ...(isEmail ? { email: normalizedId } : { phone: normalizedId }),
+    password,
+  };
+  const res = await requestJson<any>(
+    '/auth/login',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    25000,
+    1,
+  );
 
   if (res.success && res.data?.token) {
     const u = res.data.user || res.data;
@@ -655,7 +750,7 @@ export async function uploadPolicyDocument(
   const res = await requestJson<any>(`/insurance/leads/${encodeURIComponent(leadId)}/document`, {
     method: 'POST',
     body: JSON.stringify(payload),
-  }, 20000);
+  }, 30000);
 
   if (res.success) {
     const normalized = res.data ? normalizeLead(res.data) : null;
@@ -681,7 +776,7 @@ export async function downloadPolicyDocument(
 ): Promise<ApiResult<{ filePath: string; fileName: string; mimeType: string; base64Data: string } | null>> {
   const token = await getToken();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
+  const timer = setTimeout(() => controller.abort(), 30000);
 
   try {
     const response = await fetch(
@@ -827,8 +922,17 @@ export async function submitDailyReport(report: DailyReport): Promise<ApiResult<
   };
 }
 
-export async function fetchNotifications(): Promise<ApiResult<DeskNotification[]>> {
-  const res = await requestJson<any>('/notifications');
+export async function fetchNotifications(): Promise<
+  ApiResult<DeskNotification[]> & {
+    meta?: {
+      preferences?: NotificationPreferences;
+      pushConfigured?: boolean;
+      registeredDeviceCount?: number;
+      backendSource?: string;
+    };
+  }
+> {
+  const res = await requestJson<any>('/notifications?includeAll=true');
   const rawItems = Array.isArray(res.data?.items)
     ? res.data.items
     : Array.isArray(res.data)
@@ -836,9 +940,20 @@ export async function fetchNotifications(): Promise<ApiResult<DeskNotification[]
     : null;
 
   if (res.success && rawItems) {
-    const items = rawItems.map(normalizeNotification);
+    const items = rawItems.map(r => normalizeNotification({ ...r, fromBackend: true }));
     await saveLocalCollection('notifications', items);
-    return { success: true, message: res.message, data: items, offline: false };
+    return {
+      success: true,
+      message: res.message,
+      data: items,
+      offline: false,
+      meta: {
+        preferences: res.data?.preferences,
+        pushConfigured: Boolean(res.data?.pushConfigured),
+        registeredDeviceCount: Number(res.data?.registeredDeviceCount ?? 0),
+        backendSource: String(res.data?.backendSource || 'live_api'),
+      },
+    };
   }
 
   if (res.offline) {
@@ -856,5 +971,43 @@ export async function markNotificationRead(id: string): Promise<ApiResult<null>>
   }
   return requestJson<null>(`/notifications/${encodeURIComponent(id)}/read`, {
     method: 'PATCH',
+  });
+}
+
+export async function markAllNotificationsRead(): Promise<ApiResult<any>> {
+  return requestJson<any>('/notifications/read-all', { method: 'PATCH' });
+}
+
+export async function saveNotificationPreferences(
+  preferences: NotificationPreferences,
+): Promise<ApiResult<any>> {
+  await saveLocalNotificationPrefs(preferences);
+  return requestJson<any>('/notifications/preferences', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      pushEnabled: preferences.pushEnabled,
+      categories: preferences.categories,
+    }),
+  });
+}
+
+export async function registerPushToken(token: string): Promise<ApiResult<any>> {
+  return requestJson<any>('/notifications/device-token', {
+    method: 'POST',
+    body: JSON.stringify({ token, platform: 'android', app: 'insurance_sup' }),
+  });
+}
+
+export async function removePushToken(token: string): Promise<ApiResult<any>> {
+  return requestJson<any>('/notifications/device-token', {
+    method: 'DELETE',
+    body: JSON.stringify({ token }),
+  });
+}
+
+export async function sendTestPush(category: NotificationCategory = 'insurance'): Promise<ApiResult<any>> {
+  return requestJson<any>('/notifications/test-push', {
+    method: 'POST',
+    body: JSON.stringify({ category }),
   });
 }

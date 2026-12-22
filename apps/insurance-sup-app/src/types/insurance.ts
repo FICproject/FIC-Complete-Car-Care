@@ -174,12 +174,87 @@ export interface DailyReport {
   submittedAt: string;
 }
 
+export type NotificationCategory =
+  | 'insurance'
+  | 'alert'
+  | 'payout'
+  | 'approval'
+  | 'notice'
+  | 'service';
+
+export interface NotificationPreferences {
+  pushEnabled: boolean;
+  categories: Record<NotificationCategory, boolean>;
+}
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
+  pushEnabled: true,
+  categories: {
+    insurance: true,
+    alert: true,
+    payout: true,
+    approval: true,
+    notice: true,
+    service: true,
+  },
+};
+
+export const INSURANCE_NOTIFICATION_CATEGORIES: {
+  key: NotificationCategory;
+  label: string;
+  description: string;
+  color: string;
+}[] = [
+  {
+    key: 'insurance',
+    label: 'Leads & Renewals',
+    description: 'New quote requests, OTP call follow-ups, expiring policies, and claims',
+    color: '#4F46E5',
+  },
+  {
+    key: 'alert',
+    label: 'Urgent Desk Alerts',
+    description: 'Escalations, SLA reminders, and priority supervisor action items',
+    color: '#DC2626',
+  },
+  {
+    key: 'payout',
+    label: 'Payments & Referral Rewards',
+    description: 'Policy payments completed, commission updates, and tech reward credits',
+    color: '#059669',
+  },
+  {
+    key: 'approval',
+    label: 'Approvals & KYC',
+    description: 'Inspection photo approvals and partner/document verification notices',
+    color: '#7C3AED',
+  },
+  {
+    key: 'notice',
+    label: 'Admin Notices',
+    description: 'Direct broadcasts from Main Admin and daily report feedback',
+    color: '#D97706',
+  },
+  {
+    key: 'service',
+    label: 'Garage Cross-Leads',
+    description: 'Workshop service handoffs and shared operations updates',
+    color: '#2563EB',
+  },
+];
+
 export interface DeskNotification {
   id: string;
   title: string;
   message: string;
   time: string;
   read: boolean;
+  category: NotificationCategory;
+  priority?: 'normal' | 'high' | 'urgent';
+  senderName?: string;
+  isSystemLive?: boolean;
+  actionPath?: string;
+  fromBackend?: boolean;
 }
 
 export interface SupervisorProfile {

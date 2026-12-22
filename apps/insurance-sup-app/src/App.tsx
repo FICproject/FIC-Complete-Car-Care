@@ -5,6 +5,7 @@ import {
   BackHandler,
   Linking,
   Modal,
+  PermissionsAndroid,
   Platform,
   RefreshControl,
   SafeAreaView,
@@ -47,6 +48,7 @@ import {
   Send,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Trash2,
   Upload,
@@ -64,12 +66,19 @@ import {
   fetchLeads,
   fetchNotifications,
   loadLocalCollection,
+  loadLocalNotificationPrefs,
   loadPreferences,
   loadSession,
+  markAllNotificationsRead,
   markNotificationRead,
+  registerPushToken,
+  removePushToken,
   resetSampleOperationsData,
   saveLocalCollection,
+  saveLocalNotificationPrefs,
+  saveNotificationPreferences,
   savePreferences,
+  sendTestPush,
   submitDailyReport,
   updateLead,
   updateSupervisorPassword,
@@ -98,15 +107,19 @@ import {
   CLAIM_STAGES,
   ClaimStage,
   ClaimType,
+  DEFAULT_NOTIFICATION_PREFS,
   DailyReport,
   DeskHealth,
   DeskNotification,
   GarageCrossLead,
   INSPECTION_STATUSES,
+  INSURANCE_NOTIFICATION_CATEGORIES,
   InspectionStatus,
   InsuranceClaim,
   InsuranceLead,
   LeadStage,
+  NotificationCategory,
+  NotificationPreferences,
   PARTNER_INSURERS,
   PLAN_TYPES,
   PlanType,
@@ -129,6 +142,12 @@ import {
   setClipboardString,
   shareTextExport,
 } from './utils/fileUtils';
+import {
+  OsPermissionState,
+  getNotificationPermissionState,
+  initPushMessagingBridge,
+  requestNotificationPermission,
+} from './utils/pushNotifications';
 
 const SCREEN_META: Record<ScreenKey, { title: string; subtitle: string }> = {
   overview: { title: 'Dashboard', subtitle: 'Live Insurance Desk' },
@@ -250,6 +269,18 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [notifModalOpen, setNotifModalOpen] = useState(false);
+  const [notifModalTab, setNotifModalTab] = useState<'inbox' | 'settings'>('inbox');
+  const [notifCategoryFilter, setNotifCategoryFilter] = useState<'all' | NotificationCategory>('all');
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFS);
+  const [notifBackendLive, setNotifBackendLive] = useState<boolean>(false);
+  const [notifBackendSource, setNotifBackendSource] = useState<string>('local_cache');
+  const [pushConfigured, setPushConfigured] = useState<boolean>(false);
+  const [pushDeviceCount, setPushDeviceCount] = useState<number>(0);
+  const [osPermState, setOsPermState] = useState<OsPermissionState>('unavailable');
+  const [testingPush, setTestingPush] = useState(false);
+  const [savingNotifPrefs, setSavingNotifPrefs] = useState(false);
+  const pushTokenRef = useRef<string | null>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const [quickSearchQuery, setQuickSearchQuery] = useState('');
 
   const [leads, setLeads] = useState<InsuranceLead[]>([]);
@@ -400,6 +431,20 @@ export default function App() {
       setLeads(leadsRes.data);
       setReports(reportsRes.data);
       setNotifications(notifRes.data);
+      if (notifRes.success) {
+        setNotifBackendLive(true);
+        setNotifBackendSource(notifRes.meta?.backendSource || 'live_api');
+        if (notifRes.meta?.preferences) {
+          setNotifPrefs(notifRes.meta.preferences);
+          saveLocalNotificationPrefs(notifRes.meta.preferences);
+        }
+        setPushConfigured(Boolean(notifRes.meta?.pushConfigured));
+        setPushDeviceCount(Number(notifRes.meta?.registeredDeviceCount ?? 0));
+        seenNotifIdsRef.current = new Set(notifRes.data.map(item => item.id));
+      } else {
+        setNotifBackendLive(false);
+        setNotifBackendSource('local_cache');
+      }
       if (metricsRes.success && metricsRes.data) {
         setLiveReportMetrics(metricsRes.data);
       }
@@ -446,10 +491,86 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (token) {
-      syncAll();
+    loadLocalNotificationPrefs().then(setNotifPrefs).catch(() => {});
+    getNotificationPermissionState().then(setOsPermState).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    let cleanupPush: (() => void) | null = null;
+    syncAll();
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+      requestNotificationPermission(
+        'Enable Desk Notifications',
+        'Allow FIC Insurance to notify you about new leads, payments, and admin updates.',
+      )
+        .then(setOsPermState)
+        .catch(() => {});
     }
-  }, [token, syncAll]);
+    initPushMessagingBridge({
+      onToken: async t => {
+        pushTokenRef.current = t;
+        const regRes = await registerPushToken(t);
+        if (regRes.success && regRes.data?.registeredDeviceCount !== undefined) {
+          setPushDeviceCount(Number(regRes.data.registeredDeviceCount));
+          setPushConfigured(Boolean(regRes.data.pushConfigured));
+        }
+      },
+      onForegroundMessage: msg => {
+        const cat = (msg.category || 'insurance') as NotificationCategory;
+        setNotifications(prev => [
+          {
+            id: `push-${Date.now()}`,
+            title: msg.title,
+            message: msg.body,
+            time: 'Just now',
+            read: false,
+            category: cat,
+            priority: msg.priority === 'urgent' ? 'urgent' : msg.priority === 'high' ? 'high' : 'normal',
+            fromBackend: true,
+          },
+          ...prev,
+        ]);
+        showToast(msg.title);
+      },
+    })
+      .then(res => {
+        cleanupPush = res.unsubscribe;
+      })
+      .catch(() => {});
+    return () => {
+      if (cleanupPush) cleanupPush();
+    };
+  }, [token, syncAll, showToast]);
+
+  // Poll backend notifications every 30s while app is active
+  useEffect(() => {
+    if (!token) return;
+    const interval = setInterval(async () => {
+      const notifRes = await fetchNotifications();
+      if (!notifRes.success) {
+        setNotifBackendLive(false);
+        setNotifBackendSource('local_cache');
+        return;
+      }
+      setNotifBackendLive(true);
+      setNotifBackendSource(notifRes.meta?.backendSource || 'live_api');
+      setPushConfigured(Boolean(notifRes.meta?.pushConfigured));
+      setPushDeviceCount(Number(notifRes.meta?.registeredDeviceCount ?? 0));
+      const newlyArrived = notifRes.data.filter(
+        item =>
+          !item.read &&
+          !seenNotifIdsRef.current.has(item.id) &&
+          notifPrefs.categories[item.category] !== false,
+      );
+      if (seenNotifIdsRef.current.size > 0 && newlyArrived.length > 0) {
+        showToast(`New alert: ${newlyArrived[0].title}`);
+      }
+      seenNotifIdsRef.current = new Set(notifRes.data.map(item => item.id));
+      setNotifications(notifRes.data);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [token, notifPrefs.categories, showToast]);
 
   // Refresh live report metrics whenever user opens Daily Reports or changes date
   useEffect(() => {
@@ -568,6 +689,10 @@ export default function App() {
         text: 'Sign Out',
         style: 'destructive',
         onPress: async () => {
+          if (pushTokenRef.current) {
+            await removePushToken(pushTokenRef.current).catch(() => {});
+            pushTokenRef.current = null;
+          }
           await clearSession();
           setToken(null);
           setDrawerOpen(false);
@@ -619,7 +744,44 @@ export default function App() {
       }).length,
     [issuedPolicies],
   );
-  const unreadNotifs = useMemo(() => notifications.filter(n => !n.read).length, [notifications]);
+  const enabledNotifs = useMemo(
+    () => notifications.filter(n => notifPrefs.categories[n.category] !== false),
+    [notifications, notifPrefs.categories],
+  );
+  const visibleNotifs = useMemo(
+    () =>
+      notifCategoryFilter === 'all'
+        ? enabledNotifs
+        : enabledNotifs.filter(n => n.category === notifCategoryFilter),
+    [enabledNotifs, notifCategoryFilter],
+  );
+  const unreadNotifs = useMemo(() => enabledNotifs.filter(n => !n.read).length, [enabledNotifs]);
+
+  const handleUpdateNotifPrefs = useCallback(
+    async (next: NotificationPreferences) => {
+      setNotifPrefs(next);
+      setSavingNotifPrefs(true);
+      const res = await saveNotificationPreferences(next);
+      setSavingNotifPrefs(false);
+      showToast(res.success ? 'Notification settings synced.' : 'Saved locally (sync pending).');
+    },
+    [showToast],
+  );
+
+  const handleSendTestPush = useCallback(async () => {
+    setTestingPush(true);
+    const res = await sendTestPush('insurance');
+    setTestingPush(false);
+    showToast(res.message || (res.success ? 'Test notification sent.' : 'Test failed.'));
+    if (res.success) {
+      const notifRes = await fetchNotifications();
+      if (notifRes.success) {
+        setNotifBackendLive(true);
+        setNotifications(notifRes.data);
+        seenNotifIdsRef.current = new Set(notifRes.data.map(i => i.id));
+      }
+    }
+  }, [showToast]);
 
   // Filters
   const filteredLeads = useMemo(() => {
@@ -2994,6 +3156,24 @@ export default function App() {
             </Text>
           </TouchableOpacity>
         </View>
+        <View style={[styles.listRow, { borderTopColor: theme.border }]}>
+          <View style={styles.flex1}>
+            <Text style={[styles.rowTitle, { color: theme.text }]}>Notification Categories & Push</Text>
+            <Text style={[styles.rowSub, { color: theme.textSubtle }]}>
+              {Object.values(notifPrefs.categories).filter(Boolean).length} of 6 categories enabled ·{' '}
+              {notifPrefs.pushEnabled ? 'Push ON' : 'Push OFF'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => {
+              setNotifModalTab('settings');
+              setNotifModalOpen(true);
+            }}
+            style={[styles.smallBtnOutline, { borderColor: theme.brand }]}
+          >
+            <Text style={[styles.smallBtnOutlineText, { color: theme.brand }]}>Configure</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Change Password */}
@@ -3327,40 +3507,307 @@ export default function App() {
       {/* Notifications Modal */}
       <Modal visible={notifModalOpen} transparent animationType="fade" onRequestClose={() => setNotifModalOpen(false)}>
         <View style={[styles.modalCenter, { backgroundColor: theme.overlay }]}>
-          <View style={[styles.modalCard, { backgroundColor: theme.modalBg, borderColor: theme.border }]}>
-            <View style={[styles.between, { marginBottom: 10 }]}>
-              <Text style={[styles.panelTitle, { color: theme.text }]}>
-                Notifications ({unreadNotifs} unread)
+          <View style={[styles.modalCard, { backgroundColor: theme.modalBg, borderColor: theme.border, padding: 0, overflow: 'hidden' }]}>
+            <View style={[styles.between, { paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.border }]}>
+              <Text style={[styles.panelTitle, { color: theme.text, flex: 1 }]}>
+                {notifModalTab === 'inbox'
+                  ? `Notifications (${unreadNotifs} unread)`
+                  : 'Notification Settings'}
               </Text>
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  borderRadius: 999,
+                  backgroundColor: notifBackendLive ? '#DCFCE7' : '#FEF3C7',
+                  marginRight: 8,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 10,
+                    fontWeight: '700',
+                    color: notifBackendLive ? '#15803D' : '#B45309',
+                  }}
+                >
+                  {notifBackendLive ? 'Backend Live' : 'Local Cache'}
+                </Text>
+              </View>
               <TouchableOpacity onPress={() => setNotifModalOpen(false)}>
                 <X size={20} color={theme.textMuted} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
-            <ScrollView style={{ maxHeight: 340 }}>
-              {notifications.map(n => (
-                <TouchableOpacity
-                  key={n.id}
-                  onPress={() => handleTapNotification(n)}
-                  style={[
-                    styles.listRow,
-                    {
-                      borderTopColor: theme.border,
-                      backgroundColor: n.read ? 'transparent' : theme.brandSoft,
-                      paddingHorizontal: 8,
-                      borderRadius: 8,
-                    },
-                  ]}
+
+            {/* Inbox / Settings Tab Bar */}
+            <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: theme.border }}>
+              <TouchableOpacity
+                onPress={() => setNotifModalTab('inbox')}
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 10,
+                  borderBottomWidth: notifModalTab === 'inbox' ? 2 : 0,
+                  borderBottomColor: theme.brand,
+                }}
+              >
+                <Bell
+                  size={14}
+                  color={notifModalTab === 'inbox' ? theme.brand : theme.textMuted}
+                  strokeWidth={1.75}
+                />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: notifModalTab === 'inbox' ? theme.brand : theme.textMuted }}>
+                  Inbox ({enabledNotifs.length})
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setNotifModalTab('settings')}
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 10,
+                  borderBottomWidth: notifModalTab === 'settings' ? 2 : 0,
+                  borderBottomColor: theme.brand,
+                }}
+              >
+                <SlidersHorizontal
+                  size={14}
+                  color={notifModalTab === 'settings' ? theme.brand : theme.textMuted}
+                  strokeWidth={1.75}
+                />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: notifModalTab === 'settings' ? theme.brand : theme.textMuted }}>
+                  Settings
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {notifModalTab === 'inbox' ? (
+              <>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6 }}
                 >
+                  <TouchableOpacity
+                    onPress={() => setNotifCategoryFilter('all')}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      backgroundColor: notifCategoryFilter === 'all' ? theme.brand : theme.surfaceAlt,
+                      borderColor: notifCategoryFilter === 'all' ? theme.brand : theme.border,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: notifCategoryFilter === 'all' ? '#FFFFFF' : theme.textMuted }}>
+                      All
+                    </Text>
+                  </TouchableOpacity>
+                  {INSURANCE_NOTIFICATION_CATEGORIES.map(cat => {
+                    const active = notifCategoryFilter === cat.key;
+                    const enabled = notifPrefs.categories[cat.key] !== false;
+                    return (
+                      <TouchableOpacity
+                        key={cat.key}
+                        onPress={() => setNotifCategoryFilter(cat.key)}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 999,
+                          borderWidth: 1,
+                          backgroundColor: active ? cat.color : theme.surfaceAlt,
+                          borderColor: active ? cat.color : theme.border,
+                          opacity: enabled ? 1 : 0.45,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#FFFFFF' : theme.textMuted }}>
+                          {cat.label.split(' ')[0]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                {unreadNotifs > 0 ? (
+                  <View style={{ paddingHorizontal: 14, paddingBottom: 6, alignItems: 'flex-end' }}>
+                    <TouchableOpacity
+                      onPress={async () => {
+                        const next = notifications.map(x => ({ ...x, read: true }));
+                        setNotifications(next);
+                        saveLocalCollection('notifications', next);
+                        if (token) await markAllNotificationsRead();
+                      }}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: theme.brand }}>
+                        Mark all read
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+
+                <ScrollView style={{ maxHeight: 330 }} contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 12 }}>
+                  {visibleNotifs.length === 0 ? (
+                    <Text style={[styles.rowSub, { color: theme.textSubtle, textAlign: 'center', paddingVertical: 24 }]}>
+                      No notifications match the selected category.
+                    </Text>
+                  ) : (
+                    visibleNotifs.map(n => {
+                      const catMeta =
+                        INSURANCE_NOTIFICATION_CATEGORIES.find(c => c.key === n.category) ||
+                        INSURANCE_NOTIFICATION_CATEGORIES[4];
+                      return (
+                        <TouchableOpacity
+                          key={n.id}
+                          onPress={() => handleTapNotification(n)}
+                          style={[
+                            styles.listRow,
+                            {
+                              borderTopColor: theme.border,
+                              backgroundColor: n.read ? 'transparent' : theme.brandSoft,
+                              paddingHorizontal: 10,
+                              borderRadius: 8,
+                            },
+                          ]}
+                        >
+                          <View style={styles.flex1}>
+                            <Text style={[styles.rowTitle, { color: theme.text }]}>{n.title}</Text>
+                            <Text style={[styles.rowSub, { color: theme.textMuted }]}>{n.message}</Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                              <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: `${catMeta.color}18` }}>
+                                <Text style={{ fontSize: 10, fontWeight: '700', color: catMeta.color }}>
+                                  {catMeta.label}
+                                </Text>
+                              </View>
+                              <Text style={{ fontSize: 10, color: theme.textSubtle }}>
+                                {n.fromBackend ? (n.isSystemLive ? 'Live Queue' : n.senderName || 'Backend') : 'Local'} · {n.time}
+                              </Text>
+                            </View>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </ScrollView>
+              </>
+            ) : (
+              <ScrollView style={{ maxHeight: 410 }} contentContainerStyle={{ padding: 14, gap: 10 }}>
+                <View style={{ borderWidth: 1, borderRadius: 12, padding: 12, gap: 4, backgroundColor: theme.surfaceAlt, borderColor: theme.border }}>
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                    Delivery Status
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                    Backend Feed:{' '}
+                    <Text style={{ fontWeight: '700', color: notifBackendLive ? '#15803D' : '#B45309' }}>
+                      {notifBackendLive
+                        ? notifBackendSource === 'demo_memory'
+                          ? 'Connected (Demo Store)'
+                          : 'Connected (Live API)'
+                        : 'Offline (Local Cache)'}
+                    </Text>
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                    Android Permission:{' '}
+                    <Text style={{ fontWeight: '700', color: osPermState === 'granted' ? '#15803D' : '#B45309' }}>
+                      {osPermState === 'granted' ? 'Allowed' : osPermState === 'denied' ? 'Blocked' : 'Not Required'}
+                    </Text>
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                    Mobile Push Server:{' '}
+                    <Text style={{ fontWeight: '700', color: pushConfigured ? '#15803D' : '#B45309' }}>
+                      {pushConfigured
+                        ? `FCM Ready (${pushDeviceCount} device${pushDeviceCount === 1 ? '' : 's'})`
+                        : 'Pending Firebase FCM Keys'}
+                    </Text>
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                    {osPermState !== 'granted' ? (
+                      <TouchableOpacity
+                        onPress={async () => {
+                          const next = await requestNotificationPermission(
+                            'Enable Desk Notifications',
+                            'Allow FIC Insurance to notify you about new leads, payments, and admin updates.',
+                          );
+                          setOsPermState(next);
+                        }}
+                        style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: theme.brand }}
+                      >
+                        <Text style={{ color: theme.brand, fontSize: 11.5, fontWeight: '700' }}>
+                          Allow OS Alerts
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    <TouchableOpacity
+                      disabled={testingPush}
+                      onPress={handleSendTestPush}
+                      style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: theme.brand }}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                        {testingPush ? 'Testing...' : 'Send Test Alert'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, padding: 12, gap: 8, borderColor: theme.border, backgroundColor: theme.surface }}>
                   <View style={styles.flex1}>
-                    <Text style={[styles.rowTitle, { color: theme.text }]}>{n.title}</Text>
-                    <Text style={[styles.rowSub, { color: theme.textMuted }]}>{n.message}</Text>
-                    <Text style={[styles.rowSub, { color: theme.textSubtle, fontSize: 10, marginTop: 2 }]}>
-                      {n.time}
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: theme.text }}>
+                      Mobile Push Notifications
+                    </Text>
+                    <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                      Deliver enabled alerts to your phone notification tray
                     </Text>
                   </View>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+                  <Switch
+                    value={notifPrefs.pushEnabled}
+                    onValueChange={val => handleUpdateNotifPrefs({ ...notifPrefs, pushEnabled: val })}
+                    trackColor={{ true: theme.brand, false: theme.borderStrong }}
+                  />
+                </View>
+
+                <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSubtle, marginTop: 2 }}>
+                  Choose Notification Categories {savingNotifPrefs ? '(Saving...)' : ''}
+                </Text>
+
+                {INSURANCE_NOTIFICATION_CATEGORIES.map(cat => (
+                  <View
+                    key={cat.key}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      borderWidth: 1,
+                      borderRadius: 12,
+                      padding: 12,
+                      gap: 8,
+                      borderColor: theme.border,
+                      backgroundColor: theme.surface,
+                    }}
+                  >
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: cat.color }} />
+                    <View style={styles.flex1}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text }}>
+                        {cat.label}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: theme.textMuted }}>{cat.description}</Text>
+                    </View>
+                    <Switch
+                      value={notifPrefs.categories[cat.key] !== false}
+                      onValueChange={val =>
+                        handleUpdateNotifPrefs({
+                          ...notifPrefs,
+                          categories: { ...notifPrefs.categories, [cat.key]: val },
+                        })
+                      }
+                      trackColor={{ true: cat.color, false: theme.borderStrong }}
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+            )}
           </View>
         </View>
       </Modal>

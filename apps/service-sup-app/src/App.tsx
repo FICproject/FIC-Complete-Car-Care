@@ -3,12 +3,14 @@ import {
   ActivityIndicator,
   BackHandler,
   Modal,
+  PermissionsAndroid,
   Platform,
   RefreshControl,
   SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -31,6 +33,7 @@ import {
   MoreHorizontal,
   Search,
   ShoppingBag,
+  SlidersHorizontal,
   Sun,
   User,
   Wrench,
@@ -49,13 +52,20 @@ import {
   fetchLiveStoreOrders,
   fetchLiveStoreProducts,
   loadLocalCollection,
+  loadLocalNotificationPrefs,
   loadPreferences,
   loadSession,
+  markAllNotificationsReadApi,
   markNotificationReadApi,
+  registerPushTokenApi,
+  removePushTokenApi,
   saveLocalCollection,
+  saveLocalNotificationPrefs,
+  saveNotificationPreferencesApi,
   savePreferences,
   saveProfileLocal,
   saveStoreProductApi,
+  sendTestPushApi,
   submitDailyReportApi,
   submitDelayUpdateApi,
   submitEscalationApi,
@@ -119,13 +129,23 @@ import {
   FranchiseSLA,
   GarageService,
   NavTabId,
+  DEFAULT_NOTIFICATION_PREFS,
+  NotificationCategory,
   NotificationItem,
+  NotificationPreferences,
+  SERVICE_NOTIFICATION_CATEGORIES,
   StoreOrder,
   StoreProduct,
   SupervisorProfile,
   Technician,
 } from './types/portal';
 import { getTodayDateShort, nowTimeLabel } from './utils/format';
+import {
+  OsPermissionState,
+  getNotificationPermissionState,
+  initPushMessagingBridge,
+  requestNotificationPermission,
+} from './utils/pushNotifications';
 
 const NAV_META: Record<
   NavTabId,
@@ -228,6 +248,18 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifModalTab, setNotifModalTab] = useState<'inbox' | 'settings'>('inbox');
+  const [notifCategoryFilter, setNotifCategoryFilter] = useState<'all' | NotificationCategory>('all');
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFS);
+  const [notifBackendLive, setNotifBackendLive] = useState<boolean>(false);
+  const [notifBackendSource, setNotifBackendSource] = useState<string>('local_cache');
+  const [pushConfigured, setPushConfigured] = useState<boolean>(false);
+  const [pushDeviceCount, setPushDeviceCount] = useState<number>(0);
+  const [osPermState, setOsPermState] = useState<OsPermissionState>('unavailable');
+  const [testingPush, setTestingPush] = useState(false);
+  const [savingNotifPrefs, setSavingNotifPrefs] = useState(false);
+  const pushTokenRef = useRef<string | null>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
 
   // Domain state
@@ -307,6 +339,59 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    loadLocalNotificationPrefs().then(setNotifPrefs).catch(() => {});
+    getNotificationPermissionState().then(setOsPermState).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    let cleanupPush: (() => void) | null = null;
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+      requestNotificationPermission(
+        'Enable Operations Notifications',
+        'Allow FIC Service to notify you about SLA breaches, QC reviews, and SOS requests.',
+      )
+        .then(setOsPermState)
+        .catch(() => {});
+    }
+    initPushMessagingBridge({
+      onToken: async t => {
+        pushTokenRef.current = t;
+        const regRes = await registerPushTokenApi(t);
+        if (regRes.success && regRes.data?.registeredDeviceCount !== undefined) {
+          setPushDeviceCount(Number(regRes.data.registeredDeviceCount));
+          setPushConfigured(Boolean(regRes.data.pushConfigured));
+        }
+      },
+      onForegroundMessage: msg => {
+        const cat = (msg.category || 'notice') as NotificationCategory;
+        setNotifications(prev => [
+          {
+            id: `push-${Date.now()}`,
+            title: msg.title,
+            detail: msg.body,
+            time: 'Just now',
+            severity: msg.priority === 'urgent' ? 'critical' : msg.priority === 'high' ? 'warning' : 'info',
+            category: cat,
+            fromBackend: true,
+            targetTab: 'dashboard',
+            read: false,
+          },
+          ...prev,
+        ]);
+        showToast(msg.title);
+      },
+    })
+      .then(res => {
+        cleanupPush = res.unsubscribe;
+      })
+      .catch(() => {});
+    return () => {
+      if (cleanupPush) cleanupPush();
+    };
+  }, [token, showToast]);
+
   // Persist collections on change (after boot)
   useEffect(() => {
     if (!booting) saveLocalCollection('bookings', bookings);
@@ -374,9 +459,23 @@ export default function App() {
         setDailyReports(dRes.data);
         syncedAny = true;
       }
-      if (nRes.success && nRes.data.length > 0) {
-        setNotifications(nRes.data);
-        syncedAny = true;
+      if (nRes.success) {
+        setNotifBackendLive(true);
+        setNotifBackendSource(nRes.meta?.backendSource || 'live_api');
+        if (nRes.meta?.preferences) {
+          setNotifPrefs(nRes.meta.preferences);
+          saveLocalNotificationPrefs(nRes.meta.preferences);
+        }
+        setPushConfigured(Boolean(nRes.meta?.pushConfigured));
+        setPushDeviceCount(Number(nRes.meta?.registeredDeviceCount ?? 0));
+        if (nRes.data.length > 0) {
+          setNotifications(nRes.data);
+          seenNotifIdsRef.current = new Set(nRes.data.map(item => item.id));
+          syncedAny = true;
+        }
+      } else {
+        setNotifBackendLive(false);
+        setNotifBackendSource('local_cache');
       }
       if (!silent) {
         setRefreshing(false);
@@ -391,6 +490,37 @@ export default function App() {
       syncAll(true);
     }
   }, [token, booting, syncAll]);
+
+  // Poll backend notifications every 30s while app is active
+  useEffect(() => {
+    if (!token || booting) return;
+    const interval = setInterval(async () => {
+      const nRes = await fetchLiveNotifications();
+      if (!nRes.success) {
+        setNotifBackendLive(false);
+        setNotifBackendSource('local_cache');
+        return;
+      }
+      setNotifBackendLive(true);
+      setNotifBackendSource(nRes.meta?.backendSource || 'live_api');
+      setPushConfigured(Boolean(nRes.meta?.pushConfigured));
+      setPushDeviceCount(Number(nRes.meta?.registeredDeviceCount ?? 0));
+      if (nRes.data.length > 0) {
+        const newlyArrived = nRes.data.filter(
+          item =>
+            !item.read &&
+            !seenNotifIdsRef.current.has(item.id) &&
+            notifPrefs.categories[item.category] !== false,
+        );
+        if (seenNotifIdsRef.current.size > 0 && newlyArrived.length > 0) {
+          showToast(`New alert: ${newlyArrived[0].title}`);
+        }
+        seenNotifIdsRef.current = new Set(nRes.data.map(item => item.id));
+        setNotifications(nRes.data);
+      }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [token, booting, notifPrefs.categories, showToast]);
 
   // Android hardware back button
   useEffect(() => {
@@ -464,10 +594,53 @@ export default function App() {
     });
   }, []);
 
-  const unreadCount = useMemo(
-    () => notifications.filter(n => !n.read).length,
-    [notifications],
+  const enabledNotifications = useMemo(
+    () => notifications.filter(n => notifPrefs.categories[n.category] !== false),
+    [notifications, notifPrefs.categories],
   );
+
+  const visibleNotifications = useMemo(
+    () =>
+      notifCategoryFilter === 'all'
+        ? enabledNotifications
+        : enabledNotifications.filter(n => n.category === notifCategoryFilter),
+    [enabledNotifications, notifCategoryFilter],
+  );
+
+  const unreadCount = useMemo(
+    () => enabledNotifications.filter(n => !n.read).length,
+    [enabledNotifications],
+  );
+
+  const handleUpdateNotifPrefs = useCallback(
+    async (next: NotificationPreferences) => {
+      setNotifPrefs(next);
+      setSavingNotifPrefs(true);
+      const res = await saveNotificationPreferencesApi(next);
+      setSavingNotifPrefs(false);
+      if (res.success) {
+        showToast('Notification settings synced.');
+      } else {
+        showToast('Saved locally (sync pending).');
+      }
+    },
+    [showToast],
+  );
+
+  const handleSendTestPush = useCallback(async () => {
+    setTestingPush(true);
+    const res = await sendTestPushApi('notice');
+    setTestingPush(false);
+    showToast(res.message || (res.success ? 'Test notification sent.' : 'Test failed.'));
+    if (res.success) {
+      const nRes = await fetchLiveNotifications();
+      if (nRes.success && nRes.data.length > 0) {
+        setNotifBackendLive(true);
+        setNotifications(nRes.data);
+        seenNotifIdsRef.current = new Set(nRes.data.map(i => i.id));
+      }
+    }
+  }, [showToast]);
 
   const liveMetrics = useMemo(() => {
     const completed = bookings.filter(b => b.status === 'completed');
@@ -928,6 +1101,10 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    if (pushTokenRef.current) {
+      await removePushTokenApi(pushTokenRef.current).catch(() => {});
+      pushTokenRef.current = null;
+    }
     await clearSession();
     setToken(null);
     setProfile(null);
@@ -1330,6 +1507,10 @@ export default function App() {
             onSaveProfile={handleSaveProfile}
             onChangePassword={handleChangePassword}
             onResetLocalCache={handleResetLocalCache}
+            onOpenNotifSettings={() => {
+              setNotifModalTab('settings');
+              setNotifOpen(true);
+            }}
             onSignOut={handleSignOut}
           />
         )}
@@ -1564,71 +1745,340 @@ export default function App() {
           >
             <View style={[styles.searchRow, { borderBottomColor: theme.border }]}>
               <Text style={[styles.popupTitle, { color: theme.text }]}>
-                Notifications ({unreadCount} unread)
+                {notifModalTab === 'inbox'
+                  ? `Notifications (${unreadCount} unread)`
+                  : 'Notification Settings'}
               </Text>
-              {unreadCount > 0 ? (
-                <TouchableOpacity
-                  onPress={() => {
-                    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+              <View
+                style={[
+                  styles.sourceBadge,
+                  { backgroundColor: notifBackendLive ? '#DCFCE7' : '#FEF3C7' },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 10,
+                    fontWeight: '700',
+                    color: notifBackendLive ? '#15803D' : '#B45309',
                   }}
                 >
-                  <Text style={{ color: theme.brandEnd, fontSize: 12, fontWeight: '700' }}>
-                    Mark all read
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
+                  {notifBackendLive ? 'Backend Live' : 'Local Cache'}
+                </Text>
+              </View>
               <TouchableOpacity onPress={() => setNotifOpen(false)}>
                 <X size={18} color={theme.textMuted} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
-            <ScrollView style={{ maxHeight: 360 }}>
-              {notifications.map(n => {
-                const titleColor = !n.read
-                  ? n.severity === 'critical'
-                    ? '#DC2626'
-                    : n.severity === 'warning'
-                    ? '#B45309'
-                    : theme.text
-                  : theme.text;
-                return (
+
+            {/* Inbox / Settings tab bar */}
+            <View style={[styles.notifTabBar, { borderBottomColor: theme.border }]}>
+              <TouchableOpacity
+                onPress={() => setNotifModalTab('inbox')}
+                style={[
+                  styles.notifTabBtn,
+                  notifModalTab === 'inbox' && { borderBottomColor: theme.brandEnd, borderBottomWidth: 2 },
+                ]}
+              >
+                <Bell
+                  size={14}
+                  color={notifModalTab === 'inbox' ? theme.brandEnd : theme.textMuted}
+                  strokeWidth={1.75}
+                />
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: '700',
+                    color: notifModalTab === 'inbox' ? theme.brandEnd : theme.textMuted,
+                  }}
+                >
+                  Inbox ({enabledNotifications.length})
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setNotifModalTab('settings')}
+                style={[
+                  styles.notifTabBtn,
+                  notifModalTab === 'settings' && { borderBottomColor: theme.brandEnd, borderBottomWidth: 2 },
+                ]}
+              >
+                <SlidersHorizontal
+                  size={14}
+                  color={notifModalTab === 'settings' ? theme.brandEnd : theme.textMuted}
+                  strokeWidth={1.75}
+                />
+                <Text
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: '700',
+                    color: notifModalTab === 'settings' ? theme.brandEnd : theme.textMuted,
+                  }}
+                >
+                  Settings
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {notifModalTab === 'inbox' ? (
+              <>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6 }}
+                >
                   <TouchableOpacity
-                    key={n.id}
-                    onPress={async () => {
-                      setNotifications(prev =>
-                        prev.map(x => (x.id === n.id ? { ...x, read: true } : x)),
-                      );
-                      if (token && !n.id.startsWith('n-')) {
-                        await markNotificationReadApi(n.id);
-                      }
-                      const targetBooking = n.targetEntityId
-                        ? bookings.find(b => b.id === n.targetEntityId)
-                        : undefined;
-                      if (targetBooking) {
-                        setInspectedBookingId(targetBooking.id);
-                      } else {
-                        navigateToTab(n.targetTab);
-                      }
-                      setNotifOpen(false);
-                    }}
+                    onPress={() => setNotifCategoryFilter('all')}
                     style={[
-                      styles.notifRow,
+                      styles.notifChip,
                       {
-                        borderBottomColor: theme.border,
-                        backgroundColor: n.read ? 'transparent' : theme.brandSoft,
+                        backgroundColor: notifCategoryFilter === 'all' ? theme.brandEnd : theme.surfaceAlt,
+                        borderColor: notifCategoryFilter === 'all' ? theme.brandEnd : theme.border,
                       },
                     ]}
                   >
-                    <View style={styles.notifTop}>
-                      <Text style={[styles.resultTitle, { color: titleColor, flex: 1 }]}>
-                        {n.title}
-                      </Text>
-                      <Text style={[styles.resultSub, { color: theme.textSubtle }]}>{n.time}</Text>
-                    </View>
-                    <Text style={[styles.resultSub, { color: theme.textMuted }]}>{n.detail}</Text>
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: '700',
+                        color: notifCategoryFilter === 'all' ? '#FFFFFF' : theme.textMuted,
+                      }}
+                    >
+                      All
+                    </Text>
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+                  {SERVICE_NOTIFICATION_CATEGORIES.map(cat => {
+                    const active = notifCategoryFilter === cat.key;
+                    const enabled = notifPrefs.categories[cat.key] !== false;
+                    return (
+                      <TouchableOpacity
+                        key={cat.key}
+                        onPress={() => setNotifCategoryFilter(cat.key)}
+                        style={[
+                          styles.notifChip,
+                          {
+                            backgroundColor: active ? cat.color : theme.surfaceAlt,
+                            borderColor: active ? cat.color : theme.border,
+                            opacity: enabled ? 1 : 0.45,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: active ? '#FFFFFF' : theme.textMuted,
+                          }}
+                        >
+                          {cat.label.split(' ')[0]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                {unreadCount > 0 ? (
+                  <View style={{ paddingHorizontal: 14, paddingBottom: 6, alignItems: 'flex-end' }}>
+                    <TouchableOpacity
+                      onPress={async () => {
+                        setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+                        if (token) await markAllNotificationsReadApi();
+                      }}
+                    >
+                      <Text style={{ color: theme.brandEnd, fontSize: 11.5, fontWeight: '700' }}>
+                        Mark all read
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+
+                <ScrollView style={{ maxHeight: 340 }}>
+                  {visibleNotifications.length === 0 ? (
+                    <Text style={[styles.popupHint, { color: theme.textSubtle }]}>
+                      No notifications match the current category filter.
+                    </Text>
+                  ) : (
+                    visibleNotifications.map(n => {
+                      const catMeta =
+                        SERVICE_NOTIFICATION_CATEGORIES.find(c => c.key === n.category) ||
+                        SERVICE_NOTIFICATION_CATEGORIES[4];
+                      const titleColor = !n.read
+                        ? n.severity === 'critical'
+                          ? '#DC2626'
+                          : n.severity === 'warning'
+                          ? '#B45309'
+                          : theme.text
+                        : theme.text;
+                      return (
+                        <TouchableOpacity
+                          key={n.id}
+                          onPress={async () => {
+                            setNotifications(prev =>
+                              prev.map(x => (x.id === n.id ? { ...x, read: true } : x)),
+                            );
+                            if (token && !n.id.startsWith('nt-') && !n.id.startsWith('push-')) {
+                              await markNotificationReadApi(n.id);
+                            }
+                            const targetBooking = n.targetEntityId
+                              ? bookings.find(b => b.id === n.targetEntityId)
+                              : undefined;
+                            if (targetBooking) {
+                              setInspectedBookingId(targetBooking.id);
+                            } else {
+                              navigateToTab(n.targetTab);
+                            }
+                            setNotifOpen(false);
+                          }}
+                          style={[
+                            styles.notifRow,
+                            {
+                              borderBottomColor: theme.border,
+                              backgroundColor: n.read ? 'transparent' : theme.brandSoft,
+                            },
+                          ]}
+                        >
+                          <View style={styles.notifTop}>
+                            <Text style={[styles.resultTitle, { color: titleColor, flex: 1 }]}>
+                              {n.title}
+                            </Text>
+                            <Text style={[styles.resultSub, { color: theme.textSubtle }]}>
+                              {n.time}
+                            </Text>
+                          </View>
+                          <Text style={[styles.resultSub, { color: theme.textMuted }]}>
+                            {n.detail}
+                          </Text>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+                            <View
+                              style={[
+                                styles.catMiniTag,
+                                { backgroundColor: `${catMeta.color}18` },
+                              ]}
+                            >
+                              <Text style={{ fontSize: 10, fontWeight: '700', color: catMeta.color }}>
+                                {catMeta.label}
+                              </Text>
+                            </View>
+                            <Text style={{ fontSize: 10, color: theme.textSubtle }}>
+                              {n.fromBackend ? (n.isSystemLive ? 'Live Queue' : n.senderName || 'Backend') : 'Local'}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </ScrollView>
+              </>
+            ) : (
+              <ScrollView style={{ maxHeight: 410 }} contentContainerStyle={{ padding: 14, gap: 10 }}>
+                {/* Backend & Push Status Summary */}
+                <View
+                  style={[
+                    styles.notifStatusCard,
+                    { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                  ]}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: theme.text }}>
+                    Delivery Status
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                    Backend Feed:{' '}
+                    <Text style={{ fontWeight: '700', color: notifBackendLive ? '#15803D' : '#B45309' }}>
+                      {notifBackendLive
+                        ? notifBackendSource === 'demo_memory'
+                          ? 'Connected (Demo Store)'
+                          : 'Connected (Live API)'
+                        : 'Offline (Local Cache)'}
+                    </Text>
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                    Android Permission:{' '}
+                    <Text style={{ fontWeight: '700', color: osPermState === 'granted' ? '#15803D' : '#B45309' }}>
+                      {osPermState === 'granted' ? 'Allowed' : osPermState === 'denied' ? 'Blocked' : 'Not Required'}
+                    </Text>
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: theme.textMuted }}>
+                    Mobile Push Server:{' '}
+                    <Text style={{ fontWeight: '700', color: pushConfigured ? '#15803D' : '#B45309' }}>
+                      {pushConfigured
+                        ? `FCM Ready (${pushDeviceCount} device${pushDeviceCount === 1 ? '' : 's'})`
+                        : 'Pending Firebase FCM Keys'}
+                    </Text>
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                    {osPermState !== 'granted' ? (
+                      <TouchableOpacity
+                        onPress={async () => {
+                          const next = await requestNotificationPermission(
+                            'Enable Operations Notifications',
+                            'Allow FIC Service to notify you about SLA breaches, QC reviews, and SOS requests.',
+                          );
+                          setOsPermState(next);
+                        }}
+                        style={[styles.notifSmallBtn, { borderColor: theme.brandEnd }]}
+                      >
+                        <Text style={{ color: theme.brandEnd, fontSize: 11.5, fontWeight: '700' }}>
+                          Allow OS Alerts
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
+                    <TouchableOpacity
+                      disabled={testingPush}
+                      onPress={handleSendTestPush}
+                      style={[styles.notifSmallBtn, { backgroundColor: theme.brandEnd, borderColor: theme.brandEnd }]}
+                    >
+                      <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                        {testingPush ? 'Testing...' : 'Send Test Alert'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {/* Master Push Toggle */}
+                <View style={[styles.notifPrefRow, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: theme.text }}>
+                      Mobile Push Notifications
+                    </Text>
+                    <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                      Deliver enabled alerts to your phone notification tray
+                    </Text>
+                  </View>
+                  <Switch
+                    value={notifPrefs.pushEnabled}
+                    onValueChange={val => handleUpdateNotifPrefs({ ...notifPrefs, pushEnabled: val })}
+                    trackColor={{ true: theme.brandEnd, false: theme.borderStrong }}
+                  />
+                </View>
+
+                <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSubtle, marginTop: 2 }}>
+                  Choose Notification Categories {savingNotifPrefs ? '(Saving...)' : ''}
+                </Text>
+
+                {SERVICE_NOTIFICATION_CATEGORIES.map(cat => (
+                  <View
+                    key={cat.key}
+                    style={[styles.notifPrefRow, { borderColor: theme.border, backgroundColor: theme.surface }]}
+                  >
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: cat.color, marginRight: 8 }} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: theme.text }}>
+                        {cat.label}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: theme.textMuted }}>{cat.description}</Text>
+                    </View>
+                    <Switch
+                      value={notifPrefs.categories[cat.key] !== false}
+                      onValueChange={val =>
+                        handleUpdateNotifPrefs({
+                          ...notifPrefs,
+                          categories: { ...notifPrefs.categories, [cat.key]: val },
+                        })
+                      }
+                      trackColor={{ true: cat.color, false: theme.borderStrong }}
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+            )}
           </View>
         </View>
       </Modal>
@@ -1857,6 +2307,33 @@ const styles = StyleSheet.create({
   resultSub: { fontSize: 11.5 },
   notifRow: { paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, gap: 3 },
   notifTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sourceBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  notifTabBar: { flexDirection: 'row', borderBottomWidth: 1 },
+  notifTabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+  },
+  notifChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  catMiniTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  notifStatusCard: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
+  notifSmallBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, borderWidth: 1 },
+  notifPrefRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
   toastWrap: {
     position: 'absolute',
     bottom: 78,

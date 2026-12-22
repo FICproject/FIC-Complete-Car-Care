@@ -2350,21 +2350,159 @@ function notifMatchesRole(targetRole, userRole) {
   return false;
 }
 
+const offlineNotifPrefs = new Map();
+const offlinePushTokens = new Map();
+const OFFLINE_NOTIF_CATEGORIES = ['alert', 'approval', 'service', 'insurance', 'payout', 'notice'];
+
+function getOfflineNotifPrefs(userKey) {
+  return (
+    offlineNotifPrefs.get(userKey) || {
+      pushEnabled: true,
+      categories: {
+        alert: true,
+        approval: true,
+        service: true,
+        insurance: true,
+        payout: true,
+        notice: true,
+      },
+    }
+  );
+}
+
 offlineHandler.get(
   '/notifications',
   authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
   (req, res) => {
     const userId = String(req.user.id || req.user.role);
     const role = req.user.role;
-    const items = (state.notifications || [])
+    const includeAll = req.query?.includeAll === 'true';
+    const preferences = getOfflineNotifPrefs(userId);
+    const allItems = (state.notifications || [])
       .filter((n) => notifMatchesRole(n.targetRole, role) && !(n.dismissedBy || []).includes(userId))
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .map((n) => ({
         ...n,
         isRead: (n.readBy || []).includes(userId),
       }));
+    const items = includeAll
+      ? allItems
+      : allItems.filter((n) => {
+          const cat = OFFLINE_NOTIF_CATEGORIES.includes(n.category) ? n.category : 'notice';
+          return preferences.categories[cat] !== false;
+        });
     const unreadCount = items.filter((n) => !n.isRead).length;
-    return ok(res, 'Notifications fetched', { items, unreadCount });
+    return ok(res, 'Notifications fetched', {
+      items,
+      unreadCount,
+      totalCount: allItems.length,
+      preferences,
+      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+      registeredDeviceCount: (offlinePushTokens.get(userId) || []).length,
+      backendSource: 'demo_memory',
+    });
+  }
+);
+
+offlineHandler.get(
+  '/notifications/preferences',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = String(req.user.id || req.user.role);
+    return ok(res, 'Notification preferences fetched', {
+      preferences: getOfflineNotifPrefs(userId),
+      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+      registeredDeviceCount: (offlinePushTokens.get(userId) || []).length,
+      categories: OFFLINE_NOTIF_CATEGORIES,
+    });
+  }
+);
+
+offlineHandler.patch(
+  '/notifications/preferences',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = String(req.user.id || req.user.role);
+    const current = getOfflineNotifPrefs(userId);
+    const next = {
+      pushEnabled: typeof req.body?.pushEnabled === 'boolean' ? req.body.pushEnabled : current.pushEnabled,
+      categories: { ...current.categories },
+    };
+    if (req.body?.categories && typeof req.body.categories === 'object') {
+      for (const cat of OFFLINE_NOTIF_CATEGORIES) {
+        if (typeof req.body.categories[cat] === 'boolean') {
+          next.categories[cat] = req.body.categories[cat];
+        }
+      }
+    }
+    offlineNotifPrefs.set(userId, next);
+    return ok(res, 'Notification preferences saved', {
+      preferences: next,
+      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+      registeredDeviceCount: (offlinePushTokens.get(userId) || []).length,
+    });
+  }
+);
+
+offlineHandler.post(
+  '/notifications/device-token',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = String(req.user.id || req.user.role);
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (token.length < 10) return fail(res, 'A valid device push token is required.', 400);
+    const list = (offlinePushTokens.get(userId) || []).filter((t) => t !== token);
+    list.unshift(token);
+    offlinePushTokens.set(userId, list.slice(0, 5));
+    return ok(res, 'Push device registered', {
+      registeredDeviceCount: list.slice(0, 5).length,
+      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+    });
+  }
+);
+
+offlineHandler.delete(
+  '/notifications/device-token',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = String(req.user.id || req.user.role);
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (token) {
+      offlinePushTokens.set(userId, (offlinePushTokens.get(userId) || []).filter((t) => t !== token));
+    }
+    return ok(res, 'Push device removed', { removed: true });
+  }
+);
+
+offlineHandler.post(
+  '/notifications/test-push',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup'),
+  (req, res) => {
+    const category = OFFLINE_NOTIF_CATEGORIES.includes(req.body?.category) ? req.body.category : 'notice';
+    const created = {
+      _id: `notif-test-${Date.now()}`,
+      targetRole: req.user.role,
+      senderName: 'FIC System Check',
+      senderRole: 'system',
+      category,
+      priority: 'normal',
+      title: 'FIC Test Notification',
+      body: `Demo-mode backend check delivered at ${new Date().toLocaleTimeString('en-IN')}.`,
+      readBy: [],
+      dismissedBy: [],
+      createdAt: new Date().toISOString(),
+    };
+    state.notifications.unshift(created);
+    return ok(
+      res,
+      'In-app test notification delivered (demo mode). Connect MongoDB and Firebase FCM for device push.',
+      {
+        notification: created,
+        pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+        pushResult: { configured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON), sent: 0 },
+      },
+      201
+    );
   }
 );
 

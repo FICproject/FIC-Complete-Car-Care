@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleProp, StyleSheet, Text, TouchableOpacity, ViewStyle } from 'react-native';
+import { StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 interface BrandGradientButtonProps {
@@ -42,19 +42,22 @@ export const BrandGradientButton: React.FC<BrandGradientButtonProps> = ({
           height,
           borderRadius: radius,
           opacity: disabled ? 0.58 : 1,
+          backgroundColor: endColor,
         },
         style,
       ]}
     >
-      <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
-        <Defs>
-          <LinearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0" stopColor={startColor} stopOpacity="1" />
-            <Stop offset="1" stopColor={endColor} stopOpacity="1" />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gradId})`} />
-      </Svg>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor={startColor} stopOpacity="1" />
+              <Stop offset="1" stopColor={endColor} stopOpacity="1" />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100" height="100" fill={`url(#${gradId})`} />
+        </Svg>
+      </View>
       {icon}
       <Text style={[styles.label, small && styles.labelSmall]}>{label}</Text>
       {trailingIcon}

@@ -13,7 +13,10 @@ import {
   FranchiseSLA,
   GarageService,
   NavTabId,
+  DEFAULT_NOTIFICATION_PREFS,
+  NotificationCategory,
   NotificationItem,
+  NotificationPreferences,
   StoreCategory,
   STORE_CATEGORIES,
   StoreOrder,
@@ -37,6 +40,7 @@ const STORAGE_KEYS = {
   escalations: '@fic_svc_escalations',
   dailyReports: '@fic_svc_daily_reports',
   notifications: '@fic_svc_notifications',
+  notificationPrefs: '@fic_svc_notification_prefs',
   services: '@fic_svc_services',
 };
 
@@ -596,21 +600,114 @@ export async function fetchLiveDailyReports(): Promise<ApiResult<DailyReport[]>>
   return { success: true, message: res.message, data: mapped };
 }
 
-export async function fetchLiveNotifications(): Promise<ApiResult<NotificationItem[]>> {
-  const res = await apiRequest<any[]>('/notifications');
-  if (!res.success || !Array.isArray(res.data)) {
+const VALID_NOTIF_CATEGORIES: NotificationCategory[] = [
+  'alert',
+  'service',
+  'approval',
+  'payout',
+  'notice',
+  'insurance',
+];
+
+function mapNotifCategory(raw: any): NotificationCategory {
+  const c = String(raw?.category || '').toLowerCase();
+  if (VALID_NOTIF_CATEGORIES.includes(c as NotificationCategory)) {
+    return c as NotificationCategory;
+  }
+  const t = String(raw?.type || raw?.title || '').toLowerCase();
+  if (t.includes('sos') || t.includes('breach') || t.includes('overdue') || t.includes('urgent')) return 'alert';
+  if (t.includes('qc') || t.includes('service') || t.includes('booking')) return 'service';
+  if (t.includes('approv') || t.includes('kyc') || t.includes('estimate')) return 'approval';
+  if (t.includes('utr') || t.includes('pay') || t.includes('reward') || t.includes('order')) return 'payout';
+  if (t.includes('insur') || t.includes('policy')) return 'insurance';
+  return 'notice';
+}
+
+export interface LiveNotificationsPayload {
+  items: NotificationItem[];
+  preferences?: NotificationPreferences;
+  pushConfigured?: boolean;
+  registeredDeviceCount?: number;
+  backendSource?: string;
+}
+
+export async function loadLocalNotificationPrefs(): Promise<NotificationPreferences> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEYS.notificationPrefs);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        pushEnabled: typeof parsed?.pushEnabled === 'boolean' ? parsed.pushEnabled : true,
+        categories: {
+          ...DEFAULT_NOTIFICATION_PREFS.categories,
+          ...(parsed?.categories || {}),
+        },
+      };
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  return { ...DEFAULT_NOTIFICATION_PREFS, categories: { ...DEFAULT_NOTIFICATION_PREFS.categories } };
+}
+
+export async function saveLocalNotificationPrefs(prefs: NotificationPreferences): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEYS.notificationPrefs, JSON.stringify(prefs)).catch(() => {});
+}
+
+export async function fetchLiveNotifications(): Promise<ApiResult<NotificationItem[]> & {
+  meta?: Omit<LiveNotificationsPayload, 'items'>;
+}> {
+  const res = await apiRequest<any>('/notifications?includeAll=true');
+  const rawList: any[] | null = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray(res.data?.items)
+    ? res.data.items
+    : null;
+  if (!res.success || !rawList) {
     return { ...res, data: [] };
   }
-  const mapped: NotificationItem[] = res.data.map((n: any) => ({
-    id: String(n._id || n.id),
-    title: String(n.title || 'Update'),
-    detail: String(n.message || n.body || ''),
-    time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Now',
-    severity: n.priority === 'high' ? 'critical' : n.priority === 'medium' ? 'warning' : 'info',
-    targetTab: mapTargetTab(n.type || n.title),
-    read: Boolean(n.isRead ?? n.read),
-  }));
-  return { success: true, message: res.message, data: mapped };
+  const mapped: NotificationItem[] = rawList.map((n: any) => {
+    const rawPriority = String(n.priority || 'normal').toLowerCase();
+    const severity: NotificationItem['severity'] =
+      rawPriority === 'urgent' || rawPriority === 'critical'
+        ? 'critical'
+        : rawPriority === 'high' || rawPriority === 'medium'
+        ? 'warning'
+        : 'info';
+    const category = mapNotifCategory(n);
+    return {
+      id: String(n._id || n.id),
+      title: String(n.title || 'Update'),
+      detail: String(n.body || n.message || ''),
+      time: n.createdAt
+        ? new Date(n.createdAt).toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+          })
+        : 'Now',
+      severity,
+      category,
+      priority: rawPriority === 'urgent' ? 'urgent' : rawPriority === 'high' ? 'high' : 'normal',
+      senderName: n.senderName ? String(n.senderName) : undefined,
+      isSystemLive: Boolean(n.isSystemLive),
+      actionPath: n.actionPath ? String(n.actionPath) : undefined,
+      fromBackend: true,
+      targetTab: mapTargetTab(n.actionPath || n.category || n.type || n.title),
+      read: Boolean(n.isRead ?? n.read),
+    };
+  });
+  return {
+    success: true,
+    message: res.message,
+    data: mapped,
+    meta: {
+      preferences: res.data?.preferences,
+      pushConfigured: Boolean(res.data?.pushConfigured),
+      registeredDeviceCount: Number(res.data?.registeredDeviceCount ?? 0),
+      backendSource: String(res.data?.backendSource || 'live_api'),
+    },
+  };
 }
 
 /* ---------------- LIVE MUTATIONS ---------------- */
@@ -710,7 +807,45 @@ export async function dispatchOrderApi(orderId: string): Promise<ApiResult<any>>
 }
 
 export async function markNotificationReadApi(id: string): Promise<ApiResult<any>> {
-  return apiRequest(`/notifications/${id}/read`, { method: 'PATCH' });
+  return apiRequest(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' });
+}
+
+export async function markAllNotificationsReadApi(): Promise<ApiResult<any>> {
+  return apiRequest('/notifications/read-all', { method: 'PATCH' });
+}
+
+export async function saveNotificationPreferencesApi(
+  preferences: NotificationPreferences,
+): Promise<ApiResult<any>> {
+  await saveLocalNotificationPrefs(preferences);
+  return apiRequest('/notifications/preferences', {
+    method: 'PATCH',
+    body: {
+      pushEnabled: preferences.pushEnabled,
+      categories: preferences.categories,
+    },
+  });
+}
+
+export async function registerPushTokenApi(token: string): Promise<ApiResult<any>> {
+  return apiRequest('/notifications/device-token', {
+    method: 'POST',
+    body: { token, platform: 'android', app: 'service_sup' },
+  });
+}
+
+export async function removePushTokenApi(token: string): Promise<ApiResult<any>> {
+  return apiRequest('/notifications/device-token', {
+    method: 'DELETE',
+    body: { token },
+  });
+}
+
+export async function sendTestPushApi(category: NotificationCategory = 'notice'): Promise<ApiResult<any>> {
+  return apiRequest('/notifications/test-push', {
+    method: 'POST',
+    body: { category },
+  });
 }
 
 export type { FranchiseSLA, GarageService, CustomerQuery, Technician };
