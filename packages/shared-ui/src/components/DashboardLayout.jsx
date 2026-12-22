@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
+import { portalRealtime } from '../lib/realtime';
 import { ThemeToggle } from './ThemeToggle.jsx';
 
 const ROLE_META = {
@@ -127,7 +128,13 @@ export function DashboardLayout({
   useEffect(() => {
     fetchNotifications();
     const timer = setInterval(fetchNotifications, 30000);
-    return () => clearInterval(timer);
+    const unsubNotif = portalRealtime.subscribe('notification:created', fetchNotifications);
+    const unsubResync = portalRealtime.onResync(fetchNotifications);
+    return () => {
+      clearInterval(timer);
+      unsubNotif();
+      unsubResync();
+    };
   }, [fetchNotifications]);
 
   const unreadCount = useMemo(

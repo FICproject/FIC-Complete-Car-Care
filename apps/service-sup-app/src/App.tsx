@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   BackHandler,
   Modal,
   Platform,
@@ -45,9 +46,13 @@ import {
   fetchLiveBookings,
   fetchLiveDailyReports,
   fetchLiveEscalations,
+  fetchLiveFranchises,
   fetchLiveNotifications,
+  fetchLiveQueriesFromBookings,
+  fetchLiveServices,
   fetchLiveStoreOrders,
   fetchLiveStoreProducts,
+  fetchLiveTechnicians,
   loadLocalCollection,
   loadPreferences,
   loadSession,
@@ -63,6 +68,7 @@ import {
   updateSupervisorPassword,
   updateSupervisorProfile,
 } from './api/serviceApi';
+import { serviceRealtime } from './services/realtime';
 import {
   BookingInspectorModal,
   DailyReportModal,
@@ -339,13 +345,17 @@ export default function App() {
     if (!booting) saveLocalCollection('services', services);
   }, [booting, services]);
 
-  // Live API sync (gracefully keeps local data if API returns empty array)
+  // Live API sync (updates from MongoDB when online; keeps cached data only when offline/error)
   const syncAll = useCallback(
     async (silent = false) => {
       if (!token) return;
       if (!silent) setRefreshing(true);
-      const [bRes, pRes, oRes, eRes, dRes, nRes] = await Promise.all([
+      const [bRes, qRes, fRes, tRes, svRes, pRes, oRes, eRes, dRes, nRes] = await Promise.all([
         fetchLiveBookings(),
+        fetchLiveQueriesFromBookings(),
+        fetchLiveFranchises(),
+        fetchLiveTechnicians(),
+        fetchLiveServices(),
         fetchLiveStoreProducts(),
         fetchLiveStoreOrders(),
         fetchLiveEscalations(),
@@ -354,33 +364,49 @@ export default function App() {
       ]);
 
       let syncedAny = false;
-      if (bRes.success && bRes.data.length > 0) {
+      if (bRes.success && Array.isArray(bRes.data)) {
         setBookings(bRes.data);
         syncedAny = true;
       }
-      if (pRes.success && pRes.data.length > 0) {
+      if (qRes.success && Array.isArray(qRes.data)) {
+        setQueries(qRes.data);
+        syncedAny = true;
+      }
+      if (fRes.success && Array.isArray(fRes.data)) {
+        setFranchises(fRes.data);
+        syncedAny = true;
+      }
+      if (tRes.success && Array.isArray(tRes.data)) {
+        setTechnicians(tRes.data);
+        syncedAny = true;
+      }
+      if (svRes.success && Array.isArray(svRes.data)) {
+        setServices(svRes.data);
+        syncedAny = true;
+      }
+      if (pRes.success && Array.isArray(pRes.data)) {
         setProducts(pRes.data);
         syncedAny = true;
       }
-      if (oRes.success && oRes.data.length > 0) {
+      if (oRes.success && Array.isArray(oRes.data)) {
         setOrders(oRes.data);
         syncedAny = true;
       }
-      if (eRes.success && eRes.data.length > 0) {
+      if (eRes.success && Array.isArray(eRes.data)) {
         setEscalations(eRes.data);
         syncedAny = true;
       }
-      if (dRes.success && dRes.data.length > 0) {
+      if (dRes.success && Array.isArray(dRes.data)) {
         setDailyReports(dRes.data);
         syncedAny = true;
       }
-      if (nRes.success && nRes.data.length > 0) {
+      if (nRes.success && Array.isArray(nRes.data)) {
         setNotifications(nRes.data);
         syncedAny = true;
       }
       if (!silent) {
         setRefreshing(false);
-        showToast(syncedAny ? 'Live operations synced.' : 'Up to date.');
+        showToast(syncedAny ? 'Live operations synced.' : 'Offline: showing cached data.');
       }
     },
     [token, showToast],
@@ -390,6 +416,64 @@ export default function App() {
     if (token && !booting) {
       syncAll(true);
     }
+  }, [token, booting, syncAll]);
+
+  // Real-time WebSocket sync + reconnect/foreground resync
+  useEffect(() => {
+    if (!token || booting) {
+      serviceRealtime.disconnect();
+      return;
+    }
+    serviceRealtime.connect(token);
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        syncAll(true);
+      }, 450);
+    };
+    const events = [
+      'booking:created',
+      'booking:updated',
+      'booking:accepted',
+      'booking:rejected',
+      'job:accepted',
+      'job:started',
+      'job:completed',
+      'job:cancelled',
+      'estimate:created',
+      'estimate:updated',
+      'emergency:created',
+      'emergency:updated',
+      'service:updated',
+      'franchise:updated',
+      'center:updated',
+      'technician:updated',
+      'inventory:updated',
+      'order:created',
+      'order:updated',
+      'payment:updated',
+      'payment:completed',
+      'report:updated',
+      'notification:created',
+    ];
+    const unsubs = events.map(ev => serviceRealtime.subscribe(ev, scheduleRefresh));
+    const unsubResync = serviceRealtime.onResync(scheduleRefresh);
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        if (!serviceRealtime.connected) {
+          serviceRealtime.reconnect();
+        }
+        scheduleRefresh();
+      }
+    });
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      unsubs.forEach(fn => fn());
+      unsubResync();
+      appStateSub.remove();
+    };
   }, [token, booting, syncAll]);
 
   // Android hardware back button
@@ -928,6 +1012,7 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    serviceRealtime.disconnect();
     await clearSession();
     setToken(null);
     setProfile(null);

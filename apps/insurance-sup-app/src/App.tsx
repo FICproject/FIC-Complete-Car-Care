@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   BackHandler,
   Linking,
   Modal,
@@ -76,6 +77,7 @@ import {
   updateSupervisorProfile,
   uploadPolicyDocument,
 } from './api/insuranceApi';
+import { insuranceRealtime } from './services/realtime';
 import { BrandGradientButton } from './components/BrandButton';
 import {
   DashboardHeroBanner,
@@ -388,8 +390,8 @@ export default function App() {
     });
   }, [isDark]);
 
-  const syncAll = useCallback(async () => {
-    setSyncing(true);
+  const syncAll = useCallback(async (silent = false) => {
+    if (!silent) setSyncing(true);
     try {
       const [leadsRes, reportsRes, notifRes, metricsRes] = await Promise.all([
         fetchLeads(),
@@ -400,20 +402,72 @@ export default function App() {
       setLeads(leadsRes.data);
       setReports(reportsRes.data);
       setNotifications(notifRes.data);
+      if (leadsRes.success && Array.isArray(leadsRes.data)) {
+        const liveClaims: InsuranceClaim[] = leadsRes.data
+          .filter(l => l.recordCategory === 'claim_assistance')
+          .map(l => ({
+            id: `CLM-${l.id}`,
+            leadId: l.id,
+            policyNumber: l.policyNumber || '',
+            customerName: l.customerName,
+            phone: l.phone,
+            regNumber: l.regNumber,
+            vehicleSummary: [l.carMake, l.carModel, l.carVariant].filter(Boolean).join(' ') || 'Vehicle',
+            insurer: l.insurer || 'Partner Insurer',
+            claimType: 'Cashless',
+            stage: l.stage === 'policy_issued' ? 'Settled' : 'Survey Scheduled',
+            incidentDate: (l.createdAt || getTodayISO()).slice(0, 10),
+            workshop: l.referrerGarage || 'Authorized Workshop',
+            estimatedAmount: Number(l.quotedPremium || 0),
+            description: l.notes || '',
+            docPolicyCopy: Boolean(l.hasPolicyDocument),
+            docRc: false,
+            docDrivingLicence: false,
+            docDamagePhotos: false,
+            docRepairEstimate: false,
+            createdAt: l.createdAt || new Date().toISOString(),
+          }));
+        if (liveClaims.length > 0) {
+          setClaims(prev => {
+            const liveIds = new Set(liveClaims.map(c => c.id));
+            return [...liveClaims, ...prev.filter(c => !liveIds.has(c.id) && !c.id.startsWith('CLM-'))];
+          });
+        }
+        const liveReferrals: StaffReferral[] = leadsRes.data
+          .filter(l => Boolean(l.referrerName) || Number(l.lockedRewardAmount || 0) > 0)
+          .map(l => ({
+            id: `REF-${l.id}`,
+            technicianName: l.referrerName || 'Field Partner',
+            technicianPhone: l.referrerPhone || '',
+            garageName: l.referrerGarage || 'Partner Garage',
+            customerName: l.customerName,
+            regNumber: l.regNumber,
+            leadStage: l.stage,
+            rewardAmount: Number(l.lockedRewardAmount || 0),
+            payoutStatus: l.stage === 'policy_issued' ? 'credited' : 'locked',
+            creditedDate: l.stage === 'policy_issued' ? (l.updatedAt || l.createdAt || '').slice(0, 10) : undefined,
+          }));
+        if (liveReferrals.length > 0) {
+          setReferrals(liveReferrals);
+          saveLocalCollection('referrals', liveReferrals);
+        }
+      }
       if (metricsRes.success && metricsRes.data) {
         setLiveReportMetrics(metricsRes.data);
       }
       const isOffline = Boolean(leadsRes.offline);
       setOfflineMode(isOffline);
-      if (isOffline) {
-        showToast('Offline: loaded cached desk data.');
-      } else if (!leadsRes.success) {
-        showToast(leadsRes.message || 'Live sync returned an error.');
-      } else {
-        showToast('Live desk synced.');
+      if (!silent) {
+        if (isOffline) {
+          showToast('Offline: loaded cached desk data.');
+        } else if (!leadsRes.success) {
+          showToast(leadsRes.message || 'Live sync returned an error.');
+        } else {
+          showToast('Live desk synced.');
+        }
       }
     } finally {
-      setSyncing(false);
+      if (!silent) setSyncing(false);
     }
   }, [reportDate, showToast]);
 
@@ -450,6 +504,47 @@ export default function App() {
       syncAll();
     }
   }, [token, syncAll]);
+
+  // Real-time WebSocket sync + reconnect/foreground resync
+  useEffect(() => {
+    if (!token || booting) {
+      insuranceRealtime.disconnect();
+      return;
+    }
+    insuranceRealtime.connect(token);
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        syncAll(true);
+      }, 450);
+    };
+    const events = [
+      'insurance:updated',
+      'booking:updated',
+      'payment:completed',
+      'payment:updated',
+      'payout:updated',
+      'notification:created',
+    ];
+    const unsubs = events.map(ev => insuranceRealtime.subscribe(ev, scheduleRefresh));
+    const unsubResync = insuranceRealtime.onResync(scheduleRefresh);
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        if (!insuranceRealtime.connected) {
+          insuranceRealtime.reconnect();
+        }
+        scheduleRefresh();
+      }
+    });
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      unsubs.forEach(fn => fn());
+      unsubResync();
+      appStateSub.remove();
+    };
+  }, [token, booting, syncAll]);
 
   // Refresh live report metrics whenever user opens Daily Reports or changes date
   useEffect(() => {
@@ -568,6 +663,7 @@ export default function App() {
         text: 'Sign Out',
         style: 'destructive',
         onPress: async () => {
+          insuranceRealtime.disconnect();
           await clearSession();
           setToken(null);
           setDrawerOpen(false);

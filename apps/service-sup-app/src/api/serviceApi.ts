@@ -14,6 +14,8 @@ import {
   GarageService,
   NavTabId,
   NotificationItem,
+  ServiceCategory,
+  SERVICE_CATEGORIES,
   StoreCategory,
   STORE_CATEGORIES,
   StoreOrder,
@@ -377,21 +379,27 @@ function mapTargetTab(raw?: string): NavTabId {
 }
 
 export async function fetchLiveBookings(): Promise<ApiResult<Booking[]>> {
-  const res = await apiRequest<any[]>('/bookings');
-  if (!res.success || !Array.isArray(res.data)) {
+  const res = await apiRequest<any>('/bookings');
+  const rawBookings = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray(res.data?.bookings)
+    ? res.data.bookings
+    : null;
+  if (!res.success || !rawBookings) {
     return { ...res, data: [] };
   }
-  const mapped: Booking[] = res.data.map((b: any) => {
+  const mapped: Booking[] = rawBookings.map((b: any) => {
     const status = mapBackendBookingStatus(b.status);
     const franchiseObj = b.franchiseId && typeof b.franchiseId === 'object' ? b.franchiseId : null;
     const customerObj = b.customerId && typeof b.customerId === 'object' ? b.customerId : null;
     const techObj = b.assignedTechId && typeof b.assignedTechId === 'object' ? b.assignedTechId : null;
     const vehicleObj = b.vehicleId && typeof b.vehicleId === 'object' ? b.vehicleId : null;
     const extraAmt = Array.isArray(b.estimates)
-      ? b.estimates.reduce((sum: number, e: any) => sum + Number(e?.amount || 0), 0)
+      ? b.estimates.reduce((sum: number, e: any) => sum + Number(e?.totalAmount ?? e?.amount ?? 0), 0)
       : 0;
-    const scheduledDate = b.scheduledAt ? new Date(b.scheduledAt) : null;
-    const slaTargetDate = b.revisedEta ? new Date(b.revisedEta) : null;
+    const scheduledDate = b.scheduledAt ? new Date(b.scheduledAt) : b.preferredDate ? new Date(b.preferredDate) : null;
+    const slaTargetRaw = b.revisedEta || b.slaDeadline;
+    const slaTargetDate = slaTargetRaw ? new Date(slaTargetRaw) : null;
     const now = Date.now();
     const variance = slaTargetDate
       ? Math.round((slaTargetDate.getTime() - now) / 60000)
@@ -400,6 +408,7 @@ export async function fetchLiveBookings(): Promise<ApiResult<Booking[]>> {
       : status === 'completed'
       ? 15
       : 90;
+    const vSnap = b.vehicleSnapshot && typeof b.vehicleSnapshot === 'object' ? b.vehicleSnapshot : null;
 
     return {
       id: String(b._id || b.id),
@@ -407,18 +416,25 @@ export async function fetchLiveBookings(): Promise<ApiResult<Booking[]>> {
       customerName: String(customerObj?.name || b.customerName || 'Customer'),
       customerPhone: String(customerObj?.phone || b.customerPhone || ''),
       vehicleModel: String(
-        [vehicleObj?.make, vehicleObj?.model].filter(Boolean).join(' ') || b.vehicleModel || 'Vehicle',
+        [vSnap?.make || vehicleObj?.make, vSnap?.model || vehicleObj?.model].filter(Boolean).join(' ') ||
+          b.vehicleModel ||
+          'Vehicle',
       ),
-      vehicleReg: String(vehicleObj?.registrationNumber || b.vehicleReg || '—'),
-      servicePackage: String(b.serviceName || b.servicePackage || 'Scheduled Service'),
-      serviceMode: String(b.mode || b.serviceMode || 'garage').toLowerCase() === 'doorstep' ? 'doorstep' : 'garage',
+      vehicleReg: String(vSnap?.registrationNumber || vehicleObj?.registrationNumber || b.vehicleReg || '—'),
+      servicePackage: String(b.serviceName || b.servicePackage || b.serviceSnapshot?.name || 'Scheduled Service'),
+      serviceMode: String(b.serviceMode || b.mode || 'garage').toLowerCase() === 'doorstep' ? 'doorstep' : 'garage',
       franchiseId: String(franchiseObj?._id || b.franchiseId || 'fr-01'),
-      franchiseName: String(franchiseObj?.garageName || franchiseObj?.workshopName || b.franchiseName || 'Service Hub'),
-      bayOrVan: String(b.bayOrVan || (b.mode === 'doorstep' ? 'Van 01' : 'Bay 01')),
+      franchiseName: String(
+        franchiseObj?.garageName || franchiseObj?.workshopName || b.franchiseName || 'Service Hub',
+      ),
+      bayOrVan: String(b.bayOrVan || ((b.serviceMode || b.mode) === 'doorstep' ? 'Van 01' : 'Bay 01')),
       technicianId: String(techObj?._id || b.assignedTechId || ''),
       technicianName: String(techObj?.name || b.technicianName || 'Unassigned'),
-      status,
-      amount: Number(b.price ?? b.amount ?? 0),
+      status:
+        !['completed', 'qc_pending', 'qc_rework'].includes(status) && slaTargetDate && slaTargetDate.getTime() < now
+          ? 'overdue'
+          : status,
+      amount: Number(b.price ?? b.totalAmount ?? b.amount ?? 0),
       extraEstimateAmount: extraAmt,
       scheduledAt: scheduledDate
         ? scheduledDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
@@ -596,18 +612,187 @@ export async function fetchLiveDailyReports(): Promise<ApiResult<DailyReport[]>>
   return { success: true, message: res.message, data: mapped };
 }
 
-export async function fetchLiveNotifications(): Promise<ApiResult<NotificationItem[]>> {
-  const res = await apiRequest<any[]>('/notifications');
+export async function fetchLiveFranchises(): Promise<ApiResult<FranchiseSLA[]>> {
+  const res = await apiRequest<any[]>('/admin/franchises');
   if (!res.success || !Array.isArray(res.data)) {
     return { ...res, data: [] };
   }
-  const mapped: NotificationItem[] = res.data.map((n: any) => ({
+  const mapped: FranchiseSLA[] = res.data.map((f: any) => ({
+    id: String(f._id || f.id),
+    name: String(f.garageName || f.workshopName || f.name || 'Service Center'),
+    cityZone: String([f.city, f.district, f.state].filter(Boolean).join(', ') || f.address || 'Active Zone'),
+    managerName: String(f.ownerId?.name || f.ownerName || f.managerName || 'Franchise Owner'),
+    managerPhone: String(f.ownerId?.phone || f.phone || f.contactPhone || ''),
+    slaCompliancePct: Number(f.slaCompliancePct ?? 92),
+    targetTurnaroundHrs: Number(f.targetTurnaroundHrs ?? 4),
+    avgTurnaroundHrs: Number(f.avgTurnaroundHrs ?? 3.6),
+    activeBays: Number(f.activeBays ?? f.bays ?? 2),
+    totalBays: Number(f.totalBays ?? f.bays ?? 4),
+    doorstepVansActive: Number(f.doorstepVansActive ?? (f.doorstepEnabled ? 1 : 0)),
+    doorstepVansTotal: Number(f.doorstepVansTotal ?? (f.doorstepEnabled ? 2 : 0)),
+    royaltyRatePct: Number(f.royaltyPercentage ?? f.royaltyRatePct ?? 12),
+    monthlyCompleted: Number(f.monthlyCompleted ?? 0),
+    monthlyOverdue: Number(f.monthlyOverdue ?? 0),
+    openEscalations: Number(f.openEscalations ?? 0),
+    trendDeltaPct: Number(f.trendDeltaPct ?? 0),
+  }));
+  return { success: true, message: res.message, data: mapped };
+}
+
+export async function fetchLiveTechnicians(): Promise<ApiResult<Technician[]>> {
+  const res = await apiRequest<any[]>('/admin/staff');
+  if (!res.success || !Array.isArray(res.data)) {
+    return { ...res, data: [] };
+  }
+  const techs = res.data.filter((u: any) => String(u?.role || '').toLowerCase() === 'technician');
+  const mapped: Technician[] = techs.map((u: any) => {
+    const fr = u.franchiseId && typeof u.franchiseId === 'object' ? u.franchiseId : null;
+    return {
+      id: String(u._id || u.id),
+      name: String(u.name || 'Technician'),
+      employeeCode: String(u.employeeCode || `TECH-${String(u._id || '').slice(-4).toUpperCase()}`),
+      role: 'technician',
+      franchiseId: String(fr?._id || u.franchiseId || ''),
+      franchiseName: String(fr?.garageName || fr?.workshopName || u.franchiseName || 'Assigned Hub'),
+      specialization: String(u.specialization || 'General Service'),
+      phone: String(u.phone || ''),
+      jobsCompletedMonth: Number(u.jobsCompletedMonth ?? u.completedJobs ?? 0),
+      activeJobs: Number(u.activeJobs ?? 0),
+      avgTurnaroundHrs: Number(u.avgTurnaroundHrs ?? 3.2),
+      firstTimeQcPassPct: Number(u.firstTimeQcPassPct ?? 90),
+      reworkCountMonth: Number(u.reworkCountMonth ?? 0),
+      customerRating: Number(u.rating ?? u.customerRating ?? 4.6),
+      slaBreachesMonth: Number(u.slaBreachesMonth ?? 0),
+      status: u.isAvailable === false ? 'Off Shift' : 'On Duty',
+    };
+  });
+  return { success: true, message: res.message, data: mapped };
+}
+
+function mapServiceCategory(raw: string): ServiceCategory {
+  const lower = String(raw || '').toLowerCase();
+  const exact = SERVICE_CATEGORIES.find(c => c.toLowerCase() === lower);
+  if (exact) return exact;
+  if (lower.includes('wash') || lower.includes('clean')) return 'Wash & Express Care';
+  if (lower.includes('ac') || lower.includes('electr') || lower.includes('diag')) return 'AC, Electrical & Diagnostics';
+  if (lower.includes('wheel') || lower.includes('tyre') || lower.includes('align')) return 'Wheels & Tyres';
+  if (lower.includes('detail') || lower.includes('polish') || lower.includes('ppf')) return 'Detailing & Body Protection';
+  return 'Periodic & Mechanical';
+}
+
+export async function fetchLiveServices(): Promise<ApiResult<GarageService[]>> {
+  const res = await apiRequest<any[]>('/services/admin');
+  if (!res.success || !Array.isArray(res.data)) {
+    return { ...res, data: [] };
+  }
+  const mapped: GarageService[] = res.data.map((s: any) => {
+    const fr = s.franchiseId && typeof s.franchiseId === 'object' ? s.franchiseId : null;
+    const modeRaw = String(s.serviceMode || s.deliveryMode || 'both').toLowerCase();
+    return {
+      id: String(s._id || s.id),
+      code: String(s.code || s.serviceCode || `SRV-${String(s._id || '').slice(-4).toUpperCase()}`),
+      name: String(s.serviceName || s.name || 'Service'),
+      category: mapServiceCategory(s.category),
+      description: String(s.description || ''),
+      isBasicGarageService: Boolean(s.isBasicGarageService),
+      deliveryMode: modeRaw === 'garage' || modeRaw === 'doorstep' ? modeRaw : 'both',
+      standardPrice: Number(s.price ?? s.standardPrice ?? 0),
+      estimatedDurationMins: Number(s.durationMins ?? s.estimatedDurationMins ?? 60),
+      warrantyDays: Number(s.warrantyDays ?? 30),
+      franchiseIds: fr?._id ? [String(fr._id)] : s.franchiseId ? [String(s.franchiseId)] : [],
+    };
+  });
+  return { success: true, message: res.message, data: mapped };
+}
+
+export async function fetchLiveQueriesFromBookings(): Promise<ApiResult<CustomerQuery[]>> {
+  const res = await apiRequest<any>('/bookings');
+  const rawBookings = Array.isArray(res.data)
+    ? res.data
+    : Array.isArray(res.data?.bookings)
+    ? res.data.bookings
+    : null;
+  const topEstimates = Array.isArray(res.data?.estimates) ? res.data.estimates : [];
+  if (!res.success || !rawBookings) {
+    return { ...res, data: [] };
+  }
+  const queries: CustomerQuery[] = [];
+  for (const b of rawBookings) {
+    const hasOpenQuery = Boolean(b.customerQuery?.hasOpenQuery);
+    const linkedEsts = topEstimates.filter((e: any) => String(e?.bookingId?._id || e?.bookingId || '') === String(b._id));
+    const estList = Array.isArray(b.estimates) && b.estimates.length > 0 ? b.estimates : linkedEsts;
+    if (!hasOpenQuery && estList.length === 0) continue;
+    const customerObj = b.customerId && typeof b.customerId === 'object' ? b.customerId : null;
+    const franchiseObj = b.franchiseId && typeof b.franchiseId === 'object' ? b.franchiseId : null;
+    const techObj = b.assignedTechId && typeof b.assignedTechId === 'object' ? b.assignedTechId : null;
+    const vSnap = b.vehicleSnapshot && typeof b.vehicleSnapshot === 'object' ? b.vehicleSnapshot : null;
+    const latestEst = estList[estList.length - 1];
+    const decision = String(latestEst?.customerDecision || latestEst?.status || '').toLowerCase();
+    const qStatus: CustomerQuery['status'] =
+      decision === 'approved'
+        ? 'approved'
+        : decision === 'declined' || decision === 'rejected'
+        ? 'declined'
+        : b.customerQuery?.supervisorReply
+        ? 'follow_up_sent'
+        : 'pending_customer';
+    queries.push({
+      id: String(latestEst?._id || `qry-${b._id}`),
+      bookingId: String(b._id),
+      bookingCode: String(b.bookingCode || `FIC-${String(b._id || '').slice(-4).toUpperCase()}`),
+      customerName: String(customerObj?.name || 'Customer'),
+      customerPhone: String(customerObj?.phone || ''),
+      vehicleReg: String(vSnap?.registrationNumber || '—'),
+      vehicleModel: String([vSnap?.make, vSnap?.model].filter(Boolean).join(' ') || 'Vehicle'),
+      franchiseName: String(franchiseObj?.garageName || franchiseObj?.workshopName || 'Service Hub'),
+      technicianName: String(techObj?.name || 'Technician'),
+      originalAmount: Number(b.price ?? 0),
+      extraItems: estList.map((e: any, idx: number) => ({
+        id: String(e._id || `est-${b._id}-${idx}`),
+        partOrService: String(e.title || e.description || e.lineItems?.[0]?.description || 'Additional Work'),
+        reason: String(e.reason || e.notes || 'Inspection finding'),
+        amount: Number(e.totalAmount ?? e.amount ?? 0),
+      })),
+      status: qStatus,
+      priority: hasOpenQuery ? 'high' : 'medium',
+      raisedAt: b.customerQuery?.raisedAt
+        ? new Date(b.customerQuery.raisedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+        : 'Today',
+      technicianFinding: String(
+        b.customerQuery?.message || b.customerQuery?.query || latestEst?.description || 'Awaiting supervisor follow-up',
+      ),
+      followUpNotes: b.customerQuery?.supervisorReply
+        ? [
+            {
+              id: `note-${b._id}`,
+              channel: 'System',
+              note: String(b.customerQuery.supervisorReply),
+              timestamp: 'Synced',
+            },
+          ]
+        : [],
+    });
+  }
+  return { success: true, message: res.message, data: queries };
+}
+
+export async function fetchLiveNotifications(): Promise<ApiResult<NotificationItem[]>> {
+  const res = await apiRequest<any>('/notifications');
+  const rawItems = Array.isArray(res.data?.items)
+    ? res.data.items
+    : Array.isArray(res.data)
+    ? res.data
+    : null;
+  if (!res.success || !rawItems) {
+    return { ...res, data: [] };
+  }
+  const mapped: NotificationItem[] = rawItems.map((n: any) => ({
     id: String(n._id || n.id),
     title: String(n.title || 'Update'),
     detail: String(n.message || n.body || ''),
     time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Now',
-    severity: n.priority === 'high' ? 'critical' : n.priority === 'medium' ? 'warning' : 'info',
-    targetTab: mapTargetTab(n.type || n.title),
+    severity: n.priority === 'urgent' || n.priority === 'high' ? 'critical' : n.priority === 'medium' ? 'warning' : 'info',
+    targetTab: mapTargetTab(n.category || n.type || n.title),
     read: Boolean(n.isRead ?? n.read),
   }));
   return { success: true, message: res.message, data: mapped };

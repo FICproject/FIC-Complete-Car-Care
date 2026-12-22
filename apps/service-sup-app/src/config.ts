@@ -17,3 +17,8 @@ export function getApiBaseUrl(): string {
 }
 
 export const API_BASE_URL = getApiBaseUrl();
+
+export function getWsBaseUrl(): string {
+  const base = API_BASE_URL.replace(/\/api\/v1\/?$/i, '');
+  return base.replace(/^http/i, 'ws') + '/ws';
+}

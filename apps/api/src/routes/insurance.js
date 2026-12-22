@@ -828,6 +828,11 @@ router.post('/insurance/admin-reports', authorizeRoles('insurance_sup'), async (
       supervisorId: req.user._id,
       status: 'submitted',
     });
+    emitRealtimeEvent({
+      event: 'insurance:updated',
+      data: { action: 'report_created', report },
+      roles: ['admin', 'insurance_sup'],
+    });
     return ok(res, 'Insurance report submitted to Main Admin', report, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -852,6 +857,12 @@ router.patch('/insurance/applications/:id', authorizeRoles('insurance_sup', 'adm
       { new: true }
     );
     if (!updated) return fail(res, 'Application not found', 404);
+    emitRealtimeEvent({
+      event: 'insurance:updated',
+      data: { action: 'application_updated', application: updated },
+      userIds: [updated.customerId].filter(Boolean),
+      roles: ['admin', 'insurance_sup'],
+    });
     return ok(res, 'Application updated', updated);
   } catch (err) {
     return fail(res, err.message, 500);

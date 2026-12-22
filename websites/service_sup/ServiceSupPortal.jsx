@@ -28,7 +28,7 @@ import {
   ClipboardList,
   MapPin,
 } from 'lucide-react';
-import { api, DashboardLayout, StatusBadge, UserProfilePanel } from '@cccp/shared-ui';
+import { api, DashboardLayout, StatusBadge, UserProfilePanel, portalRealtime } from '@cccp/shared-ui';
 import { MembershipAdminPanel } from '../admin/src/pages/MembershipAdminPanel.jsx';
 import { ServicesListingView } from './ServicesListingView';
 import {
@@ -181,6 +181,46 @@ export function ServiceSupPortal() {
 
   useEffect(() => {
     loadData();
+    let refreshTimer = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        loadData();
+      }, 450);
+    };
+    const events = [
+      'booking:created',
+      'booking:updated',
+      'booking:accepted',
+      'booking:rejected',
+      'job:accepted',
+      'job:started',
+      'job:completed',
+      'job:cancelled',
+      'estimate:created',
+      'estimate:updated',
+      'emergency:created',
+      'emergency:updated',
+      'service:updated',
+      'franchise:updated',
+      'center:updated',
+      'technician:updated',
+      'inventory:updated',
+      'order:created',
+      'order:updated',
+      'payment:updated',
+      'payment:completed',
+      'report:updated',
+      'notification:created',
+    ];
+    const unsubs = events.map((ev) => portalRealtime.subscribe(ev, scheduleRefresh));
+    const unsubResync = portalRealtime.onResync(scheduleRefresh);
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      unsubs.forEach((fn) => fn());
+      unsubResync();
+    };
   }, []);
 
   const notify = (text) => {

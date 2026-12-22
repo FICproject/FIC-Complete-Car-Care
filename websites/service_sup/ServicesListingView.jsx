@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from '@cccp/shared-ui';
+import { api, portalRealtime } from '@cccp/shared-ui';
 import {
   AlertCircle,
   CheckCircle2,
@@ -55,6 +55,12 @@ export function ServicesListingView() {
 
   useEffect(() => {
     loadServices();
+    const unsubSvc = portalRealtime.subscribe('service:updated', loadServices);
+    const unsubResync = portalRealtime.onResync(loadServices);
+    return () => {
+      unsubSvc();
+      unsubResync();
+    };
   }, [loadServices]);
 
   const categories = useMemo(() => {

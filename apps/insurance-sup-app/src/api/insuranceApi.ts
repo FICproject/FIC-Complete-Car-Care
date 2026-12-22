@@ -159,52 +159,72 @@ export async function resetSampleOperationsData(): Promise<{
 async function requestJson<T>(
   path: string,
   options: RequestInit = {},
-  timeoutMs = 10000,
+  timeoutMs = 20000,
+  retries = 1,
 ): Promise<ApiResult<T>> {
   const token = await getToken();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const isTransient = (s: number) => s === 502 || s === 503 || s === 504;
 
-  try {
-    const response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers || {}),
-      },
-    });
-    clearTimeout(timer);
-    const json = await response.json().catch(() => null);
-    if (!response.ok) {
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(options.headers || {}),
+        },
+      });
+      clearTimeout(timer);
+      const json = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (isTransient(response.status) && attempt < retries) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          continue;
+        }
+        return {
+          success: false,
+          status: response.status,
+          message: json?.message || `Request failed (${response.status})`,
+          data: null as unknown as T,
+          offline: false,
+        };
+      }
       return {
-        success: false,
+        success: json?.success ?? true,
         status: response.status,
-        message: json?.message || `Request failed (${response.status})`,
-        data: null as unknown as T,
+        message: json?.message || 'OK',
+        data: (json?.data ?? json) as T,
         offline: false,
       };
-    }
-    return {
-      success: json?.success ?? true,
-      status: response.status,
-      message: json?.message || 'OK',
-      data: (json?.data ?? json) as T,
-      offline: false,
-    };
-  } catch (err: any) {
-    clearTimeout(timer);
-    return {
-      success: false,
-      message:
-        err?.name === 'AbortError'
+    } catch (err: any) {
+      clearTimeout(timer);
+      const isAbort = err?.name === 'AbortError';
+      if (isAbort && attempt < retries) {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        continue;
+      }
+      return {
+        success: false,
+        message: isAbort
           ? 'Network timeout. Check your connection and try again.'
           : 'Unable to reach the server. Check your internet connection.',
-      data: null as unknown as T,
-      offline: true,
-    };
+        data: null as unknown as T,
+        offline: true,
+      };
+    }
   }
+
+  return {
+    success: false,
+    message: 'Unable to reach the server. Check your internet connection.',
+    data: null as unknown as T,
+    offline: true,
+  };
 }
 
 function normalizeLead(raw: any): InsuranceLead {
@@ -736,30 +756,45 @@ export async function downloadPolicyDocument(
 }
 
 export async function fetchDailyReports(): Promise<ApiResult<DailyReport[]>> {
-  const res = await requestJson<any>('/insurance/daily-reports');
-  if (res.success && Array.isArray(res.data)) {
-    const list = res.data.map(normalizeDailyReport);
-    await saveLocalCollection('reports', list);
-    return { success: true, message: res.message, data: list, offline: false };
+  const [dailyRes, adminRes] = await Promise.all([
+    requestJson<any>('/insurance/daily-reports'),
+    requestJson<any>('/insurance/admin-reports'),
+  ]);
+
+  const dailyOk = dailyRes.success && Array.isArray(dailyRes.data);
+  const adminOk = adminRes.success && Array.isArray(adminRes.data);
+
+  if (dailyOk || adminOk) {
+    const seen = new Set<string>();
+    const combined = [
+      ...(dailyOk ? dailyRes.data : []),
+      ...(adminOk ? adminRes.data : []),
+    ]
+      .map(normalizeDailyReport)
+      .filter(r => {
+        if (seen.has(r.id)) return false;
+        seen.add(r.id);
+        return true;
+      })
+      .sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
+
+    await saveLocalCollection('reports', combined);
+    return { success: true, message: 'Reports synced.', data: combined, offline: false };
   }
 
-  // Fallback to legacy admin-reports route only if daily-reports returned 404
-  if (res.status === 404) {
-    const legacy = await requestJson<any>('/insurance/admin-reports');
-    if (legacy.success && Array.isArray(legacy.data)) {
-      const list = legacy.data.map(normalizeDailyReport);
-      await saveLocalCollection('reports', list);
-      return { success: true, message: legacy.message, data: list, offline: false };
-    }
-  }
-
-  if (res.offline) {
+  if (dailyRes.offline && adminRes.offline) {
     const cached = await loadLocalCollection<DailyReport[]>('reports', SEED_REPORTS);
-    return { success: false, offline: true, message: res.message, data: cached };
+    return { success: false, offline: true, message: dailyRes.message, data: cached };
   }
 
   const cached = await loadLocalCollection<DailyReport[]>('reports', []);
-  return { success: false, status: res.status, offline: false, message: res.message, data: cached };
+  return {
+    success: false,
+    status: dailyRes.status || adminRes.status,
+    offline: false,
+    message: dailyRes.message || adminRes.message,
+    data: cached,
+  };
 }
 
 export async function fetchDailyReportMetrics(

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import { portalRealtime } from '../lib/realtime';
 
 const AuthContext = createContext(null);
 
@@ -24,6 +25,7 @@ export function AuthProvider({ children }) {
     setUser(data.user);
     setFranchise(data.franchise || null);
     setKycStatus(data.kycStatus || 'verified');
+    if (data.token) portalRealtime.updateToken(data.token);
   };
 
   const login = async (identifier, password) => {
@@ -45,6 +47,7 @@ export function AuthProvider({ children }) {
     setUser(null);
     setFranchise(null);
     setKycStatus('verified');
+    portalRealtime.disconnect();
   };
 
   const refreshProfile = async () => {
@@ -65,6 +68,8 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     refreshProfile();
+    const token = localStorage.getItem('fic_token');
+    if (token) portalRealtime.connect(token);
   }, []);
 
   return (

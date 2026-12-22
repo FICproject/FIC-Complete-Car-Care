@@ -1516,6 +1516,11 @@ router.post('/reports', authorizeRoles('service_sup'), async (req, res) => {
       submittedBy: req.user._id,
       supervisorRole: 'service_sup',
     });
+    emitRealtimeEvent({
+      event: 'report:updated',
+      data: { action: 'created', report },
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Escalation reported to Main Admin', report, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1530,6 +1535,11 @@ router.patch('/reports/:id', authorizeRoles('admin'), async (req, res) => {
       { status: status || 'resolved', adminDirective, resolvedAt: new Date() },
       { new: true }
     );
+    emitRealtimeEvent({
+      event: 'report:updated',
+      data: { action: 'resolved', report: updated },
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Escalation resolved', updated);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1555,6 +1565,13 @@ router.patch('/bookings/:id/delay-update', authorizeRoles('service_sup'), async 
       };
     }
     await booking.save();
+    emitRealtimeEvent({
+      event: 'booking:updated',
+      data: booking,
+      userIds: [booking.customerId, booking.assignedTechId].filter(Boolean),
+      franchiseIds: [booking.franchiseId].filter(Boolean),
+      roles: ['admin', 'service_sup'],
+    });
     return ok(res, 'Delay reason and customer update saved', booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1642,6 +1659,11 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
       nextShiftHandover: nextShiftHandover || '',
       supervisorNotes: combinedNotes,
       status: 'submitted',
+    });
+    emitRealtimeEvent({
+      event: 'report:updated',
+      data: { action: 'daily_report_created', report },
+      roles: ['admin', 'service_sup'],
     });
     return ok(res, 'Daily work & revenue report submitted to Main Admin', report, 201);
   } catch (err) {

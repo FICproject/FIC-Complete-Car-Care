@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { RefreshCw, Plus, ShieldAlert, BarChart3, ArrowUpRight, ClipboardList, FileCheck2, Clock, Car, Wallet } from 'lucide-react';
-import { api, useTheme } from '@cccp/shared-ui';
+import { api, useTheme, portalRealtime } from '@cccp/shared-ui';
 import {
   clampStr,
   getTodayISO,
@@ -297,76 +297,117 @@ export function InsuranceWorkspace({
     if (!profile) return;
     setSyncing(true);
     try {
-      const [leadsRes, reportsRes] = await Promise.all([
-        api.get('/insurance/leads').catch(() => ({ data: [] })),
-        api.get('/insurance/admin-reports').catch(() => ({ data: [] })),
+      const [leadsRes, adminReportsRes, dailyReportsRes] = await Promise.all([
+        api.get('/insurance/leads').catch(() => null),
+        api.get('/insurance/admin-reports').catch(() => null),
+        api.get('/insurance/daily-reports').catch(() => null),
       ]);
 
-      const rawLeads = Array.isArray(leadsRes?.data) ? leadsRes.data : [];
+      const leadsOk = leadsRes && Array.isArray(leadsRes?.data);
+      const adminReportsOk = adminReportsRes && Array.isArray(adminReportsRes?.data);
+      const dailyReportsOk = dailyReportsRes && Array.isArray(dailyReportsRes?.data);
+      if (!leadsOk && !adminReportsOk && !dailyReportsOk) return;
+
+      const rawLeads = leadsOk ? leadsRes.data : [];
       const normalized = rawLeads.map((r: any) => normalizeServerLead(r, profile.uid));
 
-      if (normalized.length > 0) {
-        const serverLeads = normalized.map((n) => n.lead);
-        const serverRefs = normalized.map((n) => n.referral).filter(Boolean) as ReferralRewardLedger[];
-        const serverPolicies = normalized.map((n) => n.policy).filter(Boolean) as IssuedPolicy[];
-        const rawReports = Array.isArray(reportsRes?.data) ? reportsRes.data : [];
+      const rawReports = [
+        ...(adminReportsOk ? adminReportsRes.data : []),
+        ...(dailyReportsOk ? dailyReportsRes.data : []),
+      ];
 
-        setStore((prev) => {
-          const existingPolicyNos = new Set(serverPolicies.map((p) => p.policyNumber));
-          const mergedPolicies = [
-            ...serverPolicies,
-            ...prev.policies.filter((p) => !existingPolicyNos.has(p.policyNumber)),
-          ];
-          const serverReportIds = new Set(rawReports.map((r: any) => String(r._id || r.id)));
-          const mergedReports = [
-            ...rawReports.map((r: any) => ({
-              id: String(r._id || r.id || makeId('rep')),
-              ownerId: profile.uid,
-              reportDate: r.reportDate || getTodayISO(),
-              reportPeriod: r.reportPeriod || 'daily',
-              shiftSlot: r.shiftSlot || 'Full Day (09:30–18:30)',
-              hubZone: r.hubZone || 'Bengaluru Metro',
-              deskHealth: r.deskHealth || 'on_track',
-              supervisorName: r.supervisorName || profile.displayName,
-              leadsHandled: Number(r.leadsHandled || 0),
-              otpCallsCompleted: Number(r.otpCallsCompleted || 0),
-              quotesShared: Number(r.quotesShared || 0),
-              policiesIssued: Number(r.policiesIssued || 0),
-              claimsAssisted: Number(r.claimsAssisted || 0),
-              cashlessClaims: Number(r.cashlessClaims || 0),
-              reimbursementClaims: Number(r.reimbursementClaims || 0),
-              serviceCrossLeadsContacted: Number(r.serviceCrossLeadsContacted || 0),
-              lapsedInspectionsPending: Number(r.lapsedInspectionsPending || 0),
-              renewalsExpiring7Days: Number(r.renewalsExpiring7Days || 0),
-              totalPremium: Number(r.totalPremium || 0),
-              totalFicEarnings: Number(r.totalFicEarnings || 0),
-              referralRewardsCredited: Number(r.referralRewardsCredited || 0),
-              netFicEarnings: Number(r.netFicEarnings || 0),
-              topPartnerInsurer: r.topPartnerInsurer || 'ACKO',
-              bottleneckTags: Array.isArray(r.bottleneckTags) ? r.bottleneckTags : [],
-              highlights: r.highlights || '',
-              adminActionRequired: r.adminActionRequired || '',
-              urgentAdminReview: Boolean(r.urgentAdminReview),
-              nextDayPlan: r.nextDayPlan || '',
-              remarks: r.remarks || '',
-              submittedStatus: r.submittedStatus || 'submitted',
-              createdAt: r.createdAt || new Date().toISOString(),
-              updatedAt: r.updatedAt || new Date().toISOString(),
-            })),
-            ...prev.reports.filter((r) => !serverReportIds.has(r.id)),
-          ];
+      setStore((prev) => {
+        const nextLeads = leadsOk ? normalized.map((n) => n.lead) : prev.leads;
+        const nextRefs = leadsOk
+          ? (normalized.map((n) => n.referral).filter(Boolean) as ReferralRewardLedger[])
+          : prev.referrals;
+        const serverPolicies = leadsOk
+          ? (normalized.map((n) => n.policy).filter(Boolean) as IssuedPolicy[])
+          : [];
+        const existingPolicyNos = new Set(serverPolicies.map((p) => p.policyNumber));
+        const mergedPolicies = leadsOk
+          ? [
+              ...serverPolicies,
+              ...prev.policies.filter((p) => !existingPolicyNos.has(p.policyNumber)),
+            ]
+          : prev.policies;
 
-          const next: PortalDataStore = {
-            ...prev,
-            leads: serverLeads,
-            referrals: serverRefs,
-            policies: mergedPolicies,
-            reports: mergedReports,
-          };
-          savePortalStore(next);
-          return next;
-        });
-      }
+        const seenReportKeys = new Set<string>();
+        const mappedServerReports = rawReports
+          .map((r: any) => ({
+            id: String(r._id || r.id || makeId('rep')),
+            ownerId: profile.uid,
+            reportDate: r.reportDate || getTodayISO(),
+            reportPeriod: r.reportPeriod || 'daily',
+            shiftSlot: r.shiftSlot || 'Full Day (09:30–18:30)',
+            hubZone: r.hubZone || 'Bengaluru Metro',
+            deskHealth:
+              r.deskHealth ||
+              (String(r.deskStatus || '').toLowerCase() === 'urgent'
+                ? 'critical'
+                : String(r.deskStatus || '').toLowerCase().includes('attention')
+                ? 'attention'
+                : 'on_track'),
+            supervisorName: r.supervisorName || profile.displayName,
+            leadsHandled: Number(r.leadsHandled ?? r.metrics?.leadsHandled ?? 0),
+            otpCallsCompleted: Number(r.otpCallsCompleted ?? r.metrics?.otpCallsCompleted ?? 0),
+            quotesShared: Number(r.quotesShared ?? r.metrics?.quotesShared ?? 0),
+            policiesIssued: Number(r.policiesIssued ?? r.metrics?.policiesIssued ?? 0),
+            claimsAssisted: Number(r.claimsAssisted ?? r.metrics?.claimsAssisted ?? 0),
+            cashlessClaims: Number(r.cashlessClaims ?? r.metrics?.cashlessClaims ?? 0),
+            reimbursementClaims: Number(r.reimbursementClaims ?? r.metrics?.reimbursementClaims ?? 0),
+            serviceCrossLeadsContacted: Number(
+              r.serviceCrossLeadsContacted ?? r.metrics?.serviceCrossLeadsContacted ?? 0
+            ),
+            lapsedInspectionsPending: Number(
+              r.lapsedInspectionsPending ?? r.metrics?.lapsedInspectionsPending ?? 0
+            ),
+            renewalsExpiring7Days: Number(
+              r.renewalsExpiring7Days ?? r.metrics?.renewalsExpiring7Days ?? 0
+            ),
+            totalPremium: Number(r.totalPremium ?? r.metrics?.totalPremium ?? 0),
+            totalFicEarnings: Number(r.totalFicEarnings ?? r.metrics?.totalFicEarnings ?? 0),
+            referralRewardsCredited: Number(
+              r.referralRewardsCredited ?? r.metrics?.referralRewardsCredited ?? 0
+            ),
+            netFicEarnings: Number(r.netFicEarnings ?? r.metrics?.netFicEarnings ?? 0),
+            topPartnerInsurer: r.topPartnerInsurer || 'ACKO',
+            bottleneckTags: Array.isArray(r.bottleneckTags) ? r.bottleneckTags : [],
+            highlights: r.highlights || r.dailySummary || r.summary || '',
+            adminActionRequired: r.adminActionRequired || r.issuesNeeded || r.issuesFlagged || '',
+            urgentAdminReview: Boolean(
+              r.urgentAdminReview || String(r.deskStatus || '').toLowerCase() === 'urgent'
+            ),
+            nextDayPlan: r.nextDayPlan || '',
+            remarks: r.remarks || '',
+            submittedStatus: r.submittedStatus || r.status || 'submitted',
+            createdAt: r.createdAt || new Date().toISOString(),
+            updatedAt: r.updatedAt || new Date().toISOString(),
+          }))
+          .filter((r) => {
+            if (seenReportKeys.has(r.id)) return false;
+            seenReportKeys.add(r.id);
+            return true;
+          });
+
+        const mergedReports =
+          adminReportsOk || dailyReportsOk
+            ? [
+                ...mappedServerReports,
+                ...prev.reports.filter((r) => !seenReportKeys.has(r.id)),
+              ]
+            : prev.reports;
+
+        const next: PortalDataStore = {
+          ...prev,
+          leads: nextLeads,
+          referrals: nextRefs,
+          policies: mergedPolicies,
+          reports: mergedReports,
+        };
+        savePortalStore(next);
+        return next;
+      });
     } finally {
       setSyncing(false);
     }
@@ -374,6 +415,29 @@ export function InsuranceWorkspace({
 
   useEffect(() => {
     syncFromBackend();
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        syncFromBackend();
+      }, 450);
+    };
+    const events = [
+      'insurance:updated',
+      'booking:updated',
+      'payment:completed',
+      'payment:updated',
+      'payout:updated',
+      'notification:created',
+    ];
+    const unsubs = events.map((ev) => portalRealtime.subscribe(ev, scheduleRefresh));
+    const unsubResync = portalRealtime.onResync(scheduleRefresh);
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      unsubs.forEach((fn) => fn());
+      unsubResync();
+    };
   }, [syncFromBackend]);
 
   useEffect(() => {

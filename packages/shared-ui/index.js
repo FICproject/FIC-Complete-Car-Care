@@ -7,3 +7,4 @@ export { UserProfile, UserProfilePanel } from './src/pages/UserProfile.jsx';
 export { ThemeToggle, useTheme } from './src/components/ThemeToggle.jsx';
 export { AutoHideScrollbar } from './src/components/AutoHideScrollbar.jsx';
 export { initTheme, applyTheme, getStoredTheme } from './src/lib/theme.js';
+export { portalRealtime } from './src/lib/realtime.js';
