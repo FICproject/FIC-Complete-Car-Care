@@ -1,633 +1,2219 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
-  Image,
+  BackHandler,
+  Clipboard,
+  Linking,
   Modal,
+  Platform,
+  RefreshControl,
   SafeAreaView,
   ScrollView,
   StatusBar,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
-
-import LoginScreen from './screens/LoginScreen';
-import DashboardScreen from './screens/DashboardScreen';
-import { COLORS } from './theme/tokens';
 import {
+  AlertTriangle,
+  BarChart3,
+  Bell,
   Calculator,
   Car,
+  Check,
+  CheckCircle2,
   ClipboardList,
   Clock,
-  FileBarChart2,
+  Copy,
   FileCheck2,
-  Handshake,
-  Home,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
-  ShieldAlert,
+  MessageCircle,
+  Moon,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Shield,
+  Sun,
+  Trash2,
+  Upload,
+  UserCircle,
   Users,
   X,
 } from 'lucide-react-native';
+import {
+  clearSession,
+  createLead,
+  fetchDailyReports,
+  fetchLeads,
+  fetchNotifications,
+  loadSession,
+  submitDailyReport,
+  updateLead,
+  uploadPolicyDocument,
+} from './api/insuranceApi';
+import {
+  SEED_CLAIMS,
+  SEED_GARAGE_LEADS,
+  SEED_PROFILE,
+  SEED_REFERRALS,
+} from './data/seedData';
+import { LoginScreen } from './screens/LoginScreen';
+import { darkTheme, formatINR, lightTheme } from './theme/tokens';
+import {
+  ADD_ONS,
+  CLAIM_STAGES,
+  ClaimStage,
+  ClaimType,
+  DailyReport,
+  DeskHealth,
+  DeskNotification,
+  FuelType,
+  GarageCrossLead,
+  INSPECTION_STATUSES,
+  InspectionStatus,
+  InsuranceClaim,
+  InsuranceLead,
+  LeadStage,
+  PARTNER_INSURERS,
+  PLAN_TYPES,
+  PlanType,
+  PolicyType,
+  STAGE_META,
+  STAGE_ORDER,
+  ScreenKey,
+  SharedVia,
+  StaffReferral,
+  SupervisorProfile,
+  getDaysUntil,
+} from './types/insurance';
 
-type TabId =
-  | 'dashboard'
-  | 'leads'
-  | 'vault'
-  | 'renewals'
-  | 'claims'
-  | 'referrals'
-  | 'cross_leads'
-  | 'partners'
-  | 'advisor'
-  | 'reports';
+const SCREEN_META: Record<ScreenKey, { title: string; subtitle: string }> = {
+  overview: { title: 'Dashboard', subtitle: 'Live Insurance Desk' },
+  leads: { title: 'Insurance Leads', subtitle: 'Queue & Workspace' },
+  policies: { title: 'Issued Policies', subtitle: 'Active Car Policies' },
+  renewals: { title: 'Renewals', subtitle: 'Expiring & Lapsed' },
+  claims: { title: 'Claims', subtitle: 'Assistance Desk' },
+  referrals: { title: 'Staff Referrals', subtitle: 'Technician Rewards' },
+  'service-leads': { title: 'Garage Leads', subtitle: 'Workshop Cross-Leads' },
+  advisor: { title: 'Price Calculator', subtitle: 'IDV & Premium Estimator' },
+  reports: { title: 'Daily Reports', subtitle: 'Admin Sync & Metrics' },
+  profile: { title: 'My Profile', subtitle: 'Supervisor Account' },
+};
 
-const ALL_TABS: { id: TabId; label: string; icon: typeof Home; section: string }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'OVERVIEW' },
-  { id: 'leads', label: 'Insurance Leads', icon: ClipboardList, section: 'POLICIES' },
-  { id: 'vault', label: 'Issued Policies', icon: FileCheck2, section: 'POLICIES' },
-  { id: 'renewals', label: 'Renewals', icon: Clock, section: 'POLICIES' },
-  { id: 'claims', label: 'Claims', icon: ShieldAlert, section: 'OPERATIONS' },
-  { id: 'referrals', label: 'Staff Referrals', icon: Users, section: 'OPERATIONS' },
-  { id: 'cross_leads', label: 'Garage Leads', icon: Car, section: 'OPERATIONS' },
-  { id: 'partners', label: 'Partners', icon: Handshake, section: 'OPERATIONS' },
-  { id: 'advisor', label: 'Price Calculator', icon: Calculator, section: 'TOOLS & REPORTS' },
-  { id: 'reports', label: 'Daily Reports', icon: FileBarChart2, section: 'TOOLS & REPORTS' },
+const DRAWER_SECTIONS: { heading: string; items: { key: ScreenKey; label: string; icon: any }[] }[] = [
+  {
+    heading: 'Overview',
+    items: [{ key: 'overview', label: 'Dashboard', icon: LayoutDashboard }],
+  },
+  {
+    heading: 'Policies',
+    items: [
+      { key: 'leads', label: 'Insurance Leads', icon: ClipboardList },
+      { key: 'policies', label: 'Issued Policies', icon: FileCheck2 },
+      { key: 'renewals', label: 'Renewals', icon: Clock },
+    ],
+  },
+  {
+    heading: 'Claims & Referrals',
+    items: [
+      { key: 'claims', label: 'Claims', icon: Shield },
+      { key: 'referrals', label: 'Staff Referrals', icon: Users },
+      { key: 'service-leads', label: 'Garage Leads', icon: Car },
+    ],
+  },
+  {
+    heading: 'Tools & Reports',
+    items: [
+      { key: 'advisor', label: 'Price Calculator', icon: Calculator },
+      { key: 'reports', label: 'Daily Reports', icon: BarChart3 },
+    ],
+  },
+  {
+    heading: 'Account',
+    items: [{ key: 'profile', label: 'My Profile', icon: UserCircle }],
+  },
 ];
 
-const BOTTOM_TABS: { id: TabId; label: string; icon: typeof Home }[] = [
-  { id: 'dashboard', label: 'Home', icon: Home },
-  { id: 'vault', label: 'Vault', icon: FileCheck2 },
-  { id: 'claims', label: 'Claims', icon: ShieldAlert },
-  { id: 'referrals', label: 'Referrals', icon: Users },
-  { id: 'advisor', label: 'IDV Tool', icon: Calculator },
+const OTP_CHECKLIST = [
+  'Greet customer',
+  'Inform about OTP',
+  'Confirm plan & price',
+  'Entered in insurer app',
 ];
 
-const INITIAL_LEADS = [
-  { id: 'INS-490', customer: 'Karthik Subramanian', phone: '9845123409', reg: 'KA-03-MN-4410', car: 'Hyundai Creta SX 1.5 IVT', fuel: 'Petrol', year: 2023, policyType: 'Renewal', ncb: 25, expiry: '14 Dec 2026', stage: 'Call for OTP', app: 'ACKO', plan: 'Zero-Dep', quote: 16480, idv: 1185000, source: 'Technician Referral', tech: 'Rajesh Kumar', garage: 'AutoCare Hub', reward: 500, otpCalls: 1 },
-  { id: 'INS-491', customer: 'Meera Deshmukh', phone: '9900245811', reg: 'KA-05-JK-8821', car: 'Honda City VX CVT', fuel: 'Petrol', year: 2020, policyType: 'Expired', ncb: 0, expiry: '20 Aug 2026', stage: 'Filling in App', app: 'ICICI Lombard', plan: 'Comprehensive', quote: 13920, idv: 790000, source: 'Website Quote Form', tech: '', garage: '', reward: 0, otpCalls: 2 },
-  { id: 'INS-492', customer: 'Vikramjit Singh', phone: '9611420987', reg: 'KA-04-NH-1904', car: 'Mahindra XUV700 AX7', fuel: 'Diesel', year: 2024, policyType: 'Renewal', ncb: 20, expiry: '10 Dec 2026', stage: 'Call for OTP', app: 'Bajaj Allianz', plan: 'Zero-Dep', quote: 24900, idv: 1840000, source: 'Service-to-Insurance', tech: 'Manjunath R', garage: 'Apex Garage', reward: 400, otpCalls: 0 },
-  { id: 'INS-493', customer: 'Ananya Rao', phone: '9845778234', reg: 'KA-02-MG-5518', car: 'Kia Seltos HTX 1.5', fuel: 'Petrol', year: 2023, policyType: 'Renewal', ncb: 25, expiry: '02 Nov 2027', stage: 'Policy Issued', app: 'ACKO', plan: 'Zero-Dep', quote: 15840, idv: 1120000, source: 'Technician Referral', tech: 'Rajesh Kumar', garage: 'AutoCare Hub', reward: 500, otpCalls: 1, policyNo: 'ACKO-9928174' },
+const BOTTLENECK_TAGS = [
+  'Inspection Pending',
+  'OTP Delayed',
+  'Payment Pending',
+  'Insurer Portal Slow',
+  'Docs Incomplete',
 ];
 
-const INITIAL_CLAIMS = [
-  { id: 'CLM-201', customer: 'Suresh Iyer', reg: 'KA-01-AB-9921', type: 'Cashless', garage: 'AutoCare Hub', insurer: 'ICICI Lombard', status: 'Surveyor Assigned', docs: ['RC Copy', 'Driving Licence', 'Garage Estimate'] },
-  { id: 'CLM-202', customer: 'Divya Menon', reg: 'KA-05-CD-3312', type: 'Reimbursement', garage: 'Apex MotoSpa', insurer: 'HDFC ERGO', status: 'Docs Pending', docs: ['RC Copy', 'Repair Invoice'] },
-];
+const INITIAL_NEW_LEAD = {
+  customerName: '',
+  phone: '',
+  regNumber: '',
+  carMake: '',
+  carModel: '',
+  carVariant: '',
+  fuelType: 'Petrol' as FuelType,
+  regYear: '2023',
+  rtoCode: 'KA-01',
+  policyType: 'Renewal' as PolicyType,
+  previousExpiryDate: '2026-12-30',
+  claimMadeLastYear: false,
+  ncbPercent: '20',
+  source: 'Website Quote Form',
+  notes: '',
+};
 
-const SERVICE_CROSS_LEADS = [
-  { id: 'BK-1042', customer: 'Arjun Mehta', phone: '9880112233', reg: 'KA-01-MG-4410', car: 'Hyundai Creta', garage: 'AutoCare Hub', expiry: 'Expired 12d ago' },
-  { id: 'BK-1044', customer: 'Rohan Malhotra', phone: '9741088312', reg: 'KA-03-AB-1234', car: 'Tata Nexon XZ+', garage: 'Apex MotoSpa', expiry: 'Expires in 9d' },
-];
-
-const PARTNERS = [
-  { name: 'ACKO', sla: 'Instant Digital', commission: '12% - 15%', network: '240+ FIC Garages', bestFor: 'Zero-Dep & Express Renewals' },
-  { name: 'ICICI Lombard', sla: '15-20 mins', commission: '14% - 16%', network: '400+ Garages', bestFor: 'Comprehensive & RTI Cover' },
-  { name: 'HDFC ERGO', sla: '20-30 mins', commission: '13% - 15%', network: '380+ Garages', bestFor: 'Engine Protect & NCB Retention' },
-  { name: 'Bajaj Allianz', sla: '15-25 mins', commission: '12% - 14%', network: '350+ Garages', bestFor: '24x7 RSA & Cashless Claims' },
-];
+const INITIAL_NEW_CLAIM = {
+  customerName: '',
+  phone: '',
+  regNumber: '',
+  policyNumber: '',
+  insurer: 'ICICI Lombard',
+  claimType: 'Cashless' as ClaimType,
+  incidentDate: '2026-12-22',
+  workshop: 'FIC Hub Indiranagar',
+  estimatedAmount: '',
+  description: '',
+  stage: 'Intimated' as ClaimStage,
+};
 
 export default function App() {
-  const { width } = useWindowDimensions();
-  const isTablet = width >= 768;
+  const [isDark, setIsDark] = useState(false);
+  const theme = isDark ? darkTheme : lightTheme;
 
-  const [authUser, setAuthUser] = useState<{ name: string; email: string; role: string; demo?: boolean } | null>(null);
-  const [tab, setTab] = useState<TabId>('dashboard');
+  const [booting, setBooting] = useState(true);
+  const [token, setToken] = useState<string | null>(null);
+  const [profile, setProfile] = useState<SupervisorProfile>(SEED_PROFILE);
+  const [offlineMode, setOfflineMode] = useState(false);
+
+  const [activeScreen, setActiveScreen] = useState<ScreenKey>('overview');
+  const [history, setHistory] = useState<ScreenKey[]>([]);
+  const lastBackPressRef = useRef(0);
+
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [stageFilter, setStageFilter] = useState('All');
-  const [leads, setLeads] = useState(INITIAL_LEADS);
-  const [claims, setClaims] = useState(INITIAL_CLAIMS);
-  const [selectedLead, setSelectedLead] = useState<typeof INITIAL_LEADS[0] | null>(null);
-  const [drawerTab, setDrawerTab] = useState<'lookup' | 'otp' | 'issue'>('lookup');
-  const [exShowroom, setExShowroom] = useState('1200000');
-  const [ncbPct, setNcbPct] = useState(20);
-  const [reportNote, setReportNote] = useState('');
-  const [reports, setReports] = useState<{ id: string; date: string; issued: number; calls: number; note: string }[]>([]);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
+  const [notifModalOpen, setNotifModalOpen] = useState(false);
+  const [quickSearchQuery, setQuickSearchQuery] = useState('');
+
+  const [leads, setLeads] = useState<InsuranceLead[]>([]);
+  const [claims, setClaims] = useState<InsuranceClaim[]>(SEED_CLAIMS);
+  const [referrals] = useState<StaffReferral[]>(SEED_REFERRALS);
+  const [garageLeads, setGarageLeads] = useState<GarageCrossLead[]>(SEED_GARAGE_LEADS);
+  const [reports, setReports] = useState<DailyReport[]>([]);
+  const [notifications, setNotifications] = useState<DeskNotification[]>([]);
+
+  const [syncing, setSyncing] = useState(false);
+  const [toast, setToast] = useState('');
+
+  // Leads screen state
+  const [leadSearch, setLeadSearch] = useState('');
+  const [stageFilter, setStageFilter] = useState<'all' | LeadStage>('all');
+  const [leadsViewMode, setLeadsViewMode] = useState<'list' | 'board'>('list');
+
+  // Policies search
+  const [policySearch, setPolicySearch] = useState('');
+
+  // Lead workspace drawer
+  const [selectedLead, setSelectedLead] = useState<InsuranceLead | null>(null);
+  const [workspaceTab, setWorkspaceTab] = useState<'details' | 'quote' | 'otp' | 'issue'>('details');
+  const [otpChecks, setOtpChecks] = useState<boolean[]>([false, false, false, false]);
+  const [otpNoteDraft, setOtpNoteDraft] = useState('');
+  const [policyNoDraft, setPolicyNoDraft] = useState('');
+  const [earningsDraft, setEarningsDraft] = useState('');
+  const [nextExpiryDraft, setNextExpiryDraft] = useState('2027-12-22');
+  const [sharedViaDraft, setSharedViaDraft] = useState<SharedVia>('WhatsApp');
+  const [quoteInsurer, setQuoteInsurer] = useState(PARTNER_INSURERS[0]);
+  const [quotePlan, setQuotePlan] = useState<PlanType>('Zero-Dep');
+  const [quoteIdv, setQuoteIdv] = useState('850000');
+  const [quotePremium, setQuotePremium] = useState('');
+  const [quoteInspection, setQuoteInspection] = useState<InspectionStatus>('Not Required');
+  const [quoteAddOns, setQuoteAddOns] = useState<string[]>(['Zero Depreciation']);
+
+  // Modals
+  const [newLeadOpen, setNewLeadOpen] = useState(false);
+  const [newLeadForm, setNewLeadForm] = useState(INITIAL_NEW_LEAD);
+  const [newClaimOpen, setNewClaimOpen] = useState(false);
+  const [newClaimForm, setNewClaimForm] = useState(INITIAL_NEW_CLAIM);
+
+  // Price calculator state
+  const [calcValue, setCalcValue] = useState('900000');
+  const [calcAge, setCalcAge] = useState('2');
+  const [calcNcb, setCalcNcb] = useState('20');
+  const [calcAddOns, setCalcAddOns] = useState<string[]>(['Zero Depreciation', 'Roadside Assistance']);
+
+  // Daily report draft
+  const [deskHealth, setDeskHealth] = useState<DeskHealth>('On Track');
+  const [selectedBottlenecks, setSelectedBottlenecks] = useState<string[]>([]);
+  const [highlights, setHighlights] = useState('');
+  const [adminAction, setAdminAction] = useState('');
+  const [urgentReview, setUrgentReview] = useState(false);
+  const [nextDayPlan, setNextDayPlan] = useState('');
+  const [remarks, setRemarks] = useState('');
+  const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
+
+  // Profile edit state
+  const [editName, setEditName] = useState(SEED_PROFILE.displayName);
+  const [editPhone, setEditPhone] = useState(SEED_PROFILE.phone);
+  const [editHub, setEditHub] = useState(SEED_PROFILE.hubName);
+  const [editCode, setEditCode] = useState(SEED_PROFILE.employeeCode);
+  const [oldPass, setOldPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 2600);
+  }, []);
+
+  const syncAll = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const [leadsRes, reportsRes, notifRes] = await Promise.all([
+        fetchLeads(),
+        fetchDailyReports(),
+        fetchNotifications(),
+      ]);
+      setLeads(leadsRes.data);
+      setReports(reportsRes.data);
+      setNotifications(notifRes.data);
+      setOfflineMode(Boolean(leadsRes.offline));
+      showToast(leadsRes.offline ? 'Synced with local cache (offline).' : 'Live desk synced.');
+    } finally {
+      setSyncing(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    (async () => {
+      const session = await loadSession();
+      if (session.token && session.profile) {
+        setToken(session.token);
+        setProfile(session.profile);
+        setEditName(session.profile.displayName);
+        setEditPhone(session.profile.phone);
+        setEditHub(session.profile.hubName);
+        setEditCode(session.profile.employeeCode);
+      }
+      setBooting(false);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (token) {
+      syncAll();
+    }
+  }, [token, syncAll]);
+
+  const navigateTo = useCallback((screen: ScreenKey) => {
+    setDrawerOpen(false);
+    setSearchModalOpen(false);
+    if (screen === activeScreen) return;
+    setHistory(prev => [...prev.slice(-8), activeScreen]);
+    setActiveScreen(screen);
+  }, [activeScreen]);
+
+  // Smart Android BackHandler: close modals -> previous tab -> double-back quit on Dashboard
+  useEffect(() => {
+    const onBack = () => {
+      if (selectedLead) {
+        setSelectedLead(null);
+        return true;
+      }
+      if (drawerOpen) {
+        setDrawerOpen(false);
+        return true;
+      }
+      if (searchModalOpen) {
+        setSearchModalOpen(false);
+        return true;
+      }
+      if (notifModalOpen) {
+        setNotifModalOpen(false);
+        return true;
+      }
+      if (newLeadOpen) {
+        setNewLeadOpen(false);
+        return true;
+      }
+      if (newClaimOpen) {
+        setNewClaimOpen(false);
+        return true;
+      }
+      if (history.length > 0) {
+        const prev = history[history.length - 1];
+        setHistory(h => h.slice(0, -1));
+        setActiveScreen(prev);
+        return true;
+      }
+      if (activeScreen !== 'overview') {
+        setActiveScreen('overview');
+        return true;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        Alert.alert('Exit App', 'Do you want to quit the Insurance Supervisor app?', [
+          { text: 'No', style: 'cancel' },
+          { text: 'Yes', style: 'destructive', onPress: () => BackHandler.exitApp() },
+        ]);
+        return true;
+      }
+      lastBackPressRef.current = now;
+      showToast('Press back again to exit.');
+      return true;
+    };
+    const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
+    return () => sub.remove();
+  }, [
+    selectedLead,
+    drawerOpen,
+    searchModalOpen,
+    notifModalOpen,
+    newLeadOpen,
+    newClaimOpen,
+    history,
+    activeScreen,
+    showToast,
+  ]);
+
+  const openLeadWorkspace = (lead: InsuranceLead, initialTab: 'details' | 'quote' | 'otp' | 'issue' = 'details') => {
+    setSelectedLead(lead);
+    setWorkspaceTab(initialTab);
+    setOtpChecks([false, false, false, false]);
+    setOtpNoteDraft(lead.otpCallNote || '');
+    setPolicyNoDraft(lead.policyNumber || '');
+    setEarningsDraft(lead.ficEarnings ? String(lead.ficEarnings) : '');
+    setNextExpiryDraft(lead.nextExpiryDate || '2027-12-22');
+    setSharedViaDraft(lead.sharedVia || 'WhatsApp');
+    setQuoteInsurer(lead.insurer || PARTNER_INSURERS[0]);
+    setQuotePlan(lead.planType || 'Zero-Dep');
+    setQuoteIdv(lead.idvAmount ? String(lead.idvAmount) : '850000');
+    setQuotePremium(lead.quotedPremium ? String(lead.quotedPremium) : '');
+    setQuoteInspection(lead.inspectionStatus || 'Not Required');
+    setQuoteAddOns(lead.addOns || ['Zero Depreciation']);
+  };
+
+  const handleLogout = async () => {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out of Insurance Desk?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          await clearSession();
+          setToken(null);
+          setDrawerOpen(false);
+          setActiveScreen('overview');
+          setHistory([]);
+        },
+      },
+    ]);
+  };
+
+  const dialCustomer = (phone: string) => {
+    const clean = phone.replace(/[^0-9+]/g, '');
+    if (!clean) return;
+    Linking.openURL(`tel:${clean}`).catch(() => showToast('Unable to open dialer.'));
+  };
+
+  const openWhatsApp = (phone: string, text?: string) => {
+    const clean = phone.replace(/[^0-9]/g, '');
+    const withCode = clean.length === 10 ? `91${clean}` : clean;
+    const msg = text ? `?text=${encodeURIComponent(text)}` : '';
+    Linking.openURL(`https://wa.me/${withCode}${msg}`).catch(() => showToast('Unable to open WhatsApp.'));
+  };
+
+  const copyText = (text: string, label = 'Copied to clipboard') => {
+    Clipboard.setString(text);
+    showToast(label);
+  };
+
+  // KPI calculations
+  const activeLeads = useMemo(() => leads.filter(l => l.stage !== 'policy_issued'), [leads]);
+  const issuedPolicies = useMemo(() => leads.filter(l => l.stage === 'policy_issued'), [leads]);
+  const renewalLeads = useMemo(
+    () => leads.filter(l => l.policyType === 'Renewal' || l.policyType === 'Expired'),
+    [leads],
+  );
+  const totalEarnings = useMemo(
+    () => issuedPolicies.reduce((sum, l) => sum + (l.ficEarnings || 0), 0),
+    [issuedPolicies],
+  );
+  const totalPremium = useMemo(
+    () => issuedPolicies.reduce((sum, l) => sum + (l.quotedPremium || 0), 0),
+    [issuedPolicies],
+  );
+  const unreadNotifs = useMemo(() => notifications.filter(n => !n.read).length, [notifications]);
 
   const filteredLeads = useMemo(() => {
-    const q = search.toLowerCase();
-    return leads.filter((l) => {
-      const matchStage = stageFilter === 'All' || l.stage === stageFilter;
-      const matchQ = !q || l.customer.toLowerCase().includes(q) || l.reg.toLowerCase().includes(q) || l.car.toLowerCase().includes(q);
-      return matchStage && matchQ;
+    const q = leadSearch.trim().toLowerCase();
+    return leads.filter(l => {
+      if (stageFilter !== 'all' && l.stage !== stageFilter) return false;
+      if (!q) return true;
+      return (
+        l.customerName.toLowerCase().includes(q) ||
+        l.phone.toLowerCase().includes(q) ||
+        l.regNumber.toLowerCase().includes(q) ||
+        `${l.carMake} ${l.carModel}`.toLowerCase().includes(q)
+      );
     });
-  }, [leads, stageFilter, search]);
+  }, [leads, leadSearch, stageFilter]);
 
-  const issuedLeads = leads.filter((l) => l.stage === 'Policy Issued');
-  const renewalLeads = leads.filter((l) => l.policyType === 'Renewal' || l.policyType === 'Expired');
-  const referralLeads = leads.filter((l) => l.reward > 0);
+  const filteredPolicies = useMemo(() => {
+    const q = policySearch.trim().toLowerCase();
+    return issuedPolicies.filter(l => {
+      if (!q) return true;
+      return (
+        l.customerName.toLowerCase().includes(q) ||
+        l.regNumber.toLowerCase().includes(q) ||
+        (l.policyNumber || '').toLowerCase().includes(q) ||
+        (l.insurer || '').toLowerCase().includes(q)
+      );
+    });
+  }, [issuedPolicies, policySearch]);
 
-  const calcIdv = Math.round(Number(exShowroom || 0) * 0.8);
-  const estComp = Math.round(calcIdv * 0.021 * (1 - ncbPct / 100) + 3416);
-  const estZeroDep = Math.round(estComp * 1.18);
+  // Save Lead updates helper
+  const patchSelectedLead = async (updates: Partial<InsuranceLead>, msg: string) => {
+    if (!selectedLead) return;
+    const updated: InsuranceLead = { ...selectedLead, ...updates, updatedAt: new Date().toISOString() };
+    setLeads(prev => prev.map(l => (l.id === selectedLead.id ? updated : l)));
+    setSelectedLead(updated);
+    await updateLead(selectedLead.id, updates);
+    showToast(msg);
+  };
 
-  if (!authUser) {
-    return <LoginScreen onLoginSuccess={(u) => setAuthUser(u)} />;
+  const handleDeleteLead = (lead: InsuranceLead) => {
+    Alert.alert('Delete Lead', `Remove ${lead.customerName} (${lead.regNumber}) from the queue?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          setLeads(prev => prev.filter(l => l.id !== lead.id));
+          setSelectedLead(null);
+          showToast('Lead removed.');
+        },
+      },
+    ]);
+  };
+
+  const handleCreateLead = async () => {
+    if (!newLeadForm.customerName.trim() || !newLeadForm.phone.trim() || !newLeadForm.regNumber.trim()) {
+      Alert.alert('Missing Details', 'Enter customer name, 10-digit phone, and registration number.');
+      return;
+    }
+    const ncb = newLeadForm.claimMadeLastYear ? 0 : Number(newLeadForm.ncbPercent || 0);
+    const res = await createLead({
+      customerName: newLeadForm.customerName.trim(),
+      phone: newLeadForm.phone.trim(),
+      regNumber: newLeadForm.regNumber.trim().toUpperCase(),
+      carMake: newLeadForm.carMake.trim() || 'Car',
+      carModel: newLeadForm.carModel.trim() || 'Model',
+      carVariant: newLeadForm.carVariant.trim(),
+      fuelType: newLeadForm.fuelType,
+      regYear: newLeadForm.regYear,
+      rtoCode: newLeadForm.rtoCode.toUpperCase(),
+      policyType: newLeadForm.policyType,
+      previousExpiryDate: newLeadForm.previousExpiryDate,
+      claimMadeLastYear: newLeadForm.claimMadeLastYear,
+      ncbPercent: ncb,
+      source: newLeadForm.source,
+      stage: 'new_details',
+      notes: newLeadForm.notes,
+    });
+    setLeads(prev => [res.data, ...prev]);
+    setNewLeadOpen(false);
+    setNewLeadForm(INITIAL_NEW_LEAD);
+    showToast(res.message);
+  };
+
+  const handleCreateClaim = () => {
+    if (!newClaimForm.customerName.trim() || !newClaimForm.regNumber.trim()) {
+      Alert.alert('Missing Details', 'Enter customer name and registration number.');
+      return;
+    }
+    const claim: InsuranceClaim = {
+      id: `CLM-${Math.floor(210 + Math.random() * 789)}`,
+      customerName: newClaimForm.customerName.trim(),
+      phone: newClaimForm.phone.trim(),
+      regNumber: newClaimForm.regNumber.trim().toUpperCase(),
+      policyNumber: newClaimForm.policyNumber.trim() || 'PENDING',
+      insurer: newClaimForm.insurer,
+      claimType: newClaimForm.claimType,
+      stage: newClaimForm.stage,
+      incidentDate: newClaimForm.incidentDate,
+      workshop: newClaimForm.workshop,
+      estimatedAmount: Number(newClaimForm.estimatedAmount || 0),
+      description: newClaimForm.description,
+      createdAt: new Date().toISOString(),
+    };
+    setClaims(prev => [claim, ...prev]);
+    setNewClaimOpen(false);
+    setNewClaimForm(INITIAL_NEW_CLAIM);
+    showToast('Claim logged.');
+  };
+
+  const handleConvertGarageLead = async (gl: GarageCrossLead) => {
+    const res = await createLead({
+      customerName: gl.customerName,
+      phone: gl.phone,
+      regNumber: gl.regNumber,
+      carMake: gl.carMake,
+      carModel: gl.carModel,
+      fuelType: 'Petrol',
+      regYear: '2022',
+      rtoCode: gl.regNumber.slice(0, 5),
+      policyType: gl.daysUntilExpiry <= 0 ? 'Expired' : 'Renewal',
+      previousExpiryDate: gl.policyExpiryDate,
+      claimMadeLastYear: false,
+      ncbPercent: 20,
+      source: 'Service-to-Insurance',
+      stage: 'new_details',
+      notes: `Converted from ${gl.garageName} service on ${gl.serviceDate}.`,
+    });
+    setLeads(prev => [res.data, ...prev]);
+    setGarageLeads(prev => prev.map(g => (g.id === gl.id ? { ...g, converted: true } : g)));
+    showToast('Garage lead moved to Insurance Leads.');
+  };
+
+  const handleSubmitReport = async () => {
+    const refCredits = referrals.filter(r => r.payoutStatus === 'credited').reduce((s, r) => s + r.rewardAmount, 0);
+    const report: DailyReport = {
+      id: `RPT-${new Date().toISOString().slice(0, 10)}-${Math.floor(Math.random() * 90 + 10)}`,
+      reportDate: new Date().toISOString().slice(0, 10),
+      leadsHandled: leads.length,
+      otpCallsCompleted: leads.reduce((s, l) => s + (l.otpCallCount || 0), 0),
+      quotesShared: leads.filter(l => ['quote_shared', 'payment_completed', 'policy_issued'].includes(l.stage)).length,
+      policiesIssued: issuedPolicies.length,
+      claimsAssisted: claims.length,
+      cashlessClaims: claims.filter(c => c.claimType === 'Cashless').length,
+      reimbursementClaims: claims.filter(c => c.claimType === 'Reimbursement').length,
+      serviceCrossLeadsContacted: garageLeads.filter(g => g.converted).length,
+      lapsedInspectionsPending: leads.filter(l => l.inspectionStatus === 'Photos Requested' || l.inspectionStatus === 'Awaiting Insurer Photo Approval').length,
+      renewalsExpiring7Days: renewalLeads.filter(l => {
+        const d = getDaysUntil(l.previousExpiryDate);
+        return d !== null && d <= 7;
+      }).length,
+      totalPremium,
+      totalFicEarnings: totalEarnings,
+      referralRewardsCredited: refCredits,
+      netFicEarnings: totalEarnings - refCredits,
+      deskHealth,
+      bottleneckTags: selectedBottlenecks,
+      highlights: highlights || 'Daily insurance desk update.',
+      adminActionRequired: adminAction || 'None',
+      urgentReview,
+      nextDayPlan: nextDayPlan || 'Follow up pending OTP calls and renewals.',
+      remarks,
+      submittedAt: new Date().toISOString(),
+    };
+    const res = await submitDailyReport(report);
+    setReports(prev => [report, ...prev]);
+    setHighlights('');
+    setAdminAction('');
+    setNextDayPlan('');
+    setRemarks('');
+    showToast(res.message);
+  };
+
+  // Price Calculator math
+  const calcResult = useMemo(() => {
+    const val = Number(calcValue || 0);
+    const age = Number(calcAge || 0);
+    const ncb = Number(calcNcb || 0);
+    const dep = Math.min(0.5, age * 0.1);
+    const idv = Math.round(val * (1 - dep));
+    const baseOd = Math.round(idv * 0.021);
+    const ncbDiscount = Math.round(baseOd * (ncb / 100));
+    const addOnCost = calcAddOns.length * 1450;
+    const tp = 3416;
+    const low = Math.max(4500, baseOd - ncbDiscount + addOnCost + tp - 1200);
+    const high = low + 3400;
+    return { idv, baseOd, ncbDiscount, addOnCost, tp, low, high };
+  }, [calcValue, calcAge, calcNcb, calcAddOns]);
+
+  if (booting) {
+    return (
+      <View style={[styles.center, { backgroundColor: theme.bg }]}>
+        <ActivityIndicator size="large" color={theme.brand} />
+      </View>
+    );
   }
 
-  return (
-    <SafeAreaView style={[styles.root, { backgroundColor: COLORS.bg }]}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.bg} />
+  if (!token) {
+    return (
+      <>
+        <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={theme.bg} />
+        <LoginScreen
+          theme={theme}
+          onLoginSuccess={(tok, prof, off) => {
+            setToken(tok);
+            setProfile(prof);
+            setEditName(prof.displayName);
+            setEditPhone(prof.phone);
+            setEditHub(prof.hubName);
+            setEditCode(prof.employeeCode);
+            setOfflineMode(Boolean(off));
+          }}
+        />
+      </>
+    );
+  }
 
-      {/* Header (shown on non-dashboard tabs; DashboardScreen has its own reference header) */}
-      {tab !== 'dashboard' && (
-        <View style={styles.header}>
-          <View style={styles.rowBetween}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <TouchableOpacity onPress={() => setDrawerOpen(true)} style={{ padding: 4 }}>
-                <Menu size={22} color={COLORS.textPrimary} strokeWidth={1.75} />
-              </TouchableOpacity>
-              <View>
-                <Text style={styles.brandTag}>FIC INSURANCE • SUPERVISOR</Text>
-                <Text style={styles.headerTitle}>{ALL_TABS.find((t) => t.id === tab)?.label}</Text>
+  const initials = (profile.displayName || 'IS')
+    .split(' ')
+    .map(p => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const renderActionBar = () => (
+    <View style={[styles.actionBar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <Text style={[styles.actionBarSummary, { color: theme.textMuted }]}>
+        Live Desk · <Text style={styles.mono}>{leads.length}</Text> leads ·{' '}
+        <Text style={styles.mono}>{issuedPolicies.length}</Text> issued ·{' '}
+        <Text style={styles.mono}>{claims.length}</Text> claims
+        {offlineMode ? ' · Offline' : ''}
+      </Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.actionRow}>
+        <TouchableOpacity
+          onPress={syncAll}
+          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+        >
+          <RefreshCw size={14} color={theme.text} strokeWidth={1.75} />
+          <Text style={[styles.actionChipText, { color: theme.text }]}>Sync Queue</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => navigateTo('reports')}
+          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+        >
+          <BarChart3 size={14} color={theme.text} strokeWidth={1.75} />
+          <Text style={[styles.actionChipText, { color: theme.text }]}>Daily Report</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setNewClaimOpen(true)}
+          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+        >
+          <Shield size={14} color={theme.text} strokeWidth={1.75} />
+          <Text style={[styles.actionChipText, { color: theme.text }]}>Log Claim</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setNewLeadOpen(true)}
+          style={[styles.actionChipPrimary, { backgroundColor: theme.brand }]}
+        >
+          <Plus size={14} color="#FFFFFF" strokeWidth={2} />
+          <Text style={styles.actionChipPrimaryText}>New Lead</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </View>
+  );
+
+  const renderOverview = () => (
+    <View style={styles.sectionGap}>
+      {renderActionBar()}
+
+      {/* 2x2 Colored KPI Cards */}
+      <View style={styles.kpiGrid}>
+        <TouchableOpacity
+          onPress={() => navigateTo('leads')}
+          style={[styles.kpiCard, { backgroundColor: theme.kpi.indigo.bg, borderColor: theme.kpi.indigo.border }]}
+        >
+          <View style={[styles.kpiIconBox, { backgroundColor: theme.kpi.indigo.iconBg }]}>
+            <ClipboardList size={18} color="#FFFFFF" strokeWidth={1.75} />
+          </View>
+          <Text style={[styles.kpiValue, styles.mono, { color: theme.kpi.indigo.text }]}>{activeLeads.length}</Text>
+          <Text style={[styles.kpiLabel, { color: theme.kpi.indigo.text }]}>Active Leads</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => navigateTo('policies')}
+          style={[styles.kpiCard, { backgroundColor: theme.kpi.emerald.bg, borderColor: theme.kpi.emerald.border }]}
+        >
+          <View style={[styles.kpiIconBox, { backgroundColor: theme.kpi.emerald.iconBg }]}>
+            <FileCheck2 size={18} color="#FFFFFF" strokeWidth={1.75} />
+          </View>
+          <Text style={[styles.kpiValue, styles.mono, { color: theme.kpi.emerald.text }]}>{issuedPolicies.length}</Text>
+          <Text style={[styles.kpiLabel, { color: theme.kpi.emerald.text }]}>
+            Issued Policies · {formatINR(totalEarnings)}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => navigateTo('renewals')}
+          style={[styles.kpiCard, { backgroundColor: theme.kpi.amber.bg, borderColor: theme.kpi.amber.border }]}
+        >
+          <View style={[styles.kpiIconBox, { backgroundColor: theme.kpi.amber.iconBg }]}>
+            <Clock size={18} color="#FFFFFF" strokeWidth={1.75} />
+          </View>
+          <Text style={[styles.kpiValue, styles.mono, { color: theme.kpi.amber.text }]}>{renewalLeads.length}</Text>
+          <Text style={[styles.kpiLabel, { color: theme.kpi.amber.text }]}>
+            Renewals & Expiry · {garageLeads.length} garage
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => navigateTo('claims')}
+          style={[styles.kpiCard, { backgroundColor: theme.kpi.rose.bg, borderColor: theme.kpi.rose.border }]}
+        >
+          <View style={[styles.kpiIconBox, { backgroundColor: theme.kpi.rose.iconBg }]}>
+            <Shield size={18} color="#FFFFFF" strokeWidth={1.75} />
+          </View>
+          <Text style={[styles.kpiValue, styles.mono, { color: theme.kpi.rose.text }]}>{claims.length}</Text>
+          <Text style={[styles.kpiLabel, { color: theme.kpi.rose.text }]}>
+            Claims & Referrals · {referrals.length} refs
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Leads Waiting for Follow-Up */}
+      <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={styles.panelHeader}>
+          <Text style={[styles.panelTitle, { color: theme.text }]}>Leads Waiting for Follow-Up</Text>
+          <TouchableOpacity onPress={() => navigateTo('leads')}>
+            <Text style={[styles.linkText, { color: theme.brand }]}>Open Leads</Text>
+          </TouchableOpacity>
+        </View>
+        {activeLeads.slice(0, 5).map((lead, idx) => {
+          const meta = STAGE_META[lead.stage];
+          return (
+            <View key={lead.id} style={[styles.listRow, { borderTopColor: theme.border }]}>
+              <View style={[styles.indexBadge, { backgroundColor: theme.brandSoft }]}>
+                <Text style={[styles.indexText, styles.mono, { color: theme.brand }]}>{idx + 1}</Text>
               </View>
+              <View style={styles.flex1}>
+                <Text style={[styles.rowTitle, { color: theme.text }]}>{lead.customerName}</Text>
+                <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle }]}>
+                  {lead.regNumber} · {lead.carMake} {lead.carModel}
+                </Text>
+                <Text style={[styles.rowSub, { color: theme.textSubtle }]}>
+                  {lead.phone} · {lead.source}
+                </Text>
+                <View style={[styles.stageBadge, { backgroundColor: meta.bg, marginTop: 4 }]}>
+                  <Text style={[styles.stageBadgeText, { color: meta.color }]}>{meta.label}</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => openLeadWorkspace(lead)}
+                style={[styles.smallBtn, { backgroundColor: theme.brand }]}
+              >
+                <Text style={styles.smallBtnText}>Open</Text>
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity onPress={() => setAuthUser(null)} style={styles.rolePill}>
-              <Text style={styles.rolePillText}>Sign Out</Text>
+          );
+        })}
+      </View>
+
+      {/* Garage Cars With Expiring Insurance */}
+      <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={styles.panelHeader}>
+          <Text style={[styles.panelTitle, { color: theme.text }]}>Garage Cars With Expiring Insurance</Text>
+          <TouchableOpacity onPress={() => navigateTo('service-leads')}>
+            <Text style={[styles.linkText, { color: theme.brand }]}>View All</Text>
+          </TouchableOpacity>
+        </View>
+        {garageLeads.slice(0, 3).map(gl => (
+          <View key={gl.id} style={[styles.listRow, { borderTopColor: theme.border }]}>
+            <View style={styles.flex1}>
+              <Text style={[styles.rowTitle, { color: theme.text }]}>{gl.customerName}</Text>
+              <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle }]}>
+                {gl.regNumber} · {gl.carMake} {gl.carModel}
+              </Text>
+              <Text style={[styles.rowSub, { color: '#D97706' }]}>
+                Expires in {gl.daysUntilExpiry} days · {gl.garageName}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => navigateTo('service-leads')}
+              style={[styles.smallBtnOutline, { borderColor: theme.borderStrong }]}
+            >
+              <Text style={[styles.smallBtnOutlineText, { color: theme.text }]}>Review</Text>
             </TouchableOpacity>
           </View>
+        ))}
+      </View>
 
+      {/* Quick Shortcuts 2x2 */}
+      <View style={styles.kpiGrid}>
+        {[
+          { key: 'claims' as ScreenKey, label: 'Claims Desk', icon: Shield },
+          { key: 'referrals' as ScreenKey, label: 'Staff Referrals', icon: Users },
+          { key: 'service-leads' as ScreenKey, label: 'Garage Leads', icon: Car },
+          { key: 'reports' as ScreenKey, label: 'Daily Reports', icon: BarChart3 },
+        ].map(sc => {
+          const Icon = sc.icon;
+          return (
+            <TouchableOpacity
+              key={sc.key}
+              onPress={() => navigateTo(sc.key)}
+              style={[styles.shortcutCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <Icon size={18} color={theme.brand} strokeWidth={1.75} />
+              <Text style={[styles.shortcutText, { color: theme.text }]}>{sc.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+
+  const renderLeads = () => (
+    <View style={styles.sectionGap}>
+      {renderActionBar()}
+
+      {/* Search & Queue/Board toggle */}
+      <View style={styles.rowGap}>
+        <View style={[styles.searchBox, styles.flex1, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Search size={16} color={theme.textSubtle} strokeWidth={1.75} />
           <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search reg no, customer, car..."
-            placeholderTextColor={COLORS.textSecondary}
-            style={styles.searchInput}
+            value={leadSearch}
+            onChangeText={setLeadSearch}
+            placeholder="Search name, phone, reg no, car..."
+            placeholderTextColor={theme.textSubtle}
+            style={[styles.searchInput, { color: theme.text }]}
           />
+        </View>
+        <TouchableOpacity
+          onPress={() => setLeadsViewMode(v => (v === 'list' ? 'board' : 'list'))}
+          style={[styles.toggleBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        >
+          <Text style={[styles.toggleBtnText, { color: theme.brand }]}>
+            {leadsViewMode === 'list' ? 'Board' : 'Queue'}
+          </Text>
+        </TouchableOpacity>
+      </View>
 
-          {/* Horizontal All-Tabs Strip */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.topTabStrip} contentContainerStyle={{ gap: 8 }}>
-            {ALL_TABS.map((t) => {
-              const active = tab === t.id;
+      {/* Stage Filter Chips */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+        {[
+          { key: 'all' as const, label: 'All Leads' },
+          { key: 'payment_completed' as const, label: 'Paid — Upload Policy' },
+          { key: 'new_details' as const, label: 'New Details' },
+          { key: 'filling_in_app' as const, label: 'Filling in App' },
+          { key: 'call_for_otp' as const, label: 'Call for OTP' },
+          { key: 'quote_shared' as const, label: 'Quote Shared' },
+          { key: 'policy_issued' as const, label: 'Policy Issued' },
+        ].map(chip => {
+          const active = stageFilter === chip.key;
+          return (
+            <TouchableOpacity
+              key={chip.key}
+              onPress={() => setStageFilter(chip.key)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: active ? theme.brand : theme.surface,
+                  borderColor: active ? theme.brand : theme.border,
+                },
+              ]}
+            >
+              <Text style={[styles.filterChipText, { color: active ? '#FFFFFF' : theme.textMuted }]}>
+                {chip.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      {leadsViewMode === 'list' ? (
+        filteredLeads.map(lead => {
+          const meta = STAGE_META[lead.stage];
+          return (
+            <TouchableOpacity
+              key={lead.id}
+              activeOpacity={0.85}
+              onPress={() => openLeadWorkspace(lead)}
+              style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <View style={styles.between}>
+                <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle }]}>
+                  {lead.id} · {lead.regNumber}
+                </Text>
+                <View style={[styles.stageBadge, { backgroundColor: meta.bg }]}>
+                  <Text style={[styles.stageBadgeText, { color: meta.color }]}>{meta.label}</Text>
+                </View>
+              </View>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>{lead.customerName}</Text>
+              <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+                {lead.carMake} {lead.carModel} {lead.carVariant || ''} · {lead.fuelType} · {lead.policyType}
+              </Text>
+              {lead.quotedPremium ? (
+                <Text style={[styles.rowSub, styles.mono, { color: theme.brand, marginTop: 4 }]}>
+                  Quote: {formatINR(lead.quotedPremium)} ({lead.insurer || 'Partner'})
+                </Text>
+              ) : null}
+              <View style={styles.cardActions}>
+                <TouchableOpacity
+                  onPress={() => dialCustomer(lead.phone)}
+                  style={[styles.actionBtn, { backgroundColor: theme.brand }]}
+                >
+                  <Phone size={14} color="#FFFFFF" strokeWidth={1.75} />
+                  <Text style={styles.actionBtnText}>Call</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => openWhatsApp(lead.phone, `Hello ${lead.customerName}, regarding your car insurance for ${lead.regNumber}.`)}
+                  style={[styles.actionBtn, { backgroundColor: '#059669' }]}
+                >
+                  <MessageCircle size={14} color="#FFFFFF" strokeWidth={1.75} />
+                  <Text style={styles.actionBtnText}>WhatsApp</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => openLeadWorkspace(lead)}
+                  style={[styles.actionBtnOutline, { borderColor: theme.borderStrong }]}
+                >
+                  <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>Workspace</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          );
+        })
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.boardRow}>
+          {STAGE_ORDER.map(st => {
+            const colLeads = leads.filter(l => l.stage === st);
+            const meta = STAGE_META[st];
+            return (
+              <View key={st} style={[styles.boardCol, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                <View style={styles.between}>
+                  <Text style={[styles.panelTitle, { color: meta.color }]}>{meta.short}</Text>
+                  <Text style={[styles.mono, { color: theme.textSubtle, fontWeight: '700' }]}>{colLeads.length}</Text>
+                </View>
+                {colLeads.map(l => (
+                  <TouchableOpacity
+                    key={l.id}
+                    onPress={() => openLeadWorkspace(l)}
+                    style={[styles.boardItem, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+                  >
+                    <Text style={[styles.rowTitle, { color: theme.text }]}>{l.customerName}</Text>
+                    <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle }]}>{l.regNumber}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            );
+          })}
+        </ScrollView>
+      )}
+    </View>
+  );
+
+  const renderPolicies = () => (
+    <View style={styles.sectionGap}>
+      <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <Search size={16} color={theme.textSubtle} strokeWidth={1.75} />
+        <TextInput
+          value={policySearch}
+          onChangeText={setPolicySearch}
+          placeholder="Search policy no, customer, insurer..."
+          placeholderTextColor={theme.textSubtle}
+          style={[styles.searchInput, { color: theme.text }]}
+        />
+      </View>
+      {filteredPolicies.map(p => (
+        <View key={p.id} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.between}>
+            <Text style={[styles.rowSub, styles.mono, { color: theme.brand, fontWeight: '700' }]}>
+              {p.policyNumber || 'ISSUED'}
+            </Text>
+            <View style={[styles.stageBadge, { backgroundColor: '#ECFDF5' }]}>
+              <Text style={[styles.stageBadgeText, { color: '#059669' }]}>Issued</Text>
+            </View>
+          </View>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>{p.customerName}</Text>
+          <Text style={[styles.rowSub, styles.mono, { color: theme.textMuted }]}>
+            {p.regNumber} · {p.carMake} {p.carModel}
+          </Text>
+          <Text style={[styles.rowSub, { color: theme.textSubtle, marginTop: 4 }]}>
+            {p.insurer} · {p.planType} · NCB {p.ncbPercent}%
+          </Text>
+          <Text style={[styles.rowSub, styles.mono, { color: theme.text, marginTop: 4 }]}>
+            IDV: {formatINR(p.idvAmount || 0)} · Premium: {formatINR(p.quotedPremium || 0)} · FIC: {formatINR(p.ficEarnings || 0)}
+          </Text>
+          <Text style={[styles.rowSub, { color: theme.textSubtle, marginTop: 4 }]}>
+            Next Expiry: {p.nextExpiryDate || '-'} · Delivery: {p.sharedVia || 'Pending'}
+          </Text>
+          <View style={styles.cardActions}>
+            <TouchableOpacity
+              onPress={() => openWhatsApp(p.phone, `Your policy ${p.policyNumber} for ${p.regNumber} is issued.`)}
+              style={[styles.actionBtn, { backgroundColor: theme.brand }]}
+            >
+              <Send size={14} color="#FFFFFF" strokeWidth={1.75} />
+              <Text style={styles.actionBtnText}>Share</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => openLeadWorkspace(p, 'issue')}
+              style={[styles.actionBtnOutline, { borderColor: theme.borderStrong }]}
+            >
+              <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>View PDF</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+
+  const renderRenewals = () => (
+    <View style={styles.sectionGap}>
+      {renewalLeads.map(r => {
+        const days = getDaysUntil(r.previousExpiryDate);
+        const urgent = days !== null && days <= 5;
+        return (
+          <View key={r.id} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+            <View style={styles.between}>
+              <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle }]}>{r.regNumber}</Text>
+              <View style={[styles.stageBadge, { backgroundColor: urgent ? '#FFE4E6' : '#FEF3C7' }]}>
+                <Text style={[styles.stageBadgeText, { color: urgent ? '#E11D48' : '#D97706' }]}>
+                  {days === null ? r.policyType : days < 0 ? `Expired ${Math.abs(days)}d ago` : `${days}d left`}
+                </Text>
+              </View>
+            </View>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>{r.customerName}</Text>
+            <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+              {r.carMake} {r.carModel} · Expiry: {r.previousExpiryDate || '-'}
+            </Text>
+            <View style={styles.cardActions}>
+              <TouchableOpacity
+                onPress={() => dialCustomer(r.phone)}
+                style={[styles.actionBtn, { backgroundColor: theme.brand }]}
+              >
+                <Phone size={14} color="#FFFFFF" strokeWidth={1.75} />
+                <Text style={styles.actionBtnText}>Call</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => openLeadWorkspace(r)}
+                style={[styles.actionBtnOutline, { borderColor: theme.borderStrong }]}
+              >
+                <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>Open Workspace</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+
+  const renderClaims = () => (
+    <View style={styles.sectionGap}>
+      <TouchableOpacity
+        onPress={() => setNewClaimOpen(true)}
+        style={[styles.actionChipPrimary, { backgroundColor: theme.brand, alignSelf: 'flex-start' }]}
+      >
+        <Plus size={15} color="#FFFFFF" strokeWidth={2} />
+        <Text style={styles.actionChipPrimaryText}>New Claim</Text>
+      </TouchableOpacity>
+      {claims.map(c => (
+        <View key={c.id} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.between}>
+            <Text style={[styles.rowSub, styles.mono, { color: theme.brand, fontWeight: '700' }]}>
+              {c.id} · {c.claimType}
+            </Text>
+            <View style={[styles.stageBadge, { backgroundColor: '#EEF2FF' }]}>
+              <Text style={[styles.stageBadgeText, { color: '#4F46E5' }]}>{c.stage}</Text>
+            </View>
+          </View>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>{c.customerName}</Text>
+          <Text style={[styles.rowSub, styles.mono, { color: theme.textMuted }]}>
+            {c.regNumber} · {c.policyNumber} · {c.insurer}
+          </Text>
+          <Text style={[styles.rowSub, { color: theme.textSubtle, marginTop: 4 }]}>
+            {c.workshop} · Est: {formatINR(c.estimatedAmount)} · {c.incidentDate}
+          </Text>
+          <Text style={[styles.rowSub, { color: theme.textMuted, marginTop: 4 }]}>{c.description}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chipsRow, { marginTop: 10 }]}>
+            {CLAIM_STAGES.map(st => {
+              const active = c.stage === st;
               return (
                 <TouchableOpacity
-                  key={t.id}
-                  onPress={() => setTab(t.id)}
-                  style={[styles.topTabChip, active && styles.topTabChipActive]}
+                  key={st}
+                  onPress={() => {
+                    setClaims(prev => prev.map(x => (x.id === c.id ? { ...x, stage: st } : x)));
+                    showToast(`Claim moved to ${st}`);
+                  }}
+                  style={[
+                    styles.filterChip,
+                    { backgroundColor: active ? theme.brand : theme.surfaceAlt, borderColor: active ? theme.brand : theme.border },
+                  ]}
                 >
-                  <Text style={[styles.topTabText, active && styles.topTabTextActive]}>{t.label}</Text>
+                  <Text style={[styles.filterChipText, { color: active ? '#FFFFFF' : theme.textMuted }]}>{st}</Text>
                 </TouchableOpacity>
               );
             })}
           </ScrollView>
         </View>
-      )}
+      ))}
+    </View>
+  );
+
+  const renderReferrals = () => (
+    <View style={styles.sectionGap}>
+      {referrals.map(ref => (
+        <View key={ref.id} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.between}>
+            <Text style={[styles.rowTitle, { color: theme.text }]}>{ref.technicianName}</Text>
+            <View
+              style={[
+                styles.stageBadge,
+                { backgroundColor: ref.payoutStatus === 'credited' ? '#ECFDF5' : '#FEF3C7' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.stageBadgeText,
+                  { color: ref.payoutStatus === 'credited' ? '#059669' : '#D97706' },
+                ]}
+              >
+                {ref.payoutStatus.toUpperCase()}
+              </Text>
+            </View>
+          </View>
+          <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+            {ref.garageName} · {ref.technicianPhone}
+          </Text>
+          <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle, marginTop: 4 }]}>
+            Lead: {ref.customerName} ({ref.regNumber}) · Stage: {STAGE_META[ref.leadStage].short}
+          </Text>
+          <Text style={[styles.rowSub, styles.mono, { color: theme.brand, marginTop: 4, fontWeight: '700' }]}>
+            Reward: {formatINR(ref.rewardAmount)}
+            {ref.creditedDate ? ` · Credited ${ref.creditedDate}` : ''}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+
+  const renderGarageLeads = () => (
+    <View style={styles.sectionGap}>
+      {garageLeads.map(gl => (
+        <View key={gl.id} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={styles.between}>
+            <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle }]}>{gl.regNumber}</Text>
+            <View style={[styles.stageBadge, { backgroundColor: '#FEF3C7' }]}>
+              <Text style={[styles.stageBadgeText, { color: '#D97706' }]}>{gl.daysUntilExpiry}d left</Text>
+            </View>
+          </View>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>{gl.customerName}</Text>
+          <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+            {gl.carMake} {gl.carModel} · {gl.garageName}
+          </Text>
+          <Text style={[styles.rowSub, { color: theme.textSubtle, marginTop: 2 }]}>
+            Service: {gl.serviceDate} · Policy Expiry: {gl.policyExpiryDate}
+          </Text>
+          <View style={styles.cardActions}>
+            <TouchableOpacity
+              onPress={() => dialCustomer(gl.phone)}
+              style={[styles.actionBtnOutline, { borderColor: theme.borderStrong }]}
+            >
+              <Phone size={14} color={theme.text} strokeWidth={1.75} />
+              <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>Call</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              disabled={gl.converted}
+              onPress={() => handleConvertGarageLead(gl)}
+              style={[
+                styles.actionBtn,
+                { backgroundColor: gl.converted ? '#059669' : theme.brand },
+              ]}
+            >
+              <Check size={14} color="#FFFFFF" strokeWidth={2} />
+              <Text style={styles.actionBtnText}>{gl.converted ? 'Converted' : 'Move to Leads'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+
+  const renderAdvisor = () => (
+    <View style={styles.sectionGap}>
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <Text style={[styles.panelTitle, { color: theme.text, marginBottom: 10 }]}>Simple Car Insurance Estimator</Text>
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Car Showroom / Current Value (INR)</Text>
+        <TextInput
+          value={calcValue}
+          onChangeText={setCalcValue}
+          keyboardType="numeric"
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <View style={styles.rowGap}>
+          <View style={styles.flex1}>
+            <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Car Age (Years)</Text>
+            <TextInput
+              value={calcAge}
+              onChangeText={setCalcAge}
+              keyboardType="numeric"
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+            />
+          </View>
+          <View style={styles.flex1}>
+            <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>NCB %</Text>
+            <TextInput
+              value={calcNcb}
+              onChangeText={setCalcNcb}
+              keyboardType="numeric"
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+            />
+          </View>
+        </View>
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Recommended Add-Ons</Text>
+        <View style={styles.wrapRow}>
+          {ADD_ONS.map(ao => {
+            const active = calcAddOns.includes(ao);
+            return (
+              <TouchableOpacity
+                key={ao}
+                onPress={() =>
+                  setCalcAddOns(prev => (prev.includes(ao) ? prev.filter(x => x !== ao) : [...prev, ao]))
+                }
+                style={[
+                  styles.filterChip,
+                  { backgroundColor: active ? theme.brand : theme.surfaceAlt, borderColor: active ? theme.brand : theme.border },
+                ]}
+              >
+                <Text style={[styles.filterChipText, { color: active ? '#FFFFFF' : theme.textMuted }]}>{ao}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: theme.brandSoft, borderColor: theme.brandBorder }]}>
+        <Text style={[styles.fieldLabel, { color: theme.brand }]}>Estimated Car Value (IDV)</Text>
+        <Text style={[styles.bigStat, styles.mono, { color: theme.text }]}>{formatINR(calcResult.idv)}</Text>
+        <Text style={[styles.fieldLabel, { color: theme.brand, marginTop: 10 }]}>Estimated Price Range</Text>
+        <Text style={[styles.bigStat, styles.mono, { color: theme.brand }]}>
+          {formatINR(calcResult.low)} – {formatINR(calcResult.high)}
+        </Text>
+        <Text style={[styles.rowSub, styles.mono, { color: theme.textMuted, marginTop: 8 }]}>
+          OD: {formatINR(calcResult.baseOd)} · NCB Saving: -{formatINR(calcResult.ncbDiscount)} · Add-ons: {formatINR(calcResult.addOnCost)} · TP: {formatINR(calcResult.tp)}
+        </Text>
+      </View>
+    </View>
+  );
+
+  const renderReports = () => (
+    <View style={styles.sectionGap}>
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <Text style={[styles.panelTitle, { color: theme.text, marginBottom: 8 }]}>Auto-Calculated Today</Text>
+        <Text style={[styles.rowSub, styles.mono, { color: theme.textMuted }]}>
+          Leads: {leads.length} · Issued: {issuedPolicies.length} · Claims: {claims.length}
+        </Text>
+        <Text style={[styles.rowSub, styles.mono, { color: theme.brand, marginTop: 4 }]}>
+          Premium: {formatINR(totalPremium)} · FIC Earnings: {formatINR(totalEarnings)}
+        </Text>
+
+        <Text style={[styles.fieldLabel, { color: theme.textMuted, marginTop: 12 }]}>Desk Health</Text>
+        <View style={styles.wrapRow}>
+          {(['On Track', 'Needs Attention', 'Urgent'] as DeskHealth[]).map(h => {
+            const active = deskHealth === h;
+            return (
+              <TouchableOpacity
+                key={h}
+                onPress={() => setDeskHealth(h)}
+                style={[
+                  styles.filterChip,
+                  { backgroundColor: active ? theme.brand : theme.surfaceAlt, borderColor: active ? theme.brand : theme.border },
+                ]}
+              >
+                <Text style={[styles.filterChipText, { color: active ? '#FFFFFF' : theme.textMuted }]}>{h}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Bottlenecks</Text>
+        <View style={styles.wrapRow}>
+          {BOTTLENECK_TAGS.map(tag => {
+            const active = selectedBottlenecks.includes(tag);
+            return (
+              <TouchableOpacity
+                key={tag}
+                onPress={() =>
+                  setSelectedBottlenecks(prev => (prev.includes(tag) ? prev.filter(x => x !== tag) : [...prev, tag]))
+                }
+                style={[
+                  styles.filterChip,
+                  { backgroundColor: active ? '#D97706' : theme.surfaceAlt, borderColor: active ? '#D97706' : theme.border },
+                ]}
+              >
+                <Text style={[styles.filterChipText, { color: active ? '#FFFFFF' : theme.textMuted }]}>{tag}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Highlights</Text>
+        <TextInput
+          value={highlights}
+          onChangeText={setHighlights}
+          placeholder="Key closures & progress..."
+          placeholderTextColor={theme.textSubtle}
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Admin Action Required</Text>
+        <TextInput
+          value={adminAction}
+          onChangeText={setAdminAction}
+          placeholder="Any escalation or approval needed"
+          placeholderTextColor={theme.textSubtle}
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <View style={[styles.between, { marginVertical: 8 }]}>
+          <Text style={[styles.rowTitle, { color: theme.text }]}>Flag Urgent Review</Text>
+          <Switch value={urgentReview} onValueChange={setUrgentReview} trackColor={{ true: '#E11D48' }} />
+        </View>
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Next-Day Plan</Text>
+        <TextInput
+          value={nextDayPlan}
+          onChangeText={setNextDayPlan}
+          placeholder="Tomorrow's priorities..."
+          placeholderTextColor={theme.textSubtle}
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Remarks</Text>
+        <TextInput
+          value={remarks}
+          onChangeText={setRemarks}
+          placeholder="Additional notes..."
+          placeholderTextColor={theme.textSubtle}
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <TouchableOpacity
+          onPress={handleSubmitReport}
+          style={[styles.primaryBtn, { backgroundColor: theme.brand, marginTop: 12 }]}
+        >
+          <Text style={styles.primaryBtnText}>Submit Daily Report</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={[styles.panelTitle, { color: theme.text }]}>Submitted History</Text>
+      {reports.map(r => {
+        const expanded = expandedReportId === r.id;
+        return (
+          <TouchableOpacity
+            key={r.id}
+            onPress={() => setExpandedReportId(expanded ? null : r.id)}
+            style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <View style={styles.between}>
+              <Text style={[styles.rowTitle, styles.mono, { color: theme.text }]}>{r.reportDate}</Text>
+              <Text style={[styles.stageBadgeText, { color: theme.brand }]}>{r.deskHealth}</Text>
+            </View>
+            <Text style={[styles.rowSub, styles.mono, { color: theme.textSubtle, marginTop: 2 }]}>
+              Issued: {r.policiesIssued} · Net FIC: {formatINR(r.netFicEarnings)}
+            </Text>
+            {expanded ? (
+              <View style={{ marginTop: 8 }}>
+                <Text style={[styles.rowSub, { color: theme.textMuted }]}>Highlights: {r.highlights}</Text>
+                <Text style={[styles.rowSub, { color: theme.textMuted }]}>Next Day: {r.nextDayPlan}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const renderProfile = () => (
+    <View style={styles.sectionGap}>
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={[styles.avatarLg, { backgroundColor: theme.brand }]}>
+          <Text style={styles.avatarLgText}>{initials}</Text>
+        </View>
+        <Text style={[styles.cardTitle, { color: theme.text, textAlign: 'center' }]}>{profile.displayName}</Text>
+        <Text style={[styles.rowSub, { color: theme.textSubtle, textAlign: 'center', marginBottom: 14 }]}>
+          {profile.email} · {profile.employeeCode}
+        </Text>
+
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Display Name</Text>
+        <TextInput
+          value={editName}
+          onChangeText={setEditName}
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Phone</Text>
+        <TextInput
+          value={editPhone}
+          onChangeText={setEditPhone}
+          keyboardType="phone-pad"
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Hub Name</Text>
+        <TextInput
+          value={editHub}
+          onChangeText={setEditHub}
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Employee Code</Text>
+        <TextInput
+          value={editCode}
+          onChangeText={setEditCode}
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <TouchableOpacity
+          onPress={() => {
+            setProfile(p => ({ ...p, displayName: editName, phone: editPhone, hubName: editHub, employeeCode: editCode }));
+            showToast('Profile saved.');
+          }}
+          style={[styles.primaryBtn, { backgroundColor: theme.brand, marginTop: 10 }]}
+        >
+          <Text style={styles.primaryBtnText}>Save Profile</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <Text style={[styles.panelTitle, { color: theme.text, marginBottom: 8 }]}>Change Password</Text>
+        <TextInput
+          value={oldPass}
+          onChangeText={setOldPass}
+          placeholder="Current password"
+          placeholderTextColor={theme.textSubtle}
+          secureTextEntry
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+        />
+        <TextInput
+          value={newPass}
+          onChangeText={setNewPass}
+          placeholder="New password"
+          placeholderTextColor={theme.textSubtle}
+          secureTextEntry
+          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text, marginTop: 8 }]}
+        />
+        <TouchableOpacity
+          onPress={() => {
+            if (!oldPass || !newPass) {
+              Alert.alert('Password', 'Enter both current and new password.');
+              return;
+            }
+            setOldPass('');
+            setNewPass('');
+            showToast('Password updated.');
+          }}
+          style={[styles.actionBtnOutline, { borderColor: theme.borderStrong, marginTop: 10, justifyContent: 'center', height: 42 }]}
+        >
+          <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>Update Password</Text>
+        </TouchableOpacity>
+      </View>
+
+      <TouchableOpacity onPress={handleLogout} style={[styles.logoutBtn, { borderColor: '#FECDD3', backgroundColor: '#FFF1F2' }]}>
+        <LogOut size={16} color="#E11D48" strokeWidth={1.75} />
+        <Text style={styles.logoutText}>Sign Out</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderScreen = () => {
+    switch (activeScreen) {
+      case 'overview':
+        return renderOverview();
+      case 'leads':
+        return renderLeads();
+      case 'policies':
+        return renderPolicies();
+      case 'renewals':
+        return renderRenewals();
+      case 'claims':
+        return renderClaims();
+      case 'referrals':
+        return renderReferrals();
+      case 'service-leads':
+        return renderGarageLeads();
+      case 'advisor':
+        return renderAdvisor();
+      case 'reports':
+        return renderReports();
+      case 'profile':
+        return renderProfile();
+    }
+  };
+
+  return (
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={theme.headerBg} />
+
+      {/* Top Header Bar */}
+      <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
+        <TouchableOpacity onPress={() => setDrawerOpen(true)} style={styles.iconBtn}>
+          <Menu size={22} color={theme.text} strokeWidth={1.75} />
+        </TouchableOpacity>
+        <View style={styles.flex1}>
+          <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
+            {SCREEN_META[activeScreen].title}
+          </Text>
+          <Text style={[styles.headerSubtitle, { color: theme.textSubtle }]} numberOfLines={1}>
+            {SCREEN_META[activeScreen].subtitle}
+          </Text>
+        </View>
+        <TouchableOpacity onPress={() => setSearchModalOpen(true)} style={styles.iconBtn}>
+          <Search size={19} color={theme.text} strokeWidth={1.75} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => setNotifModalOpen(true)} style={styles.iconBtn}>
+          <Bell size={19} color={theme.text} strokeWidth={1.75} />
+          {unreadNotifs > 0 ? <View style={styles.notifDot} /> : null}
+        </TouchableOpacity>
+        <TouchableOpacity onPress={() => setIsDark(d => !d)} style={styles.iconBtn}>
+          {isDark ? (
+            <Sun size={19} color="#FBBF24" strokeWidth={1.75} />
+          ) : (
+            <Moon size={19} color={theme.text} strokeWidth={1.75} />
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => navigateTo('profile')}
+          style={[styles.avatar, { backgroundColor: theme.brand }]}
+        >
+          <Text style={styles.avatarText}>{initials}</Text>
+        </TouchableOpacity>
+      </View>
 
       {/* Main Content */}
       <ScrollView
-        style={styles.body}
-        contentContainerStyle={[
-          styles.bodyContent,
-          isTablet && { maxWidth: 1080, alignSelf: 'center', width: '100%', paddingHorizontal: 24 },
-        ]}
+        style={styles.flex1}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={syncing} onRefresh={syncAll} tintColor={theme.brand} />}
       >
-        {tab === 'dashboard' && (
-          <DashboardScreen
-            userName={authUser.name}
-            leads={leads}
-            onNavigateTab={(next) => setTab(next)}
-            onSelectLead={(lead) => {
-              const full = leads.find((l) => l.id === lead.id);
-              if (full) setSelectedLead(full);
-            }}
-            onOpenMenu={() => setDrawerOpen(true)}
-            onOpenNotifications={() => setTab('renewals')}
-          />
-        )}
-        {false && tab === 'dashboard' && (
-          <>
-            {/* KPI Grid */}
-            <View style={styles.kpiGrid}>
-              <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
-                <Text style={styles.kpiLabel}>OTP CALLS</Text>
-                <Text style={[styles.kpiValue, { color: '#D97706' }]}>{leads.filter((l) => l.stage === 'Call for OTP').length}</Text>
-              </View>
-              <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
-                <Text style={styles.kpiLabel}>FILLING IN APP</Text>
-                <Text style={styles.kpiValue}>{leads.filter((l) => l.stage === 'Filling in App').length}</Text>
-              </View>
-              <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
-                <Text style={styles.kpiLabel}>ISSUED</Text>
-                <Text style={[styles.kpiValue, { color: '#059669' }]}>{issuedLeads.length}</Text>
-              </View>
-              <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
-                <Text style={styles.kpiLabel}>TECH REFERRALS</Text>
-                <Text style={styles.kpiValue}>{referralLeads.length}</Text>
-              </View>
-            </View>
-
-            {/* Stage Filter Chips */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {['All', 'Call for OTP', 'Filling in App', 'Policy Issued'].map((st) => (
-                <TouchableOpacity
-                  key={st}
-                  onPress={() => setStageFilter(st)}
-                  style={[styles.filterChip, stageFilter === st && styles.filterChipActive]}
-                >
-                  <Text style={[styles.filterChipText, stageFilter === st && { color: '#fff' }]}>{st}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-
-            {/* Leads List / Tablet Grid */}
-            <View style={isTablet ? styles.tabletGrid : styles.stack}>
-              {filteredLeads.map((l, idx) => (
-                <TouchableOpacity
-                  key={l.id}
-                  onPress={() => {
-                    setSelectedLead(l);
-                    setDrawerTab('lookup');
-                  }}
-                  style={[styles.card, isTablet && styles.tabletCard]}
-                >
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.codeText}>#{idx + 1} • {l.reg}</Text>
-                    <Text style={[styles.badge, l.stage === 'Policy Issued' ? styles.badgeGreen : styles.badgeAmber]}>{l.stage}</Text>
-                  </View>
-                  <Text style={styles.boldText}>{l.customer}</Text>
-                  <Text style={styles.itemSub}>{l.car} ({l.year}) • {l.app} {l.plan}</Text>
-                  <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                    <Text style={styles.priceText}>Quote: ₹{l.quote.toLocaleString('en-IN')}</Text>
-                    <Text style={styles.linkText}>Open Workspace →</Text>
-                  </View>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        )}
-
-        {tab === 'leads' && (
-          <View style={styles.stack}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {['All', 'Filling in App', 'Call for OTP', 'Policy Issued'].map((st) => (
-                <TouchableOpacity
-                  key={st}
-                  onPress={() => setStageFilter(st)}
-                  style={[styles.filterChip, stageFilter === st && styles.filterChipActive]}
-                >
-                  <Text style={[styles.filterChipText, stageFilter === st && { color: '#FFFFFF' }]}>{st}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            {filteredLeads.map((l) => (
-              <TouchableOpacity
-                key={l.id}
-                style={styles.card}
-                onPress={() => {
-                  setSelectedLead(l);
-                  setDrawerTab('lookup');
-                }}
-              >
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>{l.id} • {l.reg}</Text>
-                  <Text style={[styles.badge, l.stage === 'Policy Issued' ? styles.badgeGreen : styles.badgeAmber]}>{l.stage}</Text>
-                </View>
-                <Text style={styles.boldText}>{l.customer}</Text>
-                <Text style={styles.itemSub}>{l.car} • {l.app} • {l.plan}</Text>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.priceText}>Quote: ₹{l.quote.toLocaleString('en-IN')}</Text>
-                  <Text style={styles.linkText}>Open Workspace →</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
-
-        {tab === 'vault' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {issuedLeads.map((l, idx) => (
-              <View key={l.id} style={[styles.card, isTablet && styles.tabletCard]}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>#{idx + 1} • {l.policyNo || l.id}</Text>
-                  <Text style={[styles.badge, styles.badgeGreen]}>Issued</Text>
-                </View>
-                <Text style={styles.boldText}>{l.customer} • {l.reg}</Text>
-                <Text style={styles.itemSub}>{l.car} • {l.app} ({l.plan})</Text>
-                <Text style={styles.itemSub}>Premium: ₹{l.quote.toLocaleString('en-IN')} • Next Expiry: {l.expiry}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'renewals' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {renewalLeads.map((l, idx) => (
-              <View key={l.id} style={[styles.card, isTablet && styles.tabletCard]}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>#{idx + 1} • {l.reg}</Text>
-                  <Text style={[styles.badge, l.policyType === 'Expired' ? styles.badgeRed : styles.badgeAmber]}>{l.policyType}</Text>
-                </View>
-                <Text style={styles.boldText}>{l.customer} ({l.phone})</Text>
-                <Text style={styles.itemSub}>{l.car} • Exp: {l.expiry} • NCB: {l.ncb}%</Text>
-                <TouchableOpacity
-                  style={styles.navyBtn}
-                  onPress={() => {
-                    setSelectedLead(l);
-                    setDrawerTab('otp');
-                  }}
-                >
-                  <Text style={styles.btnText}>Start Renewal / OTP Call</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'claims' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {claims.map((c, idx) => (
-              <View key={c.id} style={[styles.card, isTablet && styles.tabletCard]}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>#{idx + 1} • {c.id} • {c.reg}</Text>
-                  <Text style={[styles.badge, styles.badgeAmber]}>{c.type}</Text>
-                </View>
-                <Text style={styles.boldText}>{c.customer}</Text>
-                <Text style={styles.itemSub}>{c.garage} • {c.insurer} • {c.status}</Text>
-                <Text style={styles.itemSub}>Docs: {c.docs.join(', ')}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'referrals' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {referralLeads.map((l, idx) => (
-              <View key={l.id} style={[styles.card, isTablet && styles.tabletCard]}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>#{idx + 1} • {l.tech}</Text>
-                  <Text style={[styles.boldText, { color: '#059669' }]}>₹{l.reward}</Text>
-                </View>
-                <Text style={styles.boldText}>{l.customer} ({l.reg})</Text>
-                <Text style={styles.itemSub}>{l.garage} • Stage: {l.stage}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'cross_leads' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {SERVICE_CROSS_LEADS.map((b, idx) => (
-              <View key={b.id} style={[styles.card, isTablet && styles.tabletCard]}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>#{idx + 1} • {b.id}</Text>
-                  <Text style={[styles.badge, styles.badgeRed]}>{b.expiry}</Text>
-                </View>
-                <Text style={styles.boldText}>{b.customer} ({b.phone})</Text>
-                <Text style={styles.itemSub}>{b.reg} • {b.car} • {b.garage}</Text>
-                <TouchableOpacity
-                  style={styles.amberBtn}
-                  onPress={() => Alert.alert('Converted', `${b.customer} added to Insurance Leads & OTP Queue.`)}
-                >
-                  <Text style={styles.btnText}>Convert to Insurance Lead</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'partners' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {PARTNERS.map((p, idx) => (
-              <View key={p.name} style={[styles.card, isTablet && styles.tabletCard]}>
-                <Text style={styles.codeText}>#{idx + 1} • ACTIVE PARTNER</Text>
-                <Text style={styles.boldText}>{p.name}</Text>
-                <Text style={styles.itemSub}>SLA: {p.sla} • Commission: {p.commission}</Text>
-                <Text style={styles.itemSub}>Network: {p.network} • {p.bestFor}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'advisor' && (
-          <View style={styles.card}>
-            <Text style={styles.boldText}>IRDAI IDV &amp; Premium Calculator</Text>
-            <Text style={styles.itemSub}>Ex-Showroom Price (₹)</Text>
-            <TextInput value={exShowroom} onChangeText={setExShowroom} keyboardType="numeric" style={styles.inputBox} />
-            <View style={styles.rowBetween}>
-              {[0, 20, 25, 35, 50].map((n) => (
-                <TouchableOpacity key={n} onPress={() => setNcbPct(n)} style={[styles.filterChip, ncbPct === n && styles.filterChipActive]}>
-                  <Text style={[styles.filterChipText, ncbPct === n && { color: '#fff' }]}>NCB {n}%</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={[styles.kpiGrid, { marginTop: 10 }]}>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>ADJUSTED IDV</Text>
-                <Text style={styles.kpiValue}>₹{calcIdv.toLocaleString('en-IN')}</Text>
-              </View>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>COMPREHENSIVE</Text>
-                <Text style={[styles.kpiValue, { color: '#059669' }]}>₹{estComp.toLocaleString('en-IN')}</Text>
-              </View>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>ZERO-DEP</Text>
-                <Text style={[styles.kpiValue, { color: '#D97706' }]}>₹{estZeroDep.toLocaleString('en-IN')}</Text>
-              </View>
-            </View>
-          </View>
-        )}
-
-        {tab === 'reports' && (
-          <View style={styles.stack}>
-            <View style={styles.card}>
-              <Text style={styles.boldText}>Daily Summary &amp; Admin Report</Text>
-              <Text style={styles.itemSub}>
-                Leads: {leads.length} • Issued: {issuedLeads.length} • OTP Calls: {leads.reduce((s, l) => s + l.otpCalls, 0)}
-              </Text>
-              <TextInput
-                value={reportNote}
-                onChangeText={setReportNote}
-                placeholder="Executive summary for Main Admin..."
-                multiline
-                style={[styles.inputBox, { minHeight: 70 }]}
-              />
-              <TouchableOpacity
-                style={styles.navyBtn}
-                onPress={() => {
-                  setReports((prev) => [
-                    { id: `REP-${prev.length + 1}`, date: new Date().toLocaleDateString(), issued: issuedLeads.length, calls: leads.reduce((s, l) => s + l.otpCalls, 0), note: reportNote || 'EOD Summary Submitted' },
-                    ...prev,
-                  ]);
-                  setReportNote('');
-                  Alert.alert('Submitted', 'Daily report sent to Main Admin.');
-                }}
-              >
-                <Text style={styles.btnText}>Submit Report to Admin</Text>
-              </TouchableOpacity>
-            </View>
-            {reports.map((r, idx) => (
-              <View key={r.id} style={styles.card}>
-                <Text style={styles.codeText}>#{idx + 1} • {r.id} • {r.date}</Text>
-                <Text style={styles.itemSub}>Issued: {r.issued} • OTP Calls: {r.calls} • {r.note}</Text>
-              </View>
-            ))}
-          </View>
-        )}
+        {renderScreen()}
       </ScrollView>
 
-      {/* Sidebar Drawer Modal */}
-      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
-        <View style={styles.drawerOverlay}>
-          <View style={styles.drawerPanel}>
-            <View>
-              {/* Branded Lavender Drawer Header */}
-              <View style={styles.drawerHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Image source={require('./assets/fic_logo.jpg')} style={styles.drawerLogo} />
-                  <View>
-                    <Text style={styles.drawerBrand}>FIC Insurance</Text>
-                    <Text style={styles.drawerSub}>{authUser.name} • Supervisor</Text>
-                  </View>
-                </View>
-                <TouchableOpacity onPress={() => setDrawerOpen(false)} style={styles.drawerCloseBtn}>
-                  <X size={18} color={COLORS.textPrimary} strokeWidth={1.75} />
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 8 }}>
-              {ALL_TABS.map((t, idx) => {
-                const Icon = t.icon;
-                const active = tab === t.id;
-                const showSection = idx === 0 || ALL_TABS[idx - 1].section !== t.section;
-                return (
-                  <View key={t.id}>
-                    {showSection && <Text style={styles.drawerSection}>{t.section}</Text>}
-                    <TouchableOpacity
-                      style={[styles.drawerItem, active && styles.drawerItemActive]}
-                      onPress={() => {
-                        setTab(t.id);
-                        setDrawerOpen(false);
-                      }}
-                      activeOpacity={0.75}
-                    >
-                      <Icon
-                        size={18}
-                        color={active ? COLORS.primary : COLORS.textSecondary}
-                        strokeWidth={1.75}
-                      />
-                      <Text style={[styles.drawerItemText, active && styles.drawerItemTextActive]}>{t.label}</Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-            </ScrollView>
-
-            <TouchableOpacity
-              style={styles.logoutBtn}
-              onPress={() => {
-                setDrawerOpen(false);
-                setAuthUser(null);
-              }}
-            >
-              <LogOut size={16} color={COLORS.danger} strokeWidth={1.75} />
-              <Text style={styles.logoutText}>Sign Out</Text>
-            </TouchableOpacity>
-          </View>
-          <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={() => setDrawerOpen(false)} />
+      {/* Toast */}
+      {toast ? (
+        <View style={[styles.toast, { backgroundColor: '#0F172A' }]}>
+          <Text style={styles.toastText}>{toast}</Text>
         </View>
-      </Modal>
+      ) : null}
 
-      {/* Bottom Tab Bar */}
-      <View style={styles.tabBar}>
-        {BOTTOM_TABS.map((item) => {
+      {/* Fixed 5-Item Bottom Navigation Bar */}
+      <View style={[styles.bottomBar, { backgroundColor: theme.bottomBarBg, borderTopColor: theme.border }]}>
+        {[
+          { key: 'overview' as ScreenKey, label: 'Dashboard', icon: LayoutDashboard },
+          { key: 'leads' as ScreenKey, label: 'Leads', icon: ClipboardList },
+          { key: 'policies' as ScreenKey, label: 'Policies', icon: FileCheck2 },
+          { key: 'renewals' as ScreenKey, label: 'Renewals', icon: Clock },
+          { key: 'more' as const, label: 'More', icon: UserCircle },
+        ].map(item => {
+          const isMore = item.key === 'more';
+          const active = !isMore && activeScreen === item.key;
           const Icon = item.icon;
-          const active = tab === item.id;
           return (
-            <TouchableOpacity key={item.id} onPress={() => setTab(item.id)} style={styles.tabItem}>
-              <Icon size={20} color={active ? COLORS.primary : COLORS.textSecondary} strokeWidth={1.75} />
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>{item.label}</Text>
+            <TouchableOpacity
+              key={item.key}
+              onPress={() => (isMore ? setDrawerOpen(true) : navigateTo(item.key))}
+              style={styles.bottomItem}
+            >
+              <Icon size={20} color={active ? theme.brand : theme.textSubtle} strokeWidth={1.75} />
+              <Text style={[styles.bottomLabel, { color: active ? theme.brand : theme.textSubtle }]}>
+                {item.label}
+              </Text>
             </TouchableOpacity>
           );
         })}
       </View>
 
-      {/* Centered Lead Workspace Modal */}
-      <Modal visible={!!selectedLead} transparent animationType="fade" onRequestClose={() => setSelectedLead(null)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.brandTag}>{selectedLead?.reg} • {selectedLead?.stage}</Text>
-                <Text style={styles.modalTitle}>{selectedLead?.customer}</Text>
-              </View>
-              <TouchableOpacity onPress={() => setSelectedLead(null)}>
-                <Text style={styles.closeText}>✕</Text>
+      {/* Slide-out Sidebar Drawer */}
+      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setDrawerOpen(false)}
+          style={[styles.overlay, { backgroundColor: theme.overlay }]}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[styles.drawer, { backgroundColor: theme.drawerBg, borderRightColor: theme.border }]}
+          >
+            <View style={[styles.between, { marginBottom: 16 }]}>
+              <Text style={[styles.headerTitle, { color: theme.brand }]}>FIC Insurance</Text>
+              <TouchableOpacity onPress={() => setDrawerOpen(false)}>
+                <X size={20} color={theme.text} strokeWidth={1.75} />
               </TouchableOpacity>
             </View>
+            <ScrollView>
+              {DRAWER_SECTIONS.map(sec => (
+                <View key={sec.heading} style={{ marginBottom: 16 }}>
+                  <Text style={[styles.drawerHeading, { color: theme.textSubtle }]}>{sec.heading}</Text>
+                  {sec.items.map(item => {
+                    const active = activeScreen === item.key;
+                    const Icon = item.icon;
+                    return (
+                      <TouchableOpacity
+                        key={item.key}
+                        onPress={() => navigateTo(item.key)}
+                        style={[
+                          styles.drawerItem,
+                          active ? { backgroundColor: theme.brandSoft } : null,
+                        ]}
+                      >
+                        <Icon size={18} color={active ? theme.brand : theme.textMuted} strokeWidth={1.75} />
+                        <Text style={[styles.drawerItemText, { color: active ? theme.brand : theme.text }]}>
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ))}
+              <TouchableOpacity onPress={handleLogout} style={[styles.drawerItem, { marginTop: 8 }]}>
+                <LogOut size={18} color="#E11D48" strokeWidth={1.75} />
+                <Text style={[styles.drawerItemText, { color: '#E11D48' }]}>Logout</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
 
-            <View style={styles.modalTabs}>
-              {[
-                { id: 'lookup', label: '1. Lookup' },
-                { id: 'otp', label: '2. OTP Call' },
-                { id: 'issue', label: '3. Issue' },
-              ].map((mt) => (
+      {/* Quick Search Modal */}
+      <Modal visible={searchModalOpen} transparent animationType="fade" onRequestClose={() => setSearchModalOpen(false)}>
+        <View style={[styles.modalCenter, { backgroundColor: theme.overlay }]}>
+          <View style={[styles.modalCard, { backgroundColor: theme.modalBg, borderColor: theme.border }]}>
+            <View style={styles.between}>
+              <Text style={[styles.panelTitle, { color: theme.text }]}>Quick Jump</Text>
+              <TouchableOpacity onPress={() => setSearchModalOpen(false)}>
+                <X size={20} color={theme.text} strokeWidth={1.75} />
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              value={quickSearchQuery}
+              onChangeText={setQuickSearchQuery}
+              placeholder="Jump to screen..."
+              placeholderTextColor={theme.textSubtle}
+              autoFocus
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text, marginVertical: 10 }]}
+            />
+            {(Object.keys(SCREEN_META) as ScreenKey[])
+              .filter(k => SCREEN_META[k].title.toLowerCase().includes(quickSearchQuery.trim().toLowerCase()))
+              .map(k => (
                 <TouchableOpacity
-                  key={mt.id}
-                  onPress={() => setDrawerTab(mt.id as any)}
-                  style={[styles.modalTabBtn, drawerTab === mt.id && styles.modalTabBtnActive]}
+                  key={k}
+                  onPress={() => {
+                    setQuickSearchQuery('');
+                    navigateTo(k);
+                  }}
+                  style={[styles.listRow, { borderTopColor: theme.border }]}
                 >
-                  <Text style={[styles.modalTabText, drawerTab === mt.id && { color: '#0b2545' }]}>{mt.label}</Text>
+                  <Text style={[styles.rowTitle, { color: theme.text }]}>{SCREEN_META[k].title}</Text>
                 </TouchableOpacity>
               ))}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Notifications Modal */}
+      <Modal visible={notifModalOpen} transparent animationType="fade" onRequestClose={() => setNotifModalOpen(false)}>
+        <View style={[styles.modalCenter, { backgroundColor: theme.overlay }]}>
+          <View style={[styles.modalCard, { backgroundColor: theme.modalBg, borderColor: theme.border }]}>
+            <View style={styles.between}>
+              <Text style={[styles.panelTitle, { color: theme.text }]}>Notifications</Text>
+              <TouchableOpacity onPress={() => setNotifModalOpen(false)}>
+                <X size={20} color={theme.text} strokeWidth={1.75} />
+              </TouchableOpacity>
             </View>
+            {notifications.map(n => (
+              <TouchableOpacity
+                key={n.id}
+                onPress={() => setNotifications(prev => prev.map(x => (x.id === n.id ? { ...x, read: true } : x)))}
+                style={[styles.listRow, { borderTopColor: theme.border }]}
+              >
+                <View style={styles.flex1}>
+                  <Text style={[styles.rowTitle, { color: theme.text }]}>{n.title}</Text>
+                  <Text style={[styles.rowSub, { color: theme.textMuted }]}>{n.message}</Text>
+                  <Text style={[styles.rowSub, { color: theme.textSubtle }]}>{n.time}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      </Modal>
 
-            <View style={styles.modalBody}>
-              {drawerTab === 'lookup' && (
-                <>
-                  <Text style={styles.itemSub}>Vehicle: {selectedLead?.car} ({selectedLead?.year})</Text>
-                  <Text style={styles.itemSub}>Partner App: {selectedLead?.app} • Plan: {selectedLead?.plan}</Text>
-                  <Text style={styles.itemSub}>IDV: ₹{selectedLead?.idv.toLocaleString('en-IN')}</Text>
-                  <TouchableOpacity
-                    style={styles.navyBtn}
-                    onPress={() => {
-                      setLeads((prev) => prev.map((x) => (x.id === selectedLead?.id ? { ...x, stage: 'Filling in App' } : x)));
-                      setDrawerTab('otp');
-                    }}
-                  >
-                    <Text style={styles.btnText}>Save &amp; Move to OTP Call →</Text>
-                  </TouchableOpacity>
-                </>
-              )}
+      {/* Lead Workspace Sheet */}
+      <Modal visible={Boolean(selectedLead)} transparent animationType="slide" onRequestClose={() => setSelectedLead(null)}>
+        <View style={[styles.sheetOverlay, { backgroundColor: theme.overlay }]}>
+          {selectedLead ? (
+            <View style={[styles.sheet, { backgroundColor: theme.modalBg, borderColor: theme.border }]}>
+              <View style={[styles.sheetHeader, { backgroundColor: '#0F172A' }]}>
+                <View style={styles.flex1}>
+                  <Text style={[styles.rowSub, styles.mono, { color: '#A5B4FC' }]}>
+                    {selectedLead.regNumber} · {STAGE_META[selectedLead.stage].label}
+                  </Text>
+                  <Text style={[styles.cardTitle, { color: '#FFFFFF' }]}>{selectedLead.customerName}</Text>
+                </View>
+                <TouchableOpacity onPress={() => setSelectedLead(null)}>
+                  <X size={22} color="#FFFFFF" strokeWidth={1.75} />
+                </TouchableOpacity>
+              </View>
 
-              {drawerTab === 'otp' && (
-                <>
-                  <Text style={styles.boldText}>Customer Mobile: {selectedLead?.phone}</Text>
-                  <Text style={styles.itemSub}>OTP Calls Logged: {selectedLead?.otpCalls}</Text>
+              {/* 4 Sub-tabs */}
+              <View style={[styles.tabRow, { borderBottomColor: theme.border }]}>
+                {[
+                  { key: 'details' as const, label: 'Details' },
+                  { key: 'quote' as const, label: 'Lookup & Quote' },
+                  { key: 'otp' as const, label: 'OTP Call' },
+                  { key: 'issue' as const, label: 'Issue Policy' },
+                ].map(t => (
                   <TouchableOpacity
-                    style={styles.amberBtn}
-                    onPress={() => {
-                      setLeads((prev) => prev.map((x) => (x.id === selectedLead?.id ? { ...x, otpCalls: x.otpCalls + 1, stage: 'Call for OTP' } : x)));
-                      setDrawerTab('issue');
-                    }}
+                    key={t.key}
+                    onPress={() => setWorkspaceTab(t.key)}
+                    style={[
+                      styles.wsTab,
+                      workspaceTab === t.key ? { borderBottomColor: theme.brand, borderBottomWidth: 2 } : null,
+                    ]}
                   >
-                    <Text style={styles.btnText}>Log OTP Call &amp; Proceed →</Text>
+                    <Text
+                      style={[
+                        styles.wsTabText,
+                        { color: workspaceTab === t.key ? theme.brand : theme.textSubtle },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {t.label}
+                    </Text>
                   </TouchableOpacity>
-                </>
-              )}
+                ))}
+              </View>
 
-              {drawerTab === 'issue' && (
-                <>
-                  <Text style={styles.boldText}>Issue Policy &amp; Archive in Vault</Text>
-                  <Text style={styles.itemSub}>Quoted Premium: ₹{selectedLead?.quote.toLocaleString('en-IN')}</Text>
-                  <TouchableOpacity
-                    style={styles.greenBtn}
-                    onPress={() => {
-                      setLeads((prev) => prev.map((x) => (x.id === selectedLead?.id ? { ...x, stage: 'Policy Issued' } : x)));
-                      setSelectedLead(null);
-                      Alert.alert('Policy Issued', 'Archived in Issued Policy Vault.');
-                    }}
-                  >
-                    <Text style={styles.btnText}>Mark Policy Issued</Text>
-                  </TouchableOpacity>
-                </>
-              )}
+              <ScrollView style={styles.sheetBody} contentContainerStyle={{ paddingBottom: 28 }}>
+                {workspaceTab === 'details' ? (
+                  <View style={styles.sectionGap}>
+                    <View style={styles.between}>
+                      <Text style={[styles.rowTitle, { color: theme.text }]}>{selectedLead.phone}</Text>
+                      <TouchableOpacity onPress={() => copyText(selectedLead.phone, 'Phone copied')}>
+                        <Copy size={16} color={theme.brand} strokeWidth={1.75} />
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+                      {selectedLead.carMake} {selectedLead.carModel} {selectedLead.carVariant || ''} · {selectedLead.fuelType} · {selectedLead.regYear} · RTO {selectedLead.rtoCode}
+                    </Text>
+                    <Text style={[styles.rowSub, { color: theme.textMuted }]}>
+                      Policy: {selectedLead.policyType} · Previous Expiry: {selectedLead.previousExpiryDate || '-'} · NCB: {selectedLead.ncbPercent}%
+                    </Text>
+                    <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Stage Pipeline</Text>
+                    <View style={styles.wrapRow}>
+                      {STAGE_ORDER.map(st => {
+                        const active = selectedLead.stage === st;
+                        return (
+                          <TouchableOpacity
+                            key={st}
+                            onPress={() => patchSelectedLead({ stage: st }, `Moved to ${STAGE_META[st].label}`)}
+                            style={[
+                              styles.filterChip,
+                              { backgroundColor: active ? theme.brand : theme.surfaceAlt, borderColor: active ? theme.brand : theme.border },
+                            ]}
+                          >
+                            <Text style={[styles.filterChipText, { color: active ? '#FFFFFF' : theme.textMuted }]}>
+                              {STAGE_META[st].short}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => handleDeleteLead(selectedLead)}
+                      style={[styles.logoutBtn, { borderColor: '#FECDD3', backgroundColor: '#FFF1F2', marginTop: 8 }]}
+                    >
+                      <Trash2 size={15} color="#E11D48" strokeWidth={1.75} />
+                      <Text style={styles.logoutText}>Delete Lead</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+
+                {workspaceTab === 'quote' ? (
+                  <View style={styles.sectionGap}>
+                    <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Partner Insurer</Text>
+                    <View style={styles.wrapRow}>
+                      {PARTNER_INSURERS.map(ins => (
+                        <TouchableOpacity
+                          key={ins}
+                          onPress={() => setQuoteInsurer(ins)}
+                          style={[
+                            styles.filterChip,
+                            { backgroundColor: quoteInsurer === ins ? theme.brand : theme.surfaceAlt, borderColor: quoteInsurer === ins ? theme.brand : theme.border },
+                          ]}
+                        >
+                          <Text style={[styles.filterChipText, { color: quoteInsurer === ins ? '#FFFFFF' : theme.textMuted }]}>
+                            {ins}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Plan Type</Text>
+                    <View style={styles.wrapRow}>
+                      {PLAN_TYPES.map(pt => (
+                        <TouchableOpacity
+                          key={pt}
+                          onPress={() => setQuotePlan(pt)}
+                          style={[
+                            styles.filterChip,
+                            { backgroundColor: quotePlan === pt ? theme.brand : theme.surfaceAlt, borderColor: quotePlan === pt ? theme.brand : theme.border },
+                          ]}
+                        >
+                          <Text style={[styles.filterChipText, { color: quotePlan === pt ? '#FFFFFF' : theme.textMuted }]}>
+                            {pt}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <View style={styles.rowGap}>
+                      <View style={styles.flex1}>
+                        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>IDV Amount</Text>
+                        <TextInput
+                          value={quoteIdv}
+                          onChangeText={setQuoteIdv}
+                          keyboardType="numeric"
+                          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                        />
+                      </View>
+                      <View style={styles.flex1}>
+                        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Quoted Premium</Text>
+                        <TextInput
+                          value={quotePremium}
+                          onChangeText={setQuotePremium}
+                          keyboardType="numeric"
+                          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                        />
+                      </View>
+                    </View>
+                    <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Inspection Status</Text>
+                    <View style={styles.wrapRow}>
+                      {INSPECTION_STATUSES.map(st => (
+                        <TouchableOpacity
+                          key={st}
+                          onPress={() => setQuoteInspection(st)}
+                          style={[
+                            styles.filterChip,
+                            { backgroundColor: quoteInspection === st ? theme.brand : theme.surfaceAlt, borderColor: quoteInspection === st ? theme.brand : theme.border },
+                          ]}
+                        >
+                          <Text style={[styles.filterChipText, { color: quoteInspection === st ? '#FFFFFF' : theme.textMuted }]}>
+                            {st}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Add-Ons</Text>
+                    <View style={styles.wrapRow}>
+                      {ADD_ONS.map(ao => {
+                        const active = quoteAddOns.includes(ao);
+                        return (
+                          <TouchableOpacity
+                            key={ao}
+                            onPress={() =>
+                              setQuoteAddOns(prev => (prev.includes(ao) ? prev.filter(x => x !== ao) : [...prev, ao]))
+                            }
+                            style={[
+                              styles.filterChip,
+                              { backgroundColor: active ? theme.brand : theme.surfaceAlt, borderColor: active ? theme.brand : theme.border },
+                            ]}
+                          >
+                            <Text style={[styles.filterChipText, { color: active ? '#FFFFFF' : theme.textMuted }]}>{ao}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                    <TouchableOpacity
+                      onPress={() =>
+                        copyText(
+                          `Quote for ${selectedLead.regNumber}: ${quoteInsurer} ${quotePlan}, IDV ${formatINR(Number(quoteIdv))}, Premium ${formatINR(Number(quotePremium))}. Add-ons: ${quoteAddOns.join(', ')}.`,
+                          'Quote copied for WhatsApp',
+                        )
+                      }
+                      style={[styles.actionBtnOutline, { borderColor: theme.borderStrong, justifyContent: 'center', height: 42 }]}
+                    >
+                      <Copy size={14} color={theme.text} strokeWidth={1.75} />
+                      <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>Copy Quote Text</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() =>
+                        patchSelectedLead(
+                          {
+                            insurer: quoteInsurer,
+                            planType: quotePlan,
+                            idvAmount: Number(quoteIdv || 0),
+                            quotedPremium: Number(quotePremium || 0),
+                            inspectionStatus: quoteInspection,
+                            addOns: quoteAddOns,
+                            stage: selectedLead.stage === 'new_details' ? 'quote_shared' : selectedLead.stage,
+                          },
+                          'Quote saved & synced.',
+                        )
+                      }
+                      style={[styles.primaryBtn, { backgroundColor: theme.brand }]}
+                    >
+                      <Text style={styles.primaryBtnText}>Save & Sync Quote</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+
+                {workspaceTab === 'otp' ? (
+                  <View style={styles.sectionGap}>
+                    <TouchableOpacity
+                      onPress={() => dialCustomer(selectedLead.phone)}
+                      style={[styles.primaryBtn, { backgroundColor: '#059669', flexDirection: 'row', gap: 8 }]}
+                    >
+                      <Phone size={16} color="#FFFFFF" strokeWidth={1.75} />
+                      <Text style={styles.primaryBtnText}>Call {selectedLead.phone}</Text>
+                    </TouchableOpacity>
+                    <Text style={[styles.rowSub, styles.mono, { color: theme.textMuted }]}>
+                      OTP Calls Logged: {selectedLead.otpCallCount || 0}
+                    </Text>
+                    {OTP_CHECKLIST.map((item, idx) => (
+                      <TouchableOpacity
+                        key={item}
+                        onPress={() => setOtpChecks(prev => prev.map((v, i) => (i === idx ? !v : v)))}
+                        style={[styles.listRow, { borderTopColor: theme.border }]}
+                      >
+                        <CheckCircle2
+                          size={18}
+                          color={otpChecks[idx] ? '#059669' : theme.borderStrong}
+                          strokeWidth={1.75}
+                        />
+                        <Text style={[styles.rowTitle, { color: theme.text }]}>{item}</Text>
+                      </TouchableOpacity>
+                    ))}
+                    <TextInput
+                      value={otpNoteDraft}
+                      onChangeText={setOtpNoteDraft}
+                      placeholder="OTP call note..."
+                      placeholderTextColor={theme.textSubtle}
+                      style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                    />
+                    <TouchableOpacity
+                      onPress={() =>
+                        patchSelectedLead(
+                          {
+                            otpCallCount: (selectedLead.otpCallCount || 0) + 1,
+                            otpCallNote: otpNoteDraft,
+                            stage: 'quote_shared',
+                          },
+                          'OTP call logged & stage advanced.',
+                        )
+                      }
+                      style={[styles.primaryBtn, { backgroundColor: '#D97706' }]}
+                    >
+                      <Text style={styles.primaryBtnText}>Log OTP Call & Proceed</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+
+                {workspaceTab === 'issue' ? (
+                  <View style={styles.sectionGap}>
+                    <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Policy Number</Text>
+                    <TextInput
+                      value={policyNoDraft}
+                      onChangeText={setPolicyNoDraft}
+                      placeholder="e.g. ICICI-2026-99102"
+                      placeholderTextColor={theme.textSubtle}
+                      style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                    />
+                    <View style={styles.rowGap}>
+                      <View style={styles.flex1}>
+                        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>FIC Earnings (INR)</Text>
+                        <TextInput
+                          value={earningsDraft}
+                          onChangeText={setEarningsDraft}
+                          keyboardType="numeric"
+                          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                        />
+                      </View>
+                      <View style={styles.flex1}>
+                        <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Next Expiry</Text>
+                        <TextInput
+                          value={nextExpiryDraft}
+                          onChangeText={setNextExpiryDraft}
+                          style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                        />
+                      </View>
+                    </View>
+                    <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Shared Via</Text>
+                    <View style={styles.wrapRow}>
+                      {(['Pending', 'WhatsApp', 'Email', 'WhatsApp & Email'] as SharedVia[]).map(sv => (
+                        <TouchableOpacity
+                          key={sv}
+                          onPress={() => setSharedViaDraft(sv)}
+                          style={[
+                            styles.filterChip,
+                            { backgroundColor: sharedViaDraft === sv ? theme.brand : theme.surfaceAlt, borderColor: sharedViaDraft === sv ? theme.brand : theme.border },
+                          ]}
+                        >
+                          <Text style={[styles.filterChipText, { color: sharedViaDraft === sv ? '#FFFFFF' : theme.textMuted }]}>
+                            {sv}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <TouchableOpacity
+                      onPress={async () => {
+                        const fileName = `${policyNoDraft || selectedLead.regNumber}.pdf`;
+                        const doc = { fileName, mimeType: 'application/pdf', uploadedAt: new Date().toISOString() };
+                        await uploadPolicyDocument(selectedLead.id, doc);
+                        await patchSelectedLead({ policyDocument: doc }, `Attached ${fileName}`);
+                      }}
+                      style={[styles.actionBtnOutline, { borderColor: theme.borderStrong, justifyContent: 'center', height: 42 }]}
+                    >
+                      <Upload size={14} color={theme.text} strokeWidth={1.75} />
+                      <Text style={[styles.actionBtnOutlineText, { color: theme.text }]}>
+                        {selectedLead.policyDocument?.fileName || 'Attach Policy PDF'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() =>
+                        patchSelectedLead(
+                          {
+                            policyNumber: policyNoDraft || `POL-${Date.now().toString().slice(-6)}`,
+                            ficEarnings: Number(earningsDraft || 0),
+                            nextExpiryDate: nextExpiryDraft,
+                            sharedVia: sharedViaDraft,
+                            stage: 'policy_issued',
+                          },
+                          'Policy issued & synced.',
+                        )
+                      }
+                      style={[styles.primaryBtn, { backgroundColor: '#059669' }]}
+                    >
+                      <Text style={styles.primaryBtnText}>Mark Policy Issued</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+              </ScrollView>
             </View>
+          ) : null}
+        </View>
+      </Modal>
+
+      {/* New Lead Modal */}
+      <Modal visible={newLeadOpen} transparent animationType="slide" onRequestClose={() => setNewLeadOpen(false)}>
+        <View style={[styles.sheetOverlay, { backgroundColor: theme.overlay }]}>
+          <View style={[styles.sheet, { backgroundColor: theme.modalBg, borderColor: theme.border }]}>
+            <View style={[styles.sheetHeader, { backgroundColor: theme.brand }]}>
+              <Text style={[styles.cardTitle, { color: '#FFFFFF' }]}>New Insurance Lead</Text>
+              <TouchableOpacity onPress={() => setNewLeadOpen(false)}>
+                <X size={22} color="#FFFFFF" strokeWidth={1.75} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.sheetBody} contentContainerStyle={{ paddingBottom: 28 }}>
+              <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Customer Name *</Text>
+              <TextInput
+                value={newLeadForm.customerName}
+                onChangeText={v => setNewLeadForm(f => ({ ...f, customerName: v }))}
+                style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+              />
+              <View style={styles.rowGap}>
+                <View style={styles.flex1}>
+                  <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Phone *</Text>
+                  <TextInput
+                    value={newLeadForm.phone}
+                    onChangeText={v => setNewLeadForm(f => ({ ...f, phone: v }))}
+                    keyboardType="phone-pad"
+                    style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                  />
+                </View>
+                <View style={styles.flex1}>
+                  <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Reg Number *</Text>
+                  <TextInput
+                    value={newLeadForm.regNumber}
+                    onChangeText={v => setNewLeadForm(f => ({ ...f, regNumber: v }))}
+                    autoCapitalize="characters"
+                    style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                  />
+                </View>
+              </View>
+              <View style={styles.rowGap}>
+                <View style={styles.flex1}>
+                  <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Car Make</Text>
+                  <TextInput
+                    value={newLeadForm.carMake}
+                    onChangeText={v => setNewLeadForm(f => ({ ...f, carMake: v }))}
+                    style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                  />
+                </View>
+                <View style={styles.flex1}>
+                  <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Car Model</Text>
+                  <TextInput
+                    value={newLeadForm.carModel}
+                    onChangeText={v => setNewLeadForm(f => ({ ...f, carModel: v }))}
+                    style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+                  />
+                </View>
+              </View>
+              <View style={[styles.between, { marginVertical: 10 }]}>
+                <Text style={[styles.rowTitle, { color: theme.text }]}>Claim Made Last Year (resets NCB)</Text>
+                <Switch
+                  value={newLeadForm.claimMadeLastYear}
+                  onValueChange={v => setNewLeadForm(f => ({ ...f, claimMadeLastYear: v, ncbPercent: v ? '0' : f.ncbPercent }))}
+                />
+              </View>
+              <TouchableOpacity
+                onPress={handleCreateLead}
+                style={[styles.primaryBtn, { backgroundColor: theme.brand, marginTop: 8 }]}
+              >
+                <Text style={styles.primaryBtnText}>Create Lead</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* New Claim Modal */}
+      <Modal visible={newClaimOpen} transparent animationType="slide" onRequestClose={() => setNewClaimOpen(false)}>
+        <View style={[styles.sheetOverlay, { backgroundColor: theme.overlay }]}>
+          <View style={[styles.sheet, { backgroundColor: theme.modalBg, borderColor: theme.border }]}>
+            <View style={[styles.sheetHeader, { backgroundColor: '#E11D48' }]}>
+              <Text style={[styles.cardTitle, { color: '#FFFFFF' }]}>Log New Claim</Text>
+              <TouchableOpacity onPress={() => setNewClaimOpen(false)}>
+                <X size={22} color="#FFFFFF" strokeWidth={1.75} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.sheetBody} contentContainerStyle={{ paddingBottom: 28 }}>
+              <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Customer Name *</Text>
+              <TextInput
+                value={newClaimForm.customerName}
+                onChangeText={v => setNewClaimForm(f => ({ ...f, customerName: v }))}
+                style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+              />
+              <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Reg Number *</Text>
+              <TextInput
+                value={newClaimForm.regNumber}
+                onChangeText={v => setNewClaimForm(f => ({ ...f, regNumber: v }))}
+                autoCapitalize="characters"
+                style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+              />
+              <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Claim Type</Text>
+              <View style={styles.wrapRow}>
+                {(['Cashless', 'Reimbursement'] as ClaimType[]).map(ct => (
+                  <TouchableOpacity
+                    key={ct}
+                    onPress={() => setNewClaimForm(f => ({ ...f, claimType: ct }))}
+                    style={[
+                      styles.filterChip,
+                      { backgroundColor: newClaimForm.claimType === ct ? '#E11D48' : theme.surfaceAlt, borderColor: newClaimForm.claimType === ct ? '#E11D48' : theme.border },
+                    ]}
+                  >
+                    <Text style={[styles.filterChipText, { color: newClaimForm.claimType === ct ? '#FFFFFF' : theme.textMuted }]}>
+                      {ct}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={[styles.fieldLabel, { color: theme.textMuted }]}>Description</Text>
+              <TextInput
+                value={newClaimForm.description}
+                onChangeText={v => setNewClaimForm(f => ({ ...f, description: v }))}
+                placeholder="Incident summary..."
+                placeholderTextColor={theme.textSubtle}
+                style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }]}
+              />
+              <TouchableOpacity
+                onPress={handleCreateClaim}
+                style={[styles.primaryBtn, { backgroundColor: '#E11D48', marginTop: 12 }]}
+              >
+                <Text style={styles.primaryBtnText}>Save Claim</Text>
+              </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -636,72 +2222,109 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#F7F9FE' },
-  header: { backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#E1E9F5' },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brandTag: { color: '#6944D8', fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  headerTitle: { color: '#101C40', fontSize: 18, fontWeight: '800', marginTop: 2 },
-  rolePill: { backgroundColor: '#FDECEE', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
-  rolePillText: { color: '#E84C5B', fontSize: 11, fontWeight: '700' },
-  searchInput: { marginTop: 10, backgroundColor: '#F1F4FA', color: '#101C40', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 12, borderWidth: 1, borderColor: '#E1E9F5' },
-  topTabStrip: { marginTop: 10 },
-  topTabChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: '#F1F4FA' },
-  topTabChipActive: { backgroundColor: '#6944D8' },
-  topTabText: { color: '#65738F', fontSize: 11, fontWeight: '600' },
-  topTabTextActive: { color: '#FFFFFF', fontWeight: '700' },
-  body: { flex: 1 },
-  bodyContent: { padding: 16, paddingBottom: 80, gap: 12 },
+  container: { flex: 1 },
+  flex1: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  mono: { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontVariant: ['tabular-nums'] },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  headerTitle: { fontSize: 16, fontWeight: '800' },
+  headerSubtitle: { fontSize: 11 },
+  iconBtn: { padding: 6, position: 'relative' },
+  notifDot: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#E11D48',
+  },
+  avatar: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  avatarLg: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginBottom: 10 },
+  avatarLgText: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
+  scrollContent: { padding: 14, paddingBottom: 24 },
+  sectionGap: { gap: 12 },
+  rowGap: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  actionBar: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 8 },
+  actionBarSummary: { fontSize: 12, fontWeight: '600' },
+  actionRow: { gap: 8 },
+  actionChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  actionChipText: { fontSize: 12, fontWeight: '600' },
+  actionChipPrimary: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  actionChipPrimaryText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  kpiCard: { flex: 1, minWidth: '45%', backgroundColor: '#fff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#e2e8f0' },
-  kpiLabel: { fontSize: 10, fontWeight: '700', color: '#94a3b8' },
-  kpiValue: { fontSize: 20, fontWeight: '700', color: '#0F294A', marginTop: 4 },
-  filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0' },
-  filterChipActive: { backgroundColor: '#0F294A', borderColor: '#0F294A' },
-  filterChipText: { fontSize: 11, fontWeight: '600', color: '#475569' },
-  stack: { gap: 12 },
-  tabletGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  card: { backgroundColor: '#fff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e2e8f0', gap: 6 },
-  tabletCard: { width: '48.8%' },
-  codeText: { fontSize: 11, fontWeight: '700', color: '#0F294A' },
-  boldText: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
-  itemSub: { fontSize: 12, color: '#64748b' },
-  priceText: { fontSize: 13, fontWeight: '700', color: '#059669' },
-  linkText: { fontSize: 11, fontWeight: '700', color: '#D97706' },
-  badge: { fontSize: 10, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: 'hidden' },
-  badgeAmber: { backgroundColor: '#fffbeb', color: '#b45309' },
-  badgeGreen: { backgroundColor: '#ecfdf5', color: '#047857' },
-  badgeRed: { backgroundColor: '#fef2f2', color: '#b91c1c' },
-  navyBtn: { marginTop: 6, backgroundColor: '#0F294A', borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
-  amberBtn: { marginTop: 6, backgroundColor: '#D97706', borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
-  greenBtn: { marginTop: 6, backgroundColor: '#059669', borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
-  btnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  inputBox: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 13, color: '#0f172a', backgroundColor: '#fff' },
-  tabBar: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E1E9F5', paddingVertical: 8 },
-  tabItem: { flex: 1, alignItems: 'center', gap: 3 },
-  tabText: { fontSize: 10, fontWeight: '600', color: '#65738F' },
-  tabTextActive: { color: '#6944D8', fontWeight: '700' },
-  drawerOverlay: { flex: 1, backgroundColor: 'rgba(16,28,64,0.35)', flexDirection: 'row' },
-  drawerPanel: { width: '78%', maxWidth: 310, backgroundColor: '#FFFFFF', height: '100%', padding: 16, justifyContent: 'space-between' },
-  drawerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F3F0FF', padding: 12, borderRadius: 16, marginBottom: 6, borderWidth: 1, borderColor: '#E1E9F5' },
-  drawerLogo: { width: 36, height: 36, borderRadius: 10 },
-  drawerBrand: { fontSize: 15, fontWeight: '800', color: '#6944D8' },
-  drawerSub: { fontSize: 11, color: '#65738F', fontWeight: '500' },
-  drawerCloseBtn: { padding: 6, borderRadius: 10, backgroundColor: '#FFFFFF' },
-  drawerSection: { fontSize: 10, fontWeight: '700', color: '#94A3B8', letterSpacing: 1, marginTop: 12, marginBottom: 4, marginLeft: 12 },
-  drawerItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12, marginBottom: 2 },
-  drawerItemActive: { backgroundColor: '#F3F0FF' },
-  drawerItemText: { fontSize: 14, fontWeight: '600', color: '#101C40' },
-  drawerItemTextActive: { color: '#6944D8', fontWeight: '700' },
-  logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#FDECEE', marginTop: 8, borderWidth: 1, borderColor: '#F9C6CB' },
-  logoutText: { fontSize: 14, fontWeight: '700', color: '#E84C5B' },
-  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.65)', justifyContent: 'center', padding: 16 },
-  modalCard: { backgroundColor: '#fff', borderRadius: 20, overflow: 'hidden', maxWidth: 520, width: '100%', alignSelf: 'center' },
-  modalHeader: { backgroundColor: '#0b2545', padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  modalTitle: { color: '#fff', fontSize: 16, fontWeight: '700', marginTop: 2 },
-  closeText: { color: '#fff', fontSize: 18, fontWeight: '700', paddingHorizontal: 6 },
-  modalTabs: { flexDirection: 'row', backgroundColor: '#f1f5f9', padding: 4 },
-  modalTabBtn: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 8 },
-  modalTabBtnActive: { backgroundColor: '#fff' },
-  modalTabText: { fontSize: 11, fontWeight: '700', color: '#64748b' },
-  modalBody: { padding: 16, gap: 10 },
+  kpiCard: { width: '48%', borderWidth: 1, borderRadius: 14, padding: 12, gap: 6 },
+  kpiIconBox: { width: 32, height: 32, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  kpiValue: { fontSize: 24, fontWeight: '800' },
+  kpiLabel: { fontSize: 11, fontWeight: '600' },
+  panel: { borderWidth: 1, borderRadius: 14, padding: 12 },
+  panelHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  panelTitle: { fontSize: 14, fontWeight: '700' },
+  linkText: { fontSize: 12, fontWeight: '700' },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: 1 },
+  indexBadge: { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  indexText: { fontSize: 12, fontWeight: '700' },
+  rowTitle: { fontSize: 13, fontWeight: '700' },
+  rowSub: { fontSize: 12 },
+  stageBadge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  stageBadgeText: { fontSize: 10, fontWeight: '700' },
+  smallBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 },
+  smallBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  smallBtnOutline: { borderWidth: 1, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 },
+  smallBtnOutlineText: { fontSize: 12, fontWeight: '600' },
+  shortcutCard: { width: '48%', borderWidth: 1, borderRadius: 12, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  shortcutText: { fontSize: 13, fontWeight: '700' },
+  searchBox: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, height: 42, gap: 8 },
+  searchInput: { flex: 1, fontSize: 13, paddingVertical: 0 },
+  toggleBtn: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, height: 42, alignItems: 'center', justifyContent: 'center' },
+  toggleBtnText: { fontSize: 12, fontWeight: '700' },
+  chipsRow: { gap: 8, paddingVertical: 2 },
+  filterChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  filterChipText: { fontSize: 11, fontWeight: '600' },
+  card: { borderWidth: 1, borderRadius: 14, padding: 14 },
+  cardTitle: { fontSize: 15, fontWeight: '800', marginTop: 4 },
+  cardActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 8 },
+  actionBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  actionBtnOutline: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 8 },
+  actionBtnOutlineText: { fontSize: 12, fontWeight: '600' },
+  boardRow: { gap: 10 },
+  boardCol: { width: 220, borderWidth: 1, borderRadius: 14, padding: 10, gap: 8 },
+  boardItem: { borderWidth: 1, borderRadius: 10, padding: 10 },
+  fieldLabel: { fontSize: 11, fontWeight: '600', marginBottom: 4, marginTop: 6 },
+  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, height: 42, fontSize: 13 },
+  bigStat: { fontSize: 22, fontWeight: '800' },
+  primaryBtn: { height: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderRadius: 12, height: 44 },
+  logoutText: { color: '#E11D48', fontSize: 13, fontWeight: '700' },
+  bottomBar: { flexDirection: 'row', borderTopWidth: 1, paddingVertical: 8 },
+  bottomItem: { flex: 1, alignItems: 'center', gap: 3 },
+  bottomLabel: { fontSize: 10, fontWeight: '600' },
+  overlay: { flex: 1, flexDirection: 'row' },
+  drawer: { width: 270, height: '100%', padding: 16, borderRightWidth: 1 },
+  drawerHeading: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 },
+  drawerItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 10 },
+  drawerItemText: { fontSize: 13, fontWeight: '600' },
+  modalCenter: { flex: 1, justifyContent: 'center', padding: 18 },
+  modalCard: { borderWidth: 1, borderRadius: 16, padding: 16, maxHeight: '80%' },
+  sheetOverlay: { flex: 1, justifyContent: 'flex-end' },
+  sheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, maxHeight: '88%', overflow: 'hidden' },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
+  sheetBody: { padding: 16 },
+  tabRow: { flexDirection: 'row', borderBottomWidth: 1 },
+  wsTab: { flex: 1, alignItems: 'center', paddingVertical: 11 },
+  wsTabText: { fontSize: 11, fontWeight: '700' },
+  toast: { position: 'absolute', bottom: 70, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999 },
+  toastText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
 });

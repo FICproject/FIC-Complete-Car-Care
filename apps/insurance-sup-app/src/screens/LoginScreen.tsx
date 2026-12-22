@@ -1,445 +1,222 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Image,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import {
-  ArrowRight,
-  Check,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Lock,
-  Mail,
-  Shield,
-  ShieldCheck,
-} from 'lucide-react-native';
-import { COLORS, SHADOW } from '../theme/tokens';
+import { Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react-native';
+import { loginSupervisor } from '../api/insuranceApi';
+import { ThemeTokens } from '../theme/tokens';
+import { SupervisorProfile } from '../types/insurance';
 
 interface LoginScreenProps {
-  onLoginSuccess: (user: { name: string; email: string; role: string; demo?: boolean }) => void;
+  theme: ThemeTokens;
+  onLoginSuccess: (token: string, profile: SupervisorProfile, offline?: boolean) => void;
 }
 
-export default function LoginScreen({ onLoginSuccess }: LoginScreenProps) {
-  const [identifier, setIdentifier] = useState('insurancesup@ficcccp.in');
-  const [password, setPassword] = useState('Password@123');
+export const LoginScreen: React.FC<LoginScreenProps> = ({ theme, onLoginSuccess }) => {
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [focusedField, setFocusedField] = useState<'id' | 'pw' | null>(null);
 
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(18)).current;
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: 1, duration: 320, useNativeDriver: true }),
-      Animated.timing(slideAnim, { toValue: 0, duration: 350, useNativeDriver: true }),
-    ]).start();
-  }, [fadeAnim, slideAnim]);
-
-  const handleSignIn = async () => {
+  const handleSubmit = async () => {
     setError('');
     if (!identifier.trim() || !password) {
-      setError('Please enter your work email or mobile number and password.');
+      setError('Enter your supervisor email or phone number and password.');
       return;
     }
     setLoading(true);
     try {
-      const res = await fetch('http://10.0.2.2:3000/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: identifier.trim(), password }),
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success) {
-        const user = json.data?.user || {};
-        if (user.role && user.role !== 'insurance_sup') {
-          setError('Access denied: This app is restricted to Insurance Supervisors.');
-          return;
-        }
-        onLoginSuccess({
-          name: user.name || 'Insurance Supervisor',
-          email: user.email || identifier.trim(),
-          role: 'insurance_sup',
-        });
+      const res = await loginSupervisor(identifier, password);
+      if (!res.success || !res.data?.token) {
+        setError(res.message || 'Sign in failed.');
         return;
       }
-      if (
-        identifier.trim().toLowerCase() === 'insurancesup@ficcccp.in' &&
-        password === 'Password@123'
-      ) {
-        onLoginSuccess({
-          name: 'Priya S.',
-          email: 'insurancesup@ficcccp.in',
-          role: 'insurance_sup',
-          demo: true,
-        });
-        return;
-      }
-      setError(json?.message || 'Invalid credentials. Please check and try again.');
-    } catch {
-      if (
-        identifier.trim().toLowerCase() === 'insurancesup@ficcccp.in' &&
-        password === 'Password@123'
-      ) {
-        onLoginSuccess({
-          name: 'Priya S.',
-          email: 'insurancesup@ficcccp.in',
-          role: 'insurance_sup',
-          demo: true,
-        });
-      } else {
-        setError('Unable to reach server. Use Quick Demo Access below.');
-      }
+      onLoginSuccess(res.data.token, res.data.user, res.offline);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleQuickDemo = () => {
-    onLoginSuccess({
-      name: 'Priya S.',
-      email: 'insurancesup@ficcccp.in',
-      role: 'insurance_sup',
-      demo: true,
-    });
-  };
-
   return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.lightBg} />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+    <KeyboardAvoidingView
+      style={[styles.container, { backgroundColor: theme.bg }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+            },
+          ]}
         >
-          {/* Decorative Lavender Curves */}
-          <View style={styles.topDecorLeft} />
-          <View style={styles.topDecorRight} />
+          <View style={[styles.brandBadge, { backgroundColor: theme.brand }]}>
+            <ShieldCheck size={28} color="#FFFFFF" strokeWidth={1.75} />
+          </View>
 
-          {/* Brand Header */}
-          <Animated.View style={[styles.brandSection, { opacity: fadeAnim }]}>
-            <View style={styles.logoRow}>
-              <Image source={require('../assets/fic_logo.jpg')} style={styles.logoImg} />
-              <View>
-                <View style={styles.brandTitleRow}>
-                  <Text style={styles.brandFic}>FIC </Text>
-                  <Text style={styles.brandCccp}>CCCP</Text>
-                </View>
-                <Text style={styles.brandSub}>Complete Car Care Platform</Text>
-              </View>
-            </View>
+          <Text style={[styles.eyebrow, { color: theme.brand }]}>FIC CCCP</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Insurance Supervisor Desk</Text>
+          <Text style={[styles.subtitle, { color: theme.textSubtle }]}>
+            Sign in with your authorized insurance supervisor account to manage leads, quotes, OTP calls, and policies.
+          </Text>
 
-            <View style={styles.roleBadge}>
-              <Shield size={14} color={COLORS.primary} strokeWidth={1.75} />
-              <Text style={styles.roleBadgeText}>Insurance Supervisor</Text>
+          {error ? (
+            <View style={[styles.errorBox, { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' }]}>
+              <Text style={styles.errorText}>{error}</Text>
             </View>
-          </Animated.View>
+          ) : null}
 
-          {/* Welcome + Insurance Hero */}
-          <Animated.View
-            style={[
-              styles.heroSection,
-              { opacity: fadeAnim, transform: [{ translateY: slideAnim }] },
-            ]}
-          >
-            <View style={styles.heroTextCol}>
-              <Text style={styles.welcomeTitle}>Welcome Back!</Text>
-              <Text style={styles.welcomeSub}>Handle insurance operations with confidence</Text>
-            </View>
-            <Image
-              source={require('../assets/insurance_hero.jpg')}
-              style={styles.heroImage}
-              resizeMode="contain"
+          <Text style={[styles.label, { color: theme.textMuted }]}>Email or Mobile Number</Text>
+          <View style={[styles.inputWrap, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
+            <Mail size={18} color={theme.textSubtle} strokeWidth={1.75} />
+            <TextInput
+              value={identifier}
+              onChangeText={setIdentifier}
+              placeholder="insurancesup@ficcccp.in"
+              placeholderTextColor={theme.textSubtle}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              style={[styles.input, { color: theme.text }]}
             />
-          </Animated.View>
+          </View>
 
-          {/* Form Card */}
-          <Animated.View style={[styles.formCard, { opacity: fadeAnim }]}>
-            {error ? (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            ) : null}
-
-            <View
-              style={[
-                styles.inputWrap,
-                focusedField === 'id' && styles.inputFocused,
-              ]}
-            >
-              <Mail size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
-              <TextInput
-                style={styles.input}
-                value={identifier}
-                onChangeText={setIdentifier}
-                placeholder="Email / Mobile Number"
-                placeholderTextColor={COLORS.textSecondary}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                onFocus={() => setFocusedField('id')}
-                onBlur={() => setFocusedField(null)}
-              />
-            </View>
-
-            <View
-              style={[
-                styles.inputWrap,
-                focusedField === 'pw' && styles.inputFocused,
-              ]}
-            >
-              <Lock size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
-              <TextInput
-                style={styles.input}
-                value={password}
-                onChangeText={setPassword}
-                placeholder="Password"
-                placeholderTextColor={COLORS.textSecondary}
-                secureTextEntry={!showPassword}
-                onFocus={() => setFocusedField('pw')}
-                onBlur={() => setFocusedField(null)}
-              />
-              <TouchableOpacity
-                onPress={() => setShowPassword((v) => !v)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                {showPassword ? (
-                  <EyeOff size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
-                ) : (
-                  <Eye size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
-                )}
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.optionsRow}>
-              <TouchableOpacity
-                style={styles.rememberRow}
-                onPress={() => setRememberMe((v) => !v)}
-              >
-                <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
-                  {rememberMe && <Check size={12} color="#FFFFFF" strokeWidth={2.5} />}
-                </View>
-                <Text style={styles.rememberText}>Remember me</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() =>
-                  setError('Contact Main Admin to reset your Insurance Supervisor password.')
-                }
-              >
-                <Text style={styles.forgotText}>Forgot password?</Text>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={[styles.signInBtn, loading && styles.btnDisabled]}
-              onPress={handleSignIn}
-              disabled={loading}
-              activeOpacity={0.85}
-            >
-              {loading ? (
-                <ActivityIndicator color="#FFFFFF" />
+          <Text style={[styles.label, { color: theme.textMuted }]}>Password</Text>
+          <View style={[styles.inputWrap, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
+            <Lock size={18} color={theme.textSubtle} strokeWidth={1.75} />
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Enter password"
+              placeholderTextColor={theme.textSubtle}
+              secureTextEntry={!showPassword}
+              style={[styles.input, { color: theme.text }]}
+            />
+            <TouchableOpacity onPress={() => setShowPassword(p => !p)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              {showPassword ? (
+                <EyeOff size={18} color={theme.textSubtle} strokeWidth={1.75} />
               ) : (
-                <View style={styles.signInInner}>
-                  <Text style={styles.signInText}>Sign In</Text>
-                  <ArrowRight size={18} color="#FFFFFF" strokeWidth={2} />
-                </View>
+                <Eye size={18} color={theme.textSubtle} strokeWidth={1.75} />
               )}
             </TouchableOpacity>
-
-            <View style={styles.orRow}>
-              <View style={styles.orLine} />
-              <Text style={styles.orText}>or</Text>
-              <View style={styles.orLine} />
-            </View>
-
-            <TouchableOpacity
-              style={styles.demoBtn}
-              onPress={handleQuickDemo}
-              activeOpacity={0.8}
-            >
-              <KeyRound size={16} color={COLORS.primary} strokeWidth={1.75} />
-              <Text style={styles.demoText}>Quick Demo Access</Text>
-            </TouchableOpacity>
-          </Animated.View>
-
-          {/* Secure Access Footer */}
-          <View style={styles.footer}>
-            <ShieldCheck size={14} color={COLORS.textPrimary} strokeWidth={1.75} />
-            <Text style={styles.footerText}>Secure Access</Text>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+
+          <TouchableOpacity
+            onPress={handleSubmit}
+            disabled={loading}
+            activeOpacity={0.85}
+            style={[styles.submitBtn, { backgroundColor: theme.brand, opacity: loading ? 0.75 : 1 }]}
+          >
+            {loading ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={styles.submitText}>Sign In to Desk</Text>
+            )}
+          </TouchableOpacity>
+
+          <Text style={[styles.footerNote, { color: theme.textSubtle }]}>
+            Authorized Insurance Supervisor access only. Offline cache activates automatically if the network is unavailable.
+          </Text>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
-}
+};
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
-  flex: { flex: 1 },
-  scrollContent: {
+  container: { flex: 1 },
+  scroll: {
     flexGrow: 1,
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 24,
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    padding: 20,
   },
-  topDecorLeft: {
-    position: 'absolute',
-    top: -60,
-    left: -60,
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: '#E8E0FF',
-    opacity: 0.75,
-  },
-  topDecorRight: {
-    position: 'absolute',
-    top: -40,
-    right: -50,
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: '#EDE8FF',
-    opacity: 0.65,
-  },
-  brandSection: { alignItems: 'center', marginTop: 8 },
-  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logoImg: { width: 44, height: 44, borderRadius: 12 },
-  brandTitleRow: { flexDirection: 'row', alignItems: 'baseline' },
-  brandFic: { fontSize: 22, fontWeight: '800', color: '#0878F9' },
-  brandCccp: { fontSize: 22, fontWeight: '800', color: COLORS.gold },
-  brandSub: { fontSize: 11, color: COLORS.textSecondary, fontWeight: '500' },
-  roleBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 12,
-    backgroundColor: '#FFFFFF',
+  card: {
     borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
     borderRadius: 20,
-    ...SHADOW,
+    padding: 24,
   },
-  roleBadgeText: { fontSize: 12, fontWeight: '600', color: COLORS.textPrimary },
-  heroSection: {
-    flexDirection: 'row',
+  brandBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 18,
-    marginBottom: 12,
-    backgroundColor: COLORS.lightBg,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    justifyContent: 'center',
+    marginBottom: 16,
   },
-  heroTextCol: { flex: 1, paddingRight: 8 },
-  welcomeTitle: { fontSize: 22, fontWeight: '800', color: COLORS.textPrimary },
-  welcomeSub: { fontSize: 13, color: COLORS.textSecondary, marginTop: 4, lineHeight: 18 },
-  heroImage: { width: 130, height: 84, borderRadius: 12 },
-  formCard: {
-    backgroundColor: COLORS.card,
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOW,
+  eyebrow: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    marginBottom: 4,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  subtitle: {
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 20,
   },
   errorBox: {
-    backgroundColor: '#FDECEE',
-    borderRadius: 10,
-    padding: 10,
-    marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#F9C6CB',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 14,
   },
-  errorText: { color: COLORS.danger, fontSize: 12, fontWeight: '600' },
+  errorText: {
+    color: '#BE123C',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginBottom: 6,
+    marginTop: 4,
+  },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.mutedBg,
-    borderRadius: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    height: 50,
-    marginBottom: 12,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 48,
+    marginBottom: 14,
     gap: 10,
   },
-  inputFocused: { borderColor: COLORS.primary, backgroundColor: '#FFFFFF' },
-  input: { flex: 1, fontSize: 14, color: COLORS.textPrimary },
-  optionsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
+  input: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 0,
   },
-  rememberRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: COLORS.primary,
+  submitBtn: {
+    height: 48,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
+    marginTop: 6,
   },
-  checkboxChecked: { backgroundColor: COLORS.primary },
-  rememberText: { fontSize: 13, color: COLORS.textPrimary },
-  forgotText: { fontSize: 13, color: COLORS.primary, fontWeight: '600' },
-  signInBtn: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 25,
-    height: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...SHADOW,
+  submitText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
   },
-  btnDisabled: { opacity: 0.7 },
-  signInInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  signInText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-  orRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 14, gap: 10 },
-  orLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
-  orText: { fontSize: 12, color: COLORS.textSecondary, fontWeight: '600' },
-  demoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 46,
-    borderRadius: 23,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: '#FFFFFF',
+  footerNote: {
+    fontSize: 11,
+    lineHeight: 16,
+    textAlign: 'center',
+    marginTop: 18,
   },
-  demoText: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 16,
-  },
-  footerText: { fontSize: 12, color: COLORS.textSecondary, fontWeight: '600' },
 });

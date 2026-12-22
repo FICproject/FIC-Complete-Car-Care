@@ -77,9 +77,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.insurancesupapp"
+    namespace "com.cccp.insurancesup"
     defaultConfig {
-        applicationId "com.insurancesupapp"
+        applicationId "com.cccp.insurancesup"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
