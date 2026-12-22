@@ -28,13 +28,87 @@ const ROOT_DIR = path.resolve(__dirname, '../../..');
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(cors());
+app.disable('x-powered-by');
+
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+
+const ALLOWED_ORIGINS = new Set(
+  [
+    process.env.APP_BASE_URL,
+    ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : []),
+  ]
+    .map((o) => String(o || '').trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      const normalized = origin.trim().replace(/\/+$/, '');
+      if (ALLOWED_ORIGINS.has(normalized)) return callback(null, true);
+      try {
+        const parsed = new URL(normalized);
+        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+          return callback(null, true);
+        }
+      } catch {
+        // reject malformed origin
+      }
+      return callback(null, false);
+    },
+    credentials: true,
+  })
+);
+
+function createRateLimiter({ windowMs, max }) {
+  const buckets = new Map();
+  return (req, res, next) => {
+    const key = req.ip || req.socket?.remoteAddress || 'unknown';
+    const now = Date.now();
+    let entry = buckets.get(key);
+    if (!entry || now > entry.resetAt) {
+      entry = { count: 0, resetAt: now + windowMs };
+      buckets.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many requests. Please try again in a minute.',
+        data: null,
+      });
+    }
+    if (buckets.size > 5000) {
+      for (const [k, v] of buckets) {
+        if (now > v.resetAt) buckets.delete(k);
+      }
+    }
+    return next();
+  };
+}
+
+const authLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30 });
+const publicFormLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20 });
+
 app.use(express.json({ limit: '10mb' }));
 app.use(morgan('dev'));
 
 app.get('/api/v1/health', (req, res) => {
   res.json({ success: true, message: 'FIC CCCP API is healthy', data: { timestamp: new Date().toISOString() } });
 });
+
+app.use('/api/v1/auth/login', authLimiter);
+app.use('/api/v1/auth/check-availability', authLimiter);
+app.use('/api/v1/public/insurance-quote', publicFormLimiter);
+app.use('/api/v1/public/insurance-apply', publicFormLimiter);
+app.use('/api/v1/public/insurance-applications', publicFormLimiter);
+app.use('/api/v1/emergency-bookings', publicFormLimiter);
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1', offlineDemoMiddleware);
@@ -87,7 +161,7 @@ function ensurePortalsBuilt() {
   const child = spawn('npm', ['run', 'build'], {
     cwd: ROOT_DIR,
     stdio: 'inherit',
-    shell: true,
+    shell: false,
   });
   child.on('exit', (code) => {
     buildInProgress = false;
@@ -151,7 +225,18 @@ for (const portal of SUB_PORTALS) {
 // Serve uploaded files (service images, supporting documents, etc.)
 const uploadsDir = path.join(ROOT_DIR, 'apps/api/uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
-app.use('/uploads', express.static(uploadsDir));
+app.use(
+  '/uploads',
+  express.static(uploadsDir, {
+    setHeaders(res, filePath) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      const ext = path.extname(filePath).toLowerCase();
+      if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
+        res.setHeader('Content-Disposition', 'attachment');
+      }
+    },
+  })
+);
 
 // Serve shared public assets (logos/backgrounds referenced via root-relative URLs)
 app.use(express.static(path.join(ROOT_DIR, 'websites/franchise_owner/public')));

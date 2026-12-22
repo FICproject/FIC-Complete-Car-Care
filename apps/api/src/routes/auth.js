@@ -667,7 +667,7 @@ router.post('/login', async (req, res) => {
           : password === 'Password@123';
       }
       if (!demo || !validDemoPw) {
-        return fail(res, 'Invalid credentials (default demo password: Password@123)', 401);
+        return fail(res, 'Invalid credentials', 401);
       }
 
       const demoLiveAcc = getOfflineUserAccountStatus({

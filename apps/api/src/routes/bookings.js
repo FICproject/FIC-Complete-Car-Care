@@ -110,9 +110,18 @@ router.get('/vehicles', async (req, res) => {
   }
 });
 
+function pickVehicleFields(body = {}) {
+  const allowed = ['registrationNumber', 'make', 'model', 'variant', 'fuelType', 'year', 'color', 'odometerKm', 'insuranceExpiry', 'pucExpiry', 'chassisNumber', 'engineNumber', 'isDefault', 'notes'];
+  const out = {};
+  for (const key of allowed) {
+    if (body[key] !== undefined) out[key] = body[key];
+  }
+  return out;
+}
+
 router.post('/vehicles', async (req, res) => {
   try {
-    const vehicle = await Vehicle.create({ ...req.body, ownerId: req.user._id });
+    const vehicle = await Vehicle.create({ ...pickVehicleFields(req.body), ownerId: req.user._id });
     return ok(res, 'Vehicle added to My Garage', vehicle, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -123,7 +132,7 @@ router.patch('/vehicles/:id', async (req, res) => {
   try {
     const updated = await Vehicle.findOneAndUpdate(
       { _id: req.params.id, ownerId: req.user._id },
-      { $set: req.body },
+      { $set: pickVehicleFields(req.body) },
       { new: true }
     );
     if (!updated) return fail(res, 'Vehicle not found', 404);
@@ -210,7 +219,8 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
       }
     }
 
-    if (!vehicle || !franchise) return fail(res, 'Invalid vehicle or franchise selection', 404);
+    if (!vehicle || !franchise || !service) return fail(res, 'Invalid vehicle, franchise, or service selection', 404);
+    if (String(vehicle.ownerId) !== String(req.user._id)) return fail(res, 'Unauthorized vehicle selection', 403);
 
     // Prevent double booking of unavailable slots
     const slotConflict = await ServiceBooking.findOne({
@@ -223,7 +233,9 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
       return fail(res, 'Selected time slot is already booked. Please choose another slot.', 409);
     }
 
-    const computedTotal = Number(totalAmount || (service.basePrice + (serviceMode === 'doorstep' ? (service.doorstepCharge || 0) : 0)));
+    const baseServicePrice = Number(service.basePrice ?? service.price ?? 0);
+    const doorstepFee = serviceMode === 'doorstep' ? Number(service.doorstepCharge || 0) : 0;
+    const computedTotal = Math.max(0, baseServicePrice + doorstepFee);
     const advanceAmount = Math.max(100, Math.round(computedTotal * 0.25));
     const remainingBalance = Math.max(0, computedTotal - advanceAmount);
     const count = await ServiceBooking.countDocuments();
@@ -279,7 +291,7 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
       serviceName: serviceName || service.serviceName || '',
       services: Array.isArray(services) ? services : [],
       serviceImage: serviceImage || '',
-      price: totalAmount,
+      price: computedTotal,
       scheduledDate,
       timeSlot,
       status: 'awaiting_payment',
@@ -287,7 +299,7 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
     });
 
     const royaltyPct = franchise.royaltyRule?.type === 'percentage' ? (franchise.royaltyRule.value || 15) : 15;
-    const companyRoyalty = Math.round((totalAmount * royaltyPct) / 100);
+    const companyRoyalty = Math.round((computedTotal * royaltyPct) / 100);
     await PaymentAndRoyalty.create({
       bookingId: booking._id,
       franchiseId: franchise._id,
@@ -296,10 +308,10 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
       providerRef: orderId,
       paymentStatus: 'pending',
       royaltyBreakdown: {
-        grossAmount: totalAmount,
+        grossAmount: computedTotal,
         netCollections: advanceAmount,
         companyRoyalty,
-        franchisePayable: totalAmount - companyRoyalty,
+        franchisePayable: computedTotal - companyRoyalty,
       },
       settlementStatus: 'pending_completion',
     });
@@ -310,7 +322,7 @@ router.post('/bookings/create-payment-order', authorizeRoles('customer'), async 
       razorpayOrderId,
       razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
       amountPaise,
-      totalAmount,
+      totalAmount: computedTotal,
       advanceAmount,
       remainingBalance,
     }, 201);
@@ -336,12 +348,17 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
       return fail(res, 'Invalid payment order reference', 400);
     }
 
-    if (process.env.RAZORPAY_KEY_SECRET && razorpay_signature) {
+    if (process.env.RAZORPAY_KEY_SECRET) {
+      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+        return fail(res, 'Razorpay payment signature verification fields are required', 400);
+      }
       const expectedSig = crypto
         .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
         .update(`${razorpay_order_id}|${razorpay_payment_id}`)
         .digest('hex');
-      if (expectedSig !== razorpay_signature) {
+      const expectedBuf = Buffer.from(expectedSig, 'hex');
+      const receivedBuf = Buffer.from(String(razorpay_signature), 'hex');
+      if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
         return fail(res, 'Invalid Razorpay payment signature', 400);
       }
     }
@@ -389,9 +406,24 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
 // Pay remaining balance after service completion
 router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (req, res) => {
   try {
-    const { transactionId, paidAmount } = req.body || {};
+    const { transactionId, paidAmount, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
     const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id });
     if (!booking) return fail(res, 'Booking not found', 404);
+
+    if (process.env.RAZORPAY_KEY_SECRET) {
+      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+        return fail(res, 'Verified payment gateway signature is required', 400);
+      }
+      const expectedSig = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+        .digest('hex');
+      const expectedBuf = Buffer.from(expectedSig, 'hex');
+      const receivedBuf = Buffer.from(String(razorpay_signature), 'hex');
+      if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
+        return fail(res, 'Invalid payment signature', 400);
+      }
+    }
 
     const payment = await PaymentAndRoyalty.findOne({ bookingId: booking._id });
     const remaining = Math.max(0, booking.price - (payment?.amount || 0));
@@ -402,7 +434,7 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
     if (payment) {
       payment.amount = booking.price;
       payment.paymentStatus = 'paid';
-      if (transactionId) payment.providerRef = transactionId;
+      if (razorpay_payment_id || transactionId) payment.providerRef = razorpay_payment_id || transactionId;
       await payment.save();
     }
 
@@ -449,13 +481,15 @@ router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
       }
     }
 
-    if (!vehicle || !franchise) return fail(res, 'Invalid vehicle or franchise selection', 404);
+    if (!vehicle || !franchise || !service) return fail(res, 'Invalid vehicle, franchise, or service selection', 404);
+    if (String(vehicle.ownerId) !== String(req.user._id)) return fail(res, 'Unauthorized vehicle selection', 403);
 
-    const price = Number(totalAmount || (service.basePrice + (serviceMode === 'doorstep' ? (service.doorstepCharge || 0) : 0)));
-    const est = Number(serviceEstimate || service.basePrice || 0);
-    const gst = Number(gstAmount ?? Math.round(est * 0.18));
-    const adv = Number(advancePaid || 0);
-    const bal = Number(balanceDue ?? Math.max(0, price - adv));
+    const est = Math.max(0, Number(service.basePrice ?? service.price ?? 0));
+    const doorstepFee = serviceMode === 'doorstep' ? Number(service.doorstepCharge || 0) : 0;
+    const gst = Math.round(est * 0.18);
+    const price = est + doorstepFee + gst;
+    const adv = 0;
+    const bal = price;
     const count = await ServiceBooking.countDocuments();
     const bookingCode = `FIC-${1045 + count}`;
     const slaDeadline = new Date(Date.now() + (service.estimatedDurationMins || 90) * 60 * 1000);
@@ -490,10 +524,10 @@ router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
       advancePaid: adv,
       balanceDue: bal,
       paymentMethod: paymentMethod || 'UPI',
-      paymentStatus: paymentStatus || (adv > 0 && bal > 0 ? 'Partially Paid (25% Advance)' : bal === 0 && price > 0 ? 'Paid' : 'Pending'),
+      paymentStatus: 'Pending',
       scheduledDate,
       timeSlot,
-      status: 'booked',
+      status: 'awaiting_payment',
       slaDeadline,
     });
 
@@ -505,17 +539,17 @@ router.post('/bookings', authorizeRoles('customer'), async (req, res) => {
       idempotencyKey: `idem_${bookingCode}_${Date.now()}`,
       amount: price,
       providerRef: `PAY_${bookingCode}`,
-      paymentStatus: 'paid',
+      paymentStatus: 'pending',
       royaltyBreakdown: {
         grossAmount: price,
-        netCollections: price,
+        netCollections: 0,
         companyRoyalty,
         franchisePayable: price - companyRoyalty,
       },
       settlementStatus: 'pending_completion',
     });
 
-    return ok(res, 'Booking confirmed and locked to selected franchise', booking, 201);
+    return ok(res, 'Booking created and locked to selected franchise', booking, 201);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -530,17 +564,19 @@ router.patch('/bookings/:id', authorizeRoles('customer'), async (req, res) => {
     const booking = await ServiceBooking.findOne(query);
     if (!booking) return fail(res, 'Booking not found', 404);
     if (String(booking.customerId) !== String(req.user._id)) return fail(res, 'Unauthorized', 403);
-    const { advancePaid, paidAmount, balanceDue, remainingAmount, paymentMethod, paymentStatus, transactionId, finalPaidAt } = req.body;
-    if (advancePaid !== undefined) booking.advancePaid = Number(advancePaid);
-    if (paidAmount !== undefined) booking.paidAmount = Number(paidAmount);
-    if (balanceDue !== undefined) booking.balanceDue = Number(balanceDue);
-    if (remainingAmount !== undefined) booking.remainingAmount = Number(remainingAmount);
-    if (paymentMethod) booking.paymentMethod = paymentMethod;
-    if (paymentStatus) booking.paymentStatus = paymentStatus;
-    if (transactionId) booking.transactionId = transactionId;
-    if (finalPaidAt) booking.finalPaidAt = finalPaidAt;
+    const { paymentMethod, serviceAddress } = req.body || {};
+    const protectedPaymentFields = ['advancePaid', 'paidAmount', 'balanceDue', 'remainingAmount', 'paymentStatus', 'transactionId', 'finalPaidAt'];
+    if (protectedPaymentFields.some((field) => req.body?.[field] !== undefined)) {
+      return fail(res, 'Payment fields can only be updated through verified payment endpoints', 403);
+    }
+    if (paymentMethod && ['UPI', 'Card', 'Net Banking', 'Cash'].includes(paymentMethod)) {
+      booking.paymentMethod = paymentMethod;
+    }
+    if (typeof serviceAddress === 'string') {
+      booking.serviceAddress = serviceAddress.trim().slice(0, 300);
+    }
     await booking.save();
-    return ok(res, 'Booking payment updated', booking);
+    return ok(res, 'Booking updated', booking);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -582,14 +618,19 @@ router.patch('/bookings/:id/start', authorizeRoles('technician'), async (req, re
 
 router.post('/bookings/:id/estimates', authorizeRoles('technician'), async (req, res) => {
   try {
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, assignedTechId: req.user._id }).select('_id');
+    if (!booking) return fail(res, 'Booking not assigned to you', 403);
     const { lineItems } = req.body;
-    const totalAmount = (lineItems || []).reduce((s, i) => s + Number(i.amount || 0), 0);
-    const existingCount = await Estimate.countDocuments({ bookingId: req.params.id });
+    const safeItems = Array.isArray(lineItems)
+      ? lineItems.map((i) => ({ label: String(i.label || i.name || '').trim().slice(0, 120), amount: Math.max(0, Number(i.amount || 0)) }))
+      : [];
+    const totalAmount = safeItems.reduce((s, i) => s + i.amount, 0);
+    const existingCount = await Estimate.countDocuments({ bookingId: booking._id });
     const estimate = await Estimate.create({
-      bookingId: req.params.id,
+      bookingId: booking._id,
       submittedBy: req.user._id,
       version: existingCount + 1,
-      lineItems,
+      lineItems: safeItems,
       totalAmount,
       customerDecision: 'pending',
     });
@@ -601,12 +642,18 @@ router.post('/bookings/:id/estimates', authorizeRoles('technician'), async (req,
 
 router.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer'), async (req, res) => {
   try {
-    const { customerDecision } = req.body;
-    const estimate = await Estimate.findByIdAndUpdate(
-      req.params.estId,
+    const { customerDecision } = req.body || {};
+    if (!['approved', 'rejected'].includes(customerDecision)) {
+      return fail(res, 'Decision must be approved or rejected', 400);
+    }
+    const booking = await ServiceBooking.findOne({ _id: req.params.id, customerId: req.user._id }).select('_id');
+    if (!booking) return fail(res, 'Booking not found', 404);
+    const estimate = await Estimate.findOneAndUpdate(
+      { _id: req.params.estId, bookingId: booking._id },
       { customerDecision, decidedAt: new Date() },
       { new: true }
     );
+    if (!estimate) return fail(res, 'Estimate not found', 404);
     return ok(res, `Estimate ${customerDecision}`, estimate);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -713,9 +760,15 @@ router.get('/reports', authorizeRoles('admin', 'service_sup'), async (req, res) 
 
 router.post('/reports', authorizeRoles('service_sup'), async (req, res) => {
   try {
+    const body = req.body || {};
     const count = await SupervisorReport.countDocuments();
     const report = await SupervisorReport.create({
-      ...req.body,
+      bookingId: body.bookingId || undefined,
+      franchiseId: body.franchiseId || undefined,
+      category: String(body.category || 'delay').trim().slice(0, 60),
+      severity: ['low', 'medium', 'high', 'critical'].includes(body.severity) ? body.severity : 'medium',
+      summary: String(body.summary || body.title || '').trim().slice(0, 200),
+      details: String(body.details || body.description || '').trim().slice(0, 2000),
       reportCode: `ESC-${102 + count}`,
       submittedBy: req.user._id,
       supervisorRole: 'service_sup',

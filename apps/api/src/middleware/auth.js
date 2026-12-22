@@ -1,9 +1,17 @@
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { Franchise } from '../models/Franchise.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'fic_cccp_super_secret_key_2026';
+const LEGACY_INSECURE_SECRET = 'fic_cccp_super_secret_key_2026';
+const ENV_SECRET = (process.env.JWT_SECRET || '').trim();
+if (ENV_SECRET === LEGACY_INSECURE_SECRET) {
+  console.warn('[SECURITY] Ignoring insecure legacy JWT_SECRET value; using an ephemeral random secret. Please rotate JWT_SECRET in your environment.');
+}
+const JWT_SECRET = ENV_SECRET && ENV_SECRET !== LEGACY_INSECURE_SECRET && ENV_SECRET.length >= 24
+  ? ENV_SECRET
+  : crypto.randomBytes(32).toString('hex');
 
 let offlineStatusResolver = null;
 export function registerOfflineStatusResolver(fn) {

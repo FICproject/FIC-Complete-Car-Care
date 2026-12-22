@@ -17,9 +17,18 @@ router.get('/store/products', async (req, res) => {
   }
 });
 
+function pickProductFields(body = {}) {
+  const allowed = ['name', 'sku', 'category', 'description', 'unitPrice', 'price', 'stockQty', 'minStockQty', 'unit', 'imageUrl', 'isActive'];
+  const out = {};
+  for (const key of allowed) {
+    if (body[key] !== undefined) out[key] = body[key];
+  }
+  return out;
+}
+
 router.post('/store/products', authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
-    const product = await StoreProduct.create({ ...req.body, updatedBy: req.user._id });
+    const product = await StoreProduct.create({ ...pickProductFields(req.body), updatedBy: req.user._id });
     return ok(res, 'Product added to procurement catalog', product, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -30,7 +39,7 @@ router.put('/store/products/:id', authorizeRoles('admin', 'service_sup'), async 
   try {
     const updated = await StoreProduct.findByIdAndUpdate(
       req.params.id,
-      { ...req.body, updatedBy: req.user._id },
+      { ...pickProductFields(req.body), updatedBy: req.user._id },
       { new: true }
     );
     if (!updated) return fail(res, 'Product not found', 404);
@@ -70,34 +79,53 @@ router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_ow
   }
 });
 
-router.post('/store/orders', async (req, res) => {
+router.post('/store/orders', authorizeRoles('franchise_owner', 'franchise', 'admin', 'service_sup'), async (req, res) => {
   try {
-    const { items, paymentRef } = req.body;
-    if (!items?.length || !paymentRef) return fail(res, 'Cart items and payment reference are required');
+    const { items, paymentRef } = req.body || {};
+    if (!Array.isArray(items) || !items.length || !paymentRef) {
+      return fail(res, 'Cart items and payment reference are required');
+    }
 
+    const verifiedItems = [];
+    let totalAmount = 0;
     for (const item of items) {
+      const qty = Math.floor(Number(item.qty));
+      if (!Number.isFinite(qty) || qty < 1) {
+        return fail(res, 'Each item quantity must be at least 1', 400);
+      }
       const prod = await StoreProduct.findById(item.productId);
-      if (!prod || !prod.isActive) return fail(res, `Product ${item.name} is unavailable`, 400);
-      if (Number(item.qty) > prod.stockQty) {
+      if (!prod || !prod.isActive) return fail(res, `Product ${item.name || ''} is unavailable`, 400);
+      if (qty > prod.stockQty) {
         return fail(res, `Insufficient stock for ${prod.name}. Available: ${prod.stockQty}`, 400);
       }
+      const unitPrice = Math.max(0, Number(prod.unitPrice ?? prod.price ?? 0));
+      verifiedItems.push({
+        productId: prod._id,
+        name: prod.name,
+        qty,
+        unitPrice,
+      });
+      totalAmount += unitPrice * qty;
     }
 
-    const totalAmount = items.reduce((s, i) => s + Number(i.unitPrice) * Number(i.qty), 0);
     const count = await StoreOrder.countDocuments();
-    let fId = req.user.franchiseId || req.body.franchiseId;
-    if (!fId) {
+    let fId = ['franchise_owner', 'franchise'].includes(req.user.role)
+      ? req.user.franchiseId
+      : (req.user.franchiseId || req.body.franchiseId);
+    if (!fId && ['franchise_owner', 'franchise'].includes(req.user.role)) {
       const { Franchise } = await import('../models/Franchise.js');
       const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id');
-      fId = owned?._id || (await Franchise.findOne().select('_id'))?._id;
+      fId = owned?._id || null;
     }
+    if (!fId) return fail(res, 'Franchise ID is required for procurement orders', 403);
+
     const order = await StoreOrder.create({
       orderCode: `ORD-2026-${102 + count}`,
       franchiseId: fId,
       orderedBy: req.user._id,
-      items,
+      items: verifiedItems,
       totalAmount,
-      paymentRef,
+      paymentRef: String(paymentRef).trim().slice(0, 120),
       status: 'pending_verification',
     });
     return ok(res, 'Procurement order submitted', order, 201);
@@ -106,9 +134,12 @@ router.post('/store/orders', async (req, res) => {
   }
 });
 
+const ALLOWED_ORDER_STATUSES = new Set(['pending_verification', 'processing', 'dispatched', 'delivered', 'cancelled', 'rejected']);
+
 router.patch('/store/orders/:id', authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status } = req.body || {};
+    if (!ALLOWED_ORDER_STATUSES.has(status)) return fail(res, 'Invalid order status', 400);
     const order = await StoreOrder.findById(req.params.id);
     if (!order) return fail(res, 'Order not found', 404);
 

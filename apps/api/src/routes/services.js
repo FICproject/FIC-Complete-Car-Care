@@ -41,7 +41,7 @@ const upload = multer({
       if (!DOC_EXTS.has(ext)) return cb(new Error('Supporting documents must be PDF, JPG, JPEG, PNG, XLS, or XLSX'));
       return cb(null, true);
     }
-    return cb(null, true);
+    return cb(new Error('Unexpected upload field'), false);
   },
 });
 
@@ -358,7 +358,13 @@ router.patch('/franchise/:id', verifyJWT, authorizeRoles('franchise_owner'), han
           ? JSON.parse(req.body.existingDocuments)
           : req.body.existingDocuments;
         if (Array.isArray(kept)) {
-          service.supportingDocuments = kept;
+          service.supportingDocuments = kept.filter(
+            (doc) =>
+              doc &&
+              typeof doc === 'object' &&
+              typeof doc.url === 'string' &&
+              doc.url.startsWith('/uploads/services/')
+          );
         }
       } catch {
         // ignore malformed existingDocuments

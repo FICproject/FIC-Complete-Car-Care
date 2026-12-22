@@ -98,9 +98,18 @@ router.get('/admin/membership-plans', verifyJWT, authorizeRoles('admin', 'servic
   }
 });
 
+function pickPlanFields(body = {}) {
+  const allowed = ['name', 'description', 'price', 'duration', 'durationUnit', 'benefits', 'serviceCredits', 'eligibleServices', 'priorityBooking', 'termsAndConditions', 'isActive'];
+  const out = {};
+  for (const key of allowed) {
+    if (body[key] !== undefined) out[key] = body[key];
+  }
+  return out;
+}
+
 router.post('/admin/membership-plans', verifyJWT, authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
-    const plan = await MembershipPlan.create(req.body);
+    const plan = await MembershipPlan.create(pickPlanFields(req.body));
     return ok(res, 'Membership plan created', plan, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to create plan', 400);
@@ -109,7 +118,7 @@ router.post('/admin/membership-plans', verifyJWT, authorizeRoles('admin', 'servi
 
 router.put('/admin/membership-plans/:id', verifyJWT, authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
-    const plan = await MembershipPlan.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const plan = await MembershipPlan.findByIdAndUpdate(req.params.id, pickPlanFields(req.body), { new: true });
     if (!plan) return fail(res, 'Membership plan not found', 404);
     return ok(res, 'Membership plan updated', plan);
   } catch (err) {
@@ -134,12 +143,33 @@ router.patch('/admin/membership-plans/:id/status', verifyJWT, authorizeRoles('ad
 // ==========================================
 router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), async (req, res) => {
   try {
-    const { planId, vehicleId, paymentTransactionId } = req.body || {};
+    const { planId, vehicleId, paymentTransactionId, razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
     if (!planId) return fail(res, 'planId is required', 400);
 
-    if (paymentTransactionId) {
-      const existing = await Membership.findOne({ paymentTransactionId }).lean();
-      if (existing) return ok(res, 'Membership already activated for this transaction', existing);
+    if (process.env.RAZORPAY_KEY_SECRET) {
+      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+        return fail(res, 'Verified payment gateway signature is required to activate membership', 400);
+      }
+      const expectedSig = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+        .digest('hex');
+      const expectedBuf = Buffer.from(expectedSig, 'hex');
+      const receivedBuf = Buffer.from(String(razorpay_signature), 'hex');
+      if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
+        return fail(res, 'Invalid payment signature', 400);
+      }
+    }
+
+    const effectiveTxnId = razorpay_payment_id || paymentTransactionId;
+    if (effectiveTxnId) {
+      const existing = await Membership.findOne({ paymentTransactionId: effectiveTxnId }).lean();
+      if (existing) {
+        if (String(existing.customerId) !== String(req.user._id)) {
+          return fail(res, 'Payment reference is already associated with another account', 409);
+        }
+        return ok(res, 'Membership already activated for this transaction', existing);
+      }
     }
 
     const plan = await MembershipPlan.findById(planId).lean();
@@ -269,8 +299,14 @@ router.post('/memberships/verify', verifyJWT, authorizeRoles('franchise_owner', 
 router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franchise_owner'), async (req, res) => {
   try {
     const { membershipId, serviceId = '', serviceName, franchiseId, scheduledDate = '', creditCategory = 'exteriorWash' } = req.body || {};
+    if (!['exteriorWash', 'interiorCleaning'].includes(creditCategory)) {
+      return fail(res, 'Invalid credit category', 400);
+    }
     const mem = await Membership.findById(membershipId);
     if (!mem) return fail(res, 'Membership not found', 404);
+    if (req.user.role === 'customer' && String(mem.customerId) !== String(req.user._id)) {
+      return fail(res, 'You are not authorized to book using this membership', 403);
+    }
     if (mem.status !== 'Active' || new Date(mem.expiryDate) < new Date()) {
       return fail(res, 'Membership is not active or has expired', 400);
     }
@@ -362,6 +398,9 @@ router.post('/membership-bookings/:id/assign-technician', verifyJWT, authorizeRo
   try {
     const booking = await MembershipBooking.findById(req.params.id);
     if (!booking) return fail(res, 'Booking not found', 404);
+    if (req.user.role === 'franchise_owner' && (!req.user.franchiseId || String(booking.franchiseId) !== String(req.user.franchiseId))) {
+      return fail(res, 'Forbidden: Booking belongs to another franchise', 403);
+    }
     booking.technicianId = req.body.technicianId;
     booking.bookingStatus = 'Assigned';
     await booking.save();
@@ -375,6 +414,12 @@ router.post('/membership-bookings/:id/submit-completion', verifyJWT, authorizeRo
   try {
     const booking = await MembershipBooking.findById(req.params.id);
     if (!booking) return fail(res, 'Booking not found', 404);
+    if (req.user.role === 'technician' && String(booking.technicianId) !== String(req.user._id)) {
+      return fail(res, 'Forbidden: Job is not assigned to you', 403);
+    }
+    if (req.user.role === 'franchise_owner' && (!req.user.franchiseId || String(booking.franchiseId) !== String(req.user.franchiseId))) {
+      return fail(res, 'Forbidden: Booking belongs to another franchise', 403);
+    }
     booking.completionEvidence = {
       notes: req.body.notes || '',
       photos: Array.isArray(req.body.photos) ? req.body.photos : [],
@@ -468,10 +513,14 @@ router.get('/admin/membership-redemptions', verifyJWT, authorizeRoles('admin', '
 
 router.patch('/admin/memberships/:id/status', verifyJWT, authorizeRoles('admin'), async (req, res) => {
   try {
+    const allowedStatuses = ['Active', 'Expired', 'Suspended', 'Cancelled', 'Exhausted'];
+    if (req.body.status && !allowedStatuses.includes(req.body.status)) {
+      return fail(res, 'Invalid membership status', 400);
+    }
     const mem = await Membership.findById(req.params.id);
     if (!mem) return fail(res, 'Membership not found', 404);
     mem.status = req.body.status || mem.status;
-    mem.statusReason = req.body.reason || '';
+    mem.statusReason = String(req.body.reason || '').trim().slice(0, 300);
     await mem.save();
     return ok(res, 'Membership status updated', mem);
   } catch (err) {

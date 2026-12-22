@@ -1,7 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
+  ActivityIndicator,
+  BackHandler,
   Modal,
+  Platform,
+  RefreshControl,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -9,567 +12,1645 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
+import {
+  Award,
+  Bell,
+  Building2,
+  CalendarCheck2,
+  Camera,
+  CheckCircle2,
+  FileText,
+  Headphones,
+  Home,
+  IndianRupee,
+  LogOut,
+  Menu,
+  Moon,
+  MoreHorizontal,
+  Search,
+  ShoppingBag,
+  Sun,
+  User,
+  Wrench,
+  X,
+} from 'lucide-react-native';
+import {
+  API_BASE_URL,
+  adjustProductStockApi,
+  clearLocalCollections,
+  clearSession,
+  dispatchOrderApi,
+  fetchLiveBookings,
+  fetchLiveDailyReports,
+  fetchLiveEscalations,
+  fetchLiveNotifications,
+  fetchLiveStoreOrders,
+  fetchLiveStoreProducts,
+  loadLocalCollection,
+  loadPreferences,
+  loadSession,
+  markNotificationReadApi,
+  saveLocalCollection,
+  savePreferences,
+  saveProfileLocal,
+  saveStoreProductApi,
+  submitDailyReportApi,
+  submitDelayUpdateApi,
+  submitEscalationApi,
+  submitQcReviewApi,
+  updateSupervisorPassword,
+  updateSupervisorProfile,
+} from './api/serviceApi';
+import {
+  BookingInspectorModal,
+  DailyReportModal,
+  EscalationModal,
+  LogDelayModal,
+} from './components/BookingModals';
+import { FicServiceLogo } from './components/BrandVisuals';
+import {
+  AddServiceModal,
+  ProductDetailModal,
+  ProductFormModal,
+} from './components/StoreServiceModals';
+import {
+  REVENUE_TREND_7D,
+  SEED_BOOKINGS,
+  SEED_DAILY_REPORTS,
+  SEED_ESCALATIONS,
+  SEED_FRANCHISES,
+  SEED_NOTIFICATIONS,
+  SEED_ORDERS,
+  SEED_PRODUCTS,
+  SEED_QUERIES,
+  SEED_SERVICES,
+  SEED_TECHNICIANS,
+} from './data/seedData';
+import {
+  BookingsView,
+  CustomerQueriesView,
+  DashboardView,
+  QcPhotoQueueView,
+} from './screens/CoreViews';
+import { LoginScreen } from './screens/LoginScreen';
+import {
+  DailyReportsView,
+  FranchiseSlaView,
+  ProcurementStoreView,
+  ProfileView,
+  ServiceRevenueView,
+  ServicesListingView,
+  TechnicianScorecardView,
+} from './screens/ManagementViews';
+import { darkTheme, lightTheme } from './theme/tokens';
+import {
+  AppPreferences,
+  Booking,
+  BookingStatus,
+  CustomerQuery,
+  DELAY_REASONS,
+  DailyReport,
+  DelayReasonCode,
+  EscalationDraft,
+  EscalationReport,
+  EscalationSeverity,
+  FranchiseSLA,
+  GarageService,
+  NavTabId,
+  NotificationItem,
+  StoreOrder,
+  StoreProduct,
+  SupervisorProfile,
+  Technician,
+} from './types/portal';
+import { getTodayDateShort, nowTimeLabel } from './utils/format';
 
-import LoginScreen from './screens/LoginScreen';
-import DashboardScreen from './screens/DashboardScreen';
-import { COLORS } from './theme/tokens';
-import { ArrowLeft, Calendar, CalendarCheck, CheckCircle2, ChevronRight, Clock, FileBarChart2, Home, LayoutGrid, LogOut, MapPin, Menu, Plus, Send, SlidersHorizontal, Star, X } from 'lucide-react-native';
+const NAV_META: Record<
+  NavTabId,
+  { label: string; shortLabel: string; subtitle: string; icon: React.ComponentType<any> }
+> = {
+  dashboard: {
+    label: 'Dashboard',
+    shortLabel: 'Home',
+    subtitle: 'Service Operations',
+    icon: Home,
+  },
+  bookings: {
+    label: 'Service Bookings',
+    shortLabel: 'Bookings',
+    subtitle: 'Live jobs & SLA tracking',
+    icon: CalendarCheck2,
+  },
+  qc: {
+    label: 'QC Photo Queue',
+    shortLabel: 'QC',
+    subtitle: 'Before/after verification',
+    icon: Camera,
+  },
+  queries: {
+    label: 'SOS & Estimates',
+    shortLabel: 'SOS',
+    subtitle: 'Extra-estimate approvals',
+    icon: Headphones,
+  },
+  franchises: {
+    label: 'Franchise SLA',
+    shortLabel: 'SLA',
+    subtitle: 'Hub compliance & bays',
+    icon: Building2,
+  },
+  services: {
+    label: 'Services Directory',
+    shortLabel: 'Services',
+    subtitle: 'Basic & specialized matrix',
+    icon: Wrench,
+  },
+  revenue: {
+    label: 'Revenue & Royalty',
+    shortLabel: 'Revenue',
+    subtitle: '15% royalty settlement',
+    icon: IndianRupee,
+  },
+  scorecard: {
+    label: 'Tech Scorecard',
+    shortLabel: 'Techs',
+    subtitle: 'QC pass & rework rates',
+    icon: Award,
+  },
+  store: {
+    label: 'Procurement Store',
+    shortLabel: 'Store',
+    subtitle: 'Equipment & orders',
+    icon: ShoppingBag,
+  },
+  reports: {
+    label: 'Daily Reports',
+    shortLabel: 'Reports',
+    subtitle: 'EOD handover & escalations',
+    icon: FileText,
+  },
+  profile: {
+    label: 'Profile & Settings',
+    shortLabel: 'Profile',
+    subtitle: 'Account & preferences',
+    icon: User,
+  },
+};
 
-type TabId =
-  | 'dashboard'
-  | 'bookings'
-  | 'queries'
-  | 'franchises'
-  | 'services'
-  | 'revenue'
-  | 'qc'
-  | 'scorecard'
-  | 'store'
-  | 'sos'
-  | 'dsr';
-
-const ALL_TABS: { id: TabId; label: string }[] = [
-  { id: 'dashboard', label: 'Home' },
-  { id: 'bookings', label: 'Bookings' },
-  { id: 'qc', label: 'QC' },
-  { id: 'sos', label: 'SOS Desk' },
-  { id: 'queries', label: 'Queries' },
-  { id: 'franchises', label: 'Garages' },
-  { id: 'services', label: 'Services' },
-  { id: 'scorecard', label: 'Scorecard' },
-  { id: 'revenue', label: 'Revenue' },
-  { id: 'dsr', label: 'Reports' },
-  { id: 'store', label: 'B2B Store' },
-];
-
-const BOTTOM_TABS: { id: TabId | 'fab'; label: string; icon: typeof Home }[] = [
-  { id: 'dashboard', label: 'Home', icon: Home },
-  { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
-  { id: 'fab', label: '', icon: Plus },
-  { id: 'dsr', label: 'Reports', icon: FileBarChart2 },
-  { id: 'franchises', label: 'More', icon: LayoutGrid },
-];
-
-const INITIAL_BOOKINGS = [
-  { id: 'BK-1042', customer: 'Arjun Mehta', vehicle: 'KA-01-MG-4410 • Hyundai Creta', garage: 'AutoCare Hub', mode: 'Garage', status: 'qc_pending', sla: 'On Track', amount: 3899 },
-  { id: 'BK-1043', customer: 'Priya Nair', vehicle: 'KA-05-JK-8821 • Honda City', garage: 'Apex Garage & Studio', mode: 'Doorstep', status: 'in_progress', sla: 'Delayed (15m)', amount: 2499 },
-  { id: 'BK-1044', customer: 'Rohan Malhotra', vehicle: 'KA-03-AB-1234 • Tata Nexon', garage: 'Apex MotoSpa', mode: 'Garage', status: 'pending', sla: 'On Track', amount: 1850 },
-];
-
-const INITIAL_FRANCHISES = [
-  { id: 'fr-01', name: 'AutoCare Hub', city: 'Bengaluru South', sla: '95%', bays: 6, vans: 2 },
-  { id: 'fr-02', name: 'Apex Garage & Studio', city: 'Bengaluru Metro', sla: '92%', bays: 4, vans: 1 },
-  { id: 'fr-03', name: 'Apex MotoSpa', city: 'Indiranagar', sla: '90%', bays: 5, vans: 2 },
-];
-
-const INITIAL_SERVICES = [
-  { id: 'SRV-PM-101', name: 'Engine Oil & Oil Filter Replacement', tier: 'Basic', price: 2499, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'SRV-PM-102', name: 'General Periodic Service (40-Pt)', tier: 'Basic', price: 3899, franchiseIds: ['fr-01', 'fr-02', 'fr-03'] },
-  { id: 'SRV-PM-103', name: 'Brake Pad Replacement & Disc Check', tier: 'Basic', price: 1850, franchiseIds: ['fr-01', 'fr-02'] },
-  { id: 'SRV-DT-503', name: '9H Ceramic Shield Coating', tier: 'Specialized', price: 14999, franchiseIds: ['fr-02'] },
-];
-
-const INITIAL_TECHS = [
-  { id: 'T-01', name: 'Sunil Verma', garage: 'AutoCare Hub', completed: 42, rating: '4.8' },
-  { id: 'T-02', name: 'Rajesh Kumar', garage: 'AutoCare Hub', completed: 38, rating: '4.9' },
+const DRAWER_ORDER: NavTabId[] = [
+  'dashboard',
+  'bookings',
+  'qc',
+  'queries',
+  'franchises',
+  'services',
+  'revenue',
+  'scorecard',
+  'store',
+  'reports',
+  'profile',
 ];
 
 export default function App() {
-  const { width } = useWindowDimensions();
-  const isTablet = width >= 768;
+  const [booting, setBooting] = useState(true);
+  const [token, setToken] = useState<string | null>(null);
+  const [profile, setProfile] = useState<SupervisorProfile | null>(null);
+  const [prefs, setPrefs] = useState<AppPreferences>({
+    darkMode: false,
+    compact: false,
+    dutyStatus: 'on_duty',
+  });
 
-  const [authUser, setAuthUser] = useState<{ name: string; email: string; role: string; offline?: boolean } | null>(null);
-  const [tab, setTab] = useState<TabId>('dashboard');
+  const [activeTab, setActiveTab] = useState<NavTabId>('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sosTickets, setSosTickets] = useState([
-    { id: 'SOS-301', customer: 'Vikram Rao', vehicle: 'KA-01-XY-9012 • Hyundai i20', location: 'Koramangala 4th Block', issue: 'Battery Dead / Jumpstart', status: 'New' as 'New' | 'Accepted' | 'Completed' },
-    { id: 'SOS-302', customer: 'Sneha Nair', vehicle: 'KA-05-MN-3341 • Maruti Swift', location: 'Indiranagar 100ft Rd', issue: 'Flat Tyre', status: 'Accepted' as 'New' | 'Accepted' | 'Completed' },
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Domain state
+  const [bookings, setBookings] = useState<Booking[]>(SEED_BOOKINGS);
+  const [queries, setQueries] = useState<CustomerQuery[]>(SEED_QUERIES);
+  const [franchises, setFranchises] = useState<FranchiseSLA[]>(SEED_FRANCHISES);
+  const [technicians, setTechnicians] = useState<Technician[]>(SEED_TECHNICIANS);
+  const [products, setProducts] = useState<StoreProduct[]>(SEED_PRODUCTS);
+  const [orders, setOrders] = useState<StoreOrder[]>(SEED_ORDERS);
+  const [escalations, setEscalations] = useState<EscalationReport[]>(SEED_ESCALATIONS);
+  const [dailyReports, setDailyReports] = useState<DailyReport[]>(SEED_DAILY_REPORTS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(SEED_NOTIFICATIONS);
+  const [services, setServices] = useState<GarageService[]>(SEED_SERVICES);
+
+  // Cross-view filters
+  const [bookingFranchiseFilter, setBookingFranchiseFilter] = useState('all');
+  const [selectedServiceFranchiseId, setSelectedServiceFranchiseId] = useState('all');
+
+  // Modals state
+  const [inspectedBookingId, setInspectedBookingId] = useState<string | null>(null);
+  const [delayBookingId, setDelayBookingId] = useState<string | null>(null);
+  const [escalationDraft, setEscalationDraft] = useState<EscalationDraft | null>(null);
+  const [dailyReportModalOpen, setDailyReportModalOpen] = useState(false);
+  const [productFormTarget, setProductFormTarget] = useState<StoreProduct | null | 'new'>(null);
+  const [productDetailTarget, setProductDetailTarget] = useState<StoreProduct | null>(null);
+  const [addServiceOpen, setAddServiceOpen] = useState(false);
+
+  // Toast
+  const [toastMsg, setToastMsg] = useState('');
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(''), 2800);
+  }, []);
+
+  const theme = prefs.darkMode ? darkTheme : lightTheme;
+
+  // Boot session + local cache
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const [session, storedPrefs, b, q, f, t, p, o, e, dr, n, s] = await Promise.all([
+        loadSession(),
+        loadPreferences(),
+        loadLocalCollection<Booking[]>('bookings', SEED_BOOKINGS),
+        loadLocalCollection<CustomerQuery[]>('queries', SEED_QUERIES),
+        loadLocalCollection<FranchiseSLA[]>('franchises', SEED_FRANCHISES),
+        loadLocalCollection<Technician[]>('technicians', SEED_TECHNICIANS),
+        loadLocalCollection<StoreProduct[]>('products', SEED_PRODUCTS),
+        loadLocalCollection<StoreOrder[]>('orders', SEED_ORDERS),
+        loadLocalCollection<EscalationReport[]>('escalations', SEED_ESCALATIONS),
+        loadLocalCollection<DailyReport[]>('dailyReports', SEED_DAILY_REPORTS),
+        loadLocalCollection<NotificationItem[]>('notifications', SEED_NOTIFICATIONS),
+        loadLocalCollection<GarageService[]>('services', SEED_SERVICES),
+      ]);
+      if (!mounted) return;
+      setPrefs(storedPrefs);
+      setToken(session.token);
+      setProfile(session.profile);
+      setBookings(b);
+      setQueries(q);
+      setFranchises(f);
+      setTechnicians(t);
+      setProducts(p);
+      setOrders(o);
+      setEscalations(e);
+      setDailyReports(dr);
+      setNotifications(n);
+      setServices(s);
+      setBooting(false);
+    })();
+    return () => {
+      mounted = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Persist collections on change (after boot)
+  useEffect(() => {
+    if (!booting) saveLocalCollection('bookings', bookings);
+  }, [booting, bookings]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('queries', queries);
+  }, [booting, queries]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('franchises', franchises);
+  }, [booting, franchises]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('technicians', technicians);
+  }, [booting, technicians]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('products', products);
+  }, [booting, products]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('orders', orders);
+  }, [booting, orders]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('escalations', escalations);
+  }, [booting, escalations]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('dailyReports', dailyReports);
+  }, [booting, dailyReports]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('notifications', notifications);
+  }, [booting, notifications]);
+  useEffect(() => {
+    if (!booting) saveLocalCollection('services', services);
+  }, [booting, services]);
+
+  // Live API sync (gracefully keeps local data if API returns empty array)
+  const syncAll = useCallback(
+    async (silent = false) => {
+      if (!token) return;
+      if (!silent) setRefreshing(true);
+      const [bRes, pRes, oRes, eRes, dRes, nRes] = await Promise.all([
+        fetchLiveBookings(),
+        fetchLiveStoreProducts(),
+        fetchLiveStoreOrders(),
+        fetchLiveEscalations(),
+        fetchLiveDailyReports(),
+        fetchLiveNotifications(),
+      ]);
+
+      let syncedAny = false;
+      if (bRes.success && bRes.data.length > 0) {
+        setBookings(bRes.data);
+        syncedAny = true;
+      }
+      if (pRes.success && pRes.data.length > 0) {
+        setProducts(pRes.data);
+        syncedAny = true;
+      }
+      if (oRes.success && oRes.data.length > 0) {
+        setOrders(oRes.data);
+        syncedAny = true;
+      }
+      if (eRes.success && eRes.data.length > 0) {
+        setEscalations(eRes.data);
+        syncedAny = true;
+      }
+      if (dRes.success && dRes.data.length > 0) {
+        setDailyReports(dRes.data);
+        syncedAny = true;
+      }
+      if (nRes.success && nRes.data.length > 0) {
+        setNotifications(nRes.data);
+        syncedAny = true;
+      }
+      if (!silent) {
+        setRefreshing(false);
+        showToast(syncedAny ? 'Live operations synced.' : 'Up to date.');
+      }
+    },
+    [token, showToast],
+  );
+
+  useEffect(() => {
+    if (token && !booting) {
+      syncAll(true);
+    }
+  }, [token, booting, syncAll]);
+
+  // Android hardware back button
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (drawerOpen) {
+        setDrawerOpen(false);
+        return true;
+      }
+      if (searchOpen) {
+        setSearchOpen(false);
+        return true;
+      }
+      if (notifOpen) {
+        setNotifOpen(false);
+        return true;
+      }
+      if (inspectedBookingId) {
+        setInspectedBookingId(null);
+        return true;
+      }
+      if (delayBookingId) {
+        setDelayBookingId(null);
+        return true;
+      }
+      if (escalationDraft) {
+        setEscalationDraft(null);
+        return true;
+      }
+      if (dailyReportModalOpen) {
+        setDailyReportModalOpen(false);
+        return true;
+      }
+      if (productFormTarget) {
+        setProductFormTarget(null);
+        return true;
+      }
+      if (productDetailTarget) {
+        setProductDetailTarget(null);
+        return true;
+      }
+      if (addServiceOpen) {
+        setAddServiceOpen(false);
+        return true;
+      }
+      if (activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [
+    drawerOpen,
+    searchOpen,
+    notifOpen,
+    inspectedBookingId,
+    delayBookingId,
+    escalationDraft,
+    dailyReportModalOpen,
+    productFormTarget,
+    productDetailTarget,
+    addServiceOpen,
+    activeTab,
   ]);
-  const [dsrSlot, setDsrSlot] = useState<'Morning' | 'Evening' | 'Full Day'>('Morning');
-  const [dsrNotes, setDsrNotes] = useState('');
-  const [search, setSearch] = useState('');
-  const [bookings, setBookings] = useState(INITIAL_BOOKINGS);
-  const [selectedFranchiseId, setSelectedFranchiseId] = useState('fr-01');
-  const [services, setServices] = useState(INITIAL_SERVICES);
-  const [orders, setOrders] = useState([
-    { id: 'ORD-2026-101', garage: 'AutoCare Hub', amount: 4800, status: 'pending_verification' },
-  ]);
 
-  const filteredBookings = useMemo(() => {
-    const q = search.toLowerCase();
-    return bookings.filter((b) => !q || b.customer.toLowerCase().includes(q) || b.id.toLowerCase().includes(q) || b.garage.toLowerCase().includes(q));
-  }, [bookings, search]);
+  const updatePrefs = useCallback((patch: Partial<AppPreferences>) => {
+    setPrefs(prev => {
+      const next = { ...prev, ...patch };
+      savePreferences(next);
+      return next;
+    });
+  }, []);
 
-  const qcQueue = bookings.filter((b) => b.status === 'qc_pending');
+  const unreadCount = useMemo(
+    () => notifications.filter(n => !n.read).length,
+    [notifications],
+  );
 
-  if (!authUser) {
-    return <LoginScreen onLoginSuccess={(u) => setAuthUser(u)} />;
+  const liveMetrics = useMemo(() => {
+    const completed = bookings.filter(b => b.status === 'completed');
+    const active = bookings.filter(b => b.status !== 'completed');
+    const overdue = bookings.filter(b => b.status === 'overdue');
+    const qcPending = bookings.filter(b => b.status === 'qc_pending');
+    const qcApproved = bookings.filter(
+      b => b.qcStatus === 'approved' || b.status === 'completed',
+    );
+    const qcRework = bookings.filter(b => b.status === 'qc_rework');
+    return {
+      completedCount: completed.length,
+      pendingActiveCount: active.length,
+      overdueCount: overdue.length,
+      qcPendingCount: qcPending.length,
+      qcApprovedCount: qcApproved.length,
+      qcReworkCount: qcRework.length,
+      completedRevenue: completed.reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0),
+      pendingRevenue: active.reduce((s, b) => s + b.amount + b.extraEstimateAmount, 0),
+    };
+  }, [bookings]);
+
+  const supervisorName = profile?.displayName || 'Service Supervisor';
+  const initials =
+    supervisorName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(p => p[0].toUpperCase())
+      .join('') || 'SS';
+
+  /* ---------------- MUTATION HANDLERS ---------------- */
+  const handleUpdateBookingStatus = (bookingId: string, status: BookingStatus) => {
+    setBookings(prev =>
+      prev.map(b =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status,
+              qcStatus:
+                status === 'completed'
+                  ? 'approved'
+                  : status === 'qc_rework'
+                  ? 'rework'
+                  : status === 'qc_pending'
+                  ? 'pending'
+                  : b.qcStatus,
+            }
+          : b,
+      ),
+    );
+    showToast(`Booking stage updated to ${status.replace('_', ' ')}.`);
+  };
+
+  const handleReassignTech = (bookingId: string, technicianId: string) => {
+    const tech = technicians.find(t => t.id === technicianId);
+    if (!tech) return;
+    setBookings(prev =>
+      prev.map(b =>
+        b.id === bookingId
+          ? { ...b, technicianId: tech.id, technicianName: tech.name }
+          : b,
+      ),
+    );
+    showToast(`Assigned ${tech.name} to booking.`);
+  };
+
+  const handleLogDelay = async (
+    bookingId: string,
+    reasonCode: DelayReasonCode,
+    note: string,
+    etaExtensionMins: number,
+  ) => {
+    const target = bookings.find(b => b.id === bookingId);
+    setBookings(prev =>
+      prev.map(b =>
+        b.id === bookingId
+          ? {
+              ...b,
+              slaVarianceMins: b.slaVarianceMins + etaExtensionMins,
+              delayLogs: [
+                {
+                  id: `dl-${Date.now()}`,
+                  reasonCode,
+                  note,
+                  etaExtensionMins,
+                  loggedBy: supervisorName,
+                  loggedAt: nowTimeLabel(),
+                },
+                ...b.delayLogs,
+              ],
+            }
+          : b,
+      ),
+    );
+    if (target?.fromApi) {
+      await submitDelayUpdateApi(bookingId, {
+        delayReasonCode: reasonCode,
+        delayRemarks: `${DELAY_REASONS[reasonCode].shortLabel}: ${note} (+${etaExtensionMins}m)`,
+      });
+    }
+    showToast(`Delay audit logged (+${etaExtensionMins}m ETA).`);
+  };
+
+  const handleQcDecision = async (
+    bookingId: string,
+    decision: 'approved' | 'rework',
+    remarks: string,
+    checklist: Booking['qcChecklist'],
+  ) => {
+    const target = bookings.find(b => b.id === bookingId);
+    setBookings(prev =>
+      prev.map(b =>
+        b.id === bookingId
+          ? {
+              ...b,
+              status: decision === 'approved' ? 'completed' : 'qc_rework',
+              qcStatus: decision,
+              qcRemarks: remarks,
+              qcChecklist: checklist,
+              qcReviewedAt: nowTimeLabel(),
+            }
+          : b,
+      ),
+    );
+    if (target?.fromApi) {
+      await submitQcReviewApi(
+        bookingId,
+        decision === 'approved' ? 'approve' : 'reject',
+        remarks,
+      );
+    }
+    showToast(
+      decision === 'approved'
+        ? 'QC approved — booking cleared for delivery.'
+        : 'QC rework flagged and sent back to hub.',
+    );
+  };
+
+  const handleUpdateQueryStatus = (queryId: string, status: CustomerQuery['status']) => {
+    setQueries(prev =>
+      prev.map(q =>
+        q.id === queryId
+          ? {
+              ...q,
+              status,
+              lastContactedAt: nowTimeLabel(),
+              followUpNotes: [
+                {
+                  id: `fn-${Date.now()}`,
+                  channel: 'System',
+                  note: `Status marked as ${status.replace('_', ' ')} by ${supervisorName}.`,
+                  timestamp: nowTimeLabel(),
+                },
+                ...q.followUpNotes,
+              ],
+            }
+          : q,
+      ),
+    );
+    showToast(`Estimate marked ${status.replace('_', ' ')}.`);
+  };
+
+  const handleAddQueryFollowUp = (
+    queryId: string,
+    channel: 'Call' | 'WhatsApp',
+    note: string,
+  ) => {
+    setQueries(prev =>
+      prev.map(q =>
+        q.id === queryId
+          ? {
+              ...q,
+              status: q.status === 'pending_customer' ? 'follow_up_sent' : q.status,
+              lastContactedAt: nowTimeLabel(),
+              followUpNotes: [
+                { id: `fn-${Date.now()}`, channel, note, timestamp: nowTimeLabel() },
+                ...q.followUpNotes,
+              ],
+            }
+          : q,
+      ),
+    );
+    showToast(`${channel} follow-up logged.`);
+  };
+
+  const handleToggleService = (serviceId: string, franchiseId: string) => {
+    setServices(prev =>
+      prev.map(s => {
+        if (s.id !== serviceId) return s;
+        const exists = s.franchiseIds.includes(franchiseId);
+        return {
+          ...s,
+          franchiseIds: exists
+            ? s.franchiseIds.filter(id => id !== franchiseId)
+            : [...s.franchiseIds, franchiseId],
+        };
+      }),
+    );
+    showToast('Service availability updated.');
+  };
+
+  const handleEnableAllBasic = (franchiseId: string) => {
+    setServices(prev =>
+      prev.map(s =>
+        s.isBasicGarageService && !s.franchiseIds.includes(franchiseId)
+          ? { ...s, franchiseIds: [...s.franchiseIds, franchiseId] }
+          : s,
+      ),
+    );
+    showToast('Enabled all missing basic services.');
+  };
+
+  const handleAddService = (service: Omit<GarageService, 'id'>) => {
+    setServices(prev => [{ ...service, id: `srv-${Date.now()}` }, ...prev]);
+    showToast(`Added ${service.name} to catalog.`);
+  };
+
+  const handleSaveProduct = async (
+    product: Omit<StoreProduct, 'id'>,
+    existingId?: string,
+    fromApi?: boolean,
+  ) => {
+    if (existingId) {
+      setProducts(prev =>
+        prev.map(p => (p.id === existingId ? { ...p, ...product } : p)),
+      );
+      showToast(`Updated ${product.name}.`);
+    } else {
+      setProducts(prev => [{ ...product, id: `prod-${Date.now()}` }, ...prev]);
+      showToast(`Created ${product.name}.`);
+    }
+    if (token) {
+      await saveStoreProductApi(product, existingId, fromApi);
+    }
+  };
+
+  const handleAdjustStock = async (productId: string, delta: number) => {
+    const target = products.find(p => p.id === productId);
+    setProducts(prev =>
+      prev.map(p =>
+        p.id === productId ? { ...p, stockQty: Math.max(0, p.stockQty + delta) } : p,
+      ),
+    );
+    if (target?.fromApi) {
+      await adjustProductStockApi(productId, delta);
+    }
+  };
+
+  const handleDispatchOrder = async (orderId: string, courierRef: string) => {
+    const target = orders.find(o => o.id === orderId);
+    setOrders(prev =>
+      prev.map(o =>
+        o.id === orderId
+          ? {
+              ...o,
+              paymentStatus: 'verified',
+              fulfillmentStatus: 'dispatched',
+              courierRef,
+              dispatchedAt: nowTimeLabel(),
+            }
+          : o,
+      ),
+    );
+    if (target?.fromApi) {
+      await dispatchOrderApi(orderId);
+    }
+    showToast(`Order dispatched (${courierRef}).`);
+  };
+
+  const handleSubmitEscalation = async (payload: {
+    targetType: EscalationDraft['targetType'];
+    targetName: string;
+    franchiseName: string;
+    relatedBookingCode?: string;
+    severity: EscalationSeverity;
+    category: string;
+    summary: string;
+  }) => {
+    const entry: EscalationReport = {
+      id: `esc-${Date.now()}`,
+      reportCode: `ESC-${Math.floor(1000 + Math.random() * 8999)}`,
+      ...payload,
+      submittedBy: supervisorName,
+      submittedAt: getTodayDateShort(),
+      adminStatus: 'Open',
+    };
+    setEscalations(prev => [entry, ...prev]);
+    if (token) {
+      await submitEscalationApi({
+        category: payload.category,
+        severity: payload.severity,
+        summary: `${payload.targetName} — ${payload.franchiseName}`,
+        details: payload.summary,
+      });
+    }
+    showToast(`Escalation ${entry.reportCode} sent to Main Admin.`);
+  };
+
+  const handleSubmitDailyReport = async (payload: {
+    shift: 'Morning & Day Shift' | 'Full Day Operations';
+    handoverNotes: string;
+    keyBlockers: string;
+    checklistVerified: boolean;
+  }) => {
+    const entry: DailyReport = {
+      id: `dr-${Date.now()}`,
+      reportDate: getTodayDateShort(),
+      shift: payload.shift,
+      submittedBy: supervisorName,
+      submittedAt: nowTimeLabel(),
+      completedJobs: liveMetrics.completedCount,
+      pendingJobs: liveMetrics.pendingActiveCount,
+      overdueJobs: liveMetrics.overdueCount,
+      qcApproved: liveMetrics.qcApprovedCount,
+      qcRework: liveMetrics.qcReworkCount,
+      completedRevenue: liveMetrics.completedRevenue,
+      pendingRevenue: liveMetrics.pendingRevenue,
+      handoverNotes: payload.handoverNotes,
+      keyBlockers: payload.keyBlockers,
+      checklistVerified: payload.checklistVerified,
+    };
+    setDailyReports(prev => [entry, ...prev]);
+    if (token) {
+      await submitDailyReportApi({
+        shiftSlot: payload.shift,
+        metrics: {
+          completedJobs: entry.completedJobs,
+          pendingJobs: entry.pendingJobs,
+          overdueJobs: entry.overdueJobs,
+          qcApproved: entry.qcApproved,
+          qcRework: entry.qcRework,
+          completedRevenue: entry.completedRevenue,
+          pendingRevenue: entry.pendingRevenue,
+        },
+        highlights: payload.handoverNotes,
+        adminActionRequired: payload.keyBlockers,
+      });
+    }
+    showToast('Daily report transmitted to Main Admin.');
+  };
+
+  const handleSaveProfile = async (name: string, phone: string) => {
+    if (!profile) return;
+    const res = await updateSupervisorProfile({ name, phone });
+    const nextProfile = { ...profile, displayName: name || profile.displayName, phone };
+    setProfile(nextProfile);
+    await saveProfileLocal(nextProfile);
+    showToast(res.success ? 'Profile updated.' : 'Profile saved locally.');
+  };
+
+  const handleChangePassword = async (
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<boolean> => {
+    const res = await updateSupervisorPassword({ currentPassword, newPassword });
+    showToast(res.success ? 'Password updated.' : res.message || 'Password update failed.');
+    return res.success;
+  };
+
+  const handleResetLocalCache = async () => {
+    await clearLocalCollections();
+    setBookings(SEED_BOOKINGS);
+    setQueries(SEED_QUERIES);
+    setFranchises(SEED_FRANCHISES);
+    setTechnicians(SEED_TECHNICIANS);
+    setProducts(SEED_PRODUCTS);
+    setOrders(SEED_ORDERS);
+    setEscalations(SEED_ESCALATIONS);
+    setDailyReports(SEED_DAILY_REPORTS);
+    setNotifications(SEED_NOTIFICATIONS);
+    setServices(SEED_SERVICES);
+    showToast('Local cache reset.');
+  };
+
+  const handleSignOut = async () => {
+    await clearSession();
+    setToken(null);
+    setProfile(null);
+    setDrawerOpen(false);
+    setActiveTab('dashboard');
+  };
+
+  // Global Quick Jump Search results
+  const searchResults = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return [];
+    const out: { key: string; tag: string; title: string; sub: string; onPress: () => void }[] = [];
+    bookings.forEach(b => {
+      if (
+        b.code.toLowerCase().includes(q) ||
+        b.customerName.toLowerCase().includes(q) ||
+        b.vehicleReg.toLowerCase().includes(q)
+      ) {
+        out.push({
+          key: `b-${b.id}`,
+          tag: 'Booking',
+          title: `${b.code} · ${b.customerName}`,
+          sub: `${b.vehicleModel} (${b.vehicleReg}) · ${b.franchiseName}`,
+          onPress: () => {
+            setInspectedBookingId(b.id);
+            setSearchOpen(false);
+          },
+        });
+      }
+    });
+    franchises.forEach(f => {
+      if (f.name.toLowerCase().includes(q) || f.cityZone.toLowerCase().includes(q)) {
+        out.push({
+          key: `f-${f.id}`,
+          tag: 'Franchise',
+          title: f.name,
+          sub: `${f.cityZone} · ${f.slaCompliancePct}% SLA`,
+          onPress: () => {
+            setBookingFranchiseFilter(f.id);
+            setActiveTab('bookings');
+            setSearchOpen(false);
+          },
+        });
+      }
+    });
+    products.forEach(p => {
+      if (p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)) {
+        out.push({
+          key: `p-${p.id}`,
+          tag: 'Product',
+          title: `${p.sku} · ${p.name}`,
+          sub: `${p.stockQty} ${p.unit} in stock`,
+          onPress: () => {
+            setProductDetailTarget(p);
+            setActiveTab('store');
+            setSearchOpen(false);
+          },
+        });
+      }
+    });
+    return out.slice(0, 14);
+  }, [searchTerm, bookings, franchises, products]);
+
+  if (booting) {
+    return (
+      <View style={[styles.bootScreen, { backgroundColor: lightTheme.bg }]}>
+        <ActivityIndicator size="large" color="#1D4ED8" />
+      </View>
+    );
   }
 
+  if (!token || !profile) {
+    return (
+      <LoginScreen
+        theme={theme}
+        onAuthenticated={(newToken, newProfile) => {
+          setToken(newToken);
+          setProfile(newProfile);
+          setActiveTab('dashboard');
+          showToast(`Welcome back, ${newProfile.displayName.split(' ')[0]}.`);
+        }}
+      />
+    );
+  }
+
+  const inspectedBooking = bookings.find(b => b.id === inspectedBookingId) || null;
+  const delayBooking = bookings.find(b => b.id === delayBookingId) || null;
+  const activeMeta = NAV_META[activeTab];
+
+  // Exact confirmed 5-slot Bottom Bar: Home, Bookings, QC, SOS, More
+  const bottomTabs: { id: NavTabId | 'more'; label: string; icon: React.ComponentType<any>; badge?: number }[] = [
+    { id: 'dashboard', label: 'Home', icon: Home },
+    { id: 'bookings', label: 'Bookings', icon: CalendarCheck2 },
+    { id: 'qc', label: 'QC', icon: Camera, badge: liveMetrics.qcPendingCount || undefined },
+    {
+      id: 'queries',
+      label: 'SOS',
+      icon: Headphones,
+      badge: queries.filter(q => q.status === 'pending_customer').length || undefined,
+    },
+    { id: 'more', label: 'More', icon: MoreHorizontal },
+  ];
+
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: COLORS.bg }]}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.bg} />
+    <SafeAreaView style={[styles.safe, { backgroundColor: theme.headerBg }]}>
+      <StatusBar
+        barStyle={theme.isDark ? 'light-content' : 'dark-content'}
+        backgroundColor={theme.headerBg}
+      />
 
-      {/* Header (Deep Blue #0B4DB8 on non-dashboard tabs, matching Bookings List & Shift Report references) */}
-      {tab !== 'dashboard' && (
-        <View style={styles.blueHeader}>
-          <View style={styles.rowBetween}>
-            <TouchableOpacity onPress={() => setTab('dashboard')} style={{ padding: 4 }}>
-              <ArrowLeft size={22} color="#FFFFFF" strokeWidth={2} />
-            </TouchableOpacity>
-            <Text style={styles.blueHeaderTitle}>{tab === 'dsr' ? 'Shift Report' : tab === 'bookings' ? 'Bookings List' : ALL_TABS.find((t) => t.id === tab)?.label}</Text>
-            <TouchableOpacity onPress={() => setDrawerOpen(true)} style={{ padding: 4 }}>
-              {tab === 'dsr' ? (
-                <Calendar size={20} color="#FFFFFF" strokeWidth={1.75} />
-              ) : (
-                <SlidersHorizontal size={20} color="#FFFFFF" strokeWidth={1.75} />
-              )}
-            </TouchableOpacity>
-          </View>
+      {/* TOP HEADER BAR */}
+      <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.border }]}>
+        <TouchableOpacity
+          onPress={() => setDrawerOpen(true)}
+          style={[styles.headerIconBtn, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+        >
+          <Menu size={18} color={theme.text} strokeWidth={1.75} />
+        </TouchableOpacity>
+
+        <View style={styles.headerCenter}>
+          {activeTab === 'dashboard' ? (
+            <FicServiceLogo compact subtitle="Service Operations" isDark={theme.isDark} />
+          ) : (
+            <View>
+              <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
+                {activeMeta.label}
+              </Text>
+              <Text style={[styles.headerSub, { color: theme.textSubtle }]} numberOfLines={1}>
+                {activeMeta.subtitle}
+              </Text>
+            </View>
+          )}
         </View>
-      )}
 
-      {/* Main Content */}
-      <ScrollView
-        style={styles.body}
-        contentContainerStyle={[
-          styles.bodyContent,
-          isTablet && { maxWidth: 1080, alignSelf: 'center', width: '100%', paddingHorizontal: 24 },
-        ]}
-      >
-        {tab === 'dashboard' && (
-          <DashboardScreen
-            userName={authUser.name}
-            bookings={bookings}
-            qcCount={qcQueue.length}
-            sosCount={sosTickets.filter((s) => s.status !== 'Completed').length}
-            onNavigateTab={(next) => {
-              if (next === 'services') setTab('sos');
-              else if (next === 'store') setTab('dsr');
-              else setTab(next);
+        <View style={styles.headerRight}>
+          <TouchableOpacity
+            onPress={() => {
+              setSearchTerm('');
+              setSearchOpen(true);
             }}
-            onSelectBooking={() => setTab('bookings')}
-            onOpenMenu={() => setDrawerOpen(true)}
-            onOpenNotifications={() => setTab('queries')}
+            style={styles.headerAction}
+          >
+            <Search size={19} color={theme.textMuted} strokeWidth={1.75} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setNotifOpen(true)} style={styles.headerAction}>
+            <Bell size={19} color={theme.textMuted} strokeWidth={1.75} />
+            {unreadCount > 0 ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => updatePrefs({ darkMode: !prefs.darkMode })}
+            style={styles.headerAction}
+          >
+            {theme.isDark ? (
+              <Sun size={18} color="#FBBF24" strokeWidth={1.75} />
+            ) : (
+              <Moon size={18} color={theme.textMuted} strokeWidth={1.75} />
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setActiveTab('profile')}
+            style={[styles.avatar, { backgroundColor: theme.brandEnd }]}
+          >
+            <Text style={styles.avatarText}>{initials}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* MAIN CONTENT */}
+      <ScrollView
+        style={[styles.body, { backgroundColor: theme.bg }]}
+        contentContainerStyle={styles.bodyContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => syncAll(false)}
+            tintColor={theme.brandEnd}
+            colors={[theme.brand, theme.brandEnd]}
           />
-        )}
-        {false && tab === 'dashboard' && (
-          <>
-            <View style={styles.kpiGrid}>
-              <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
-                <Text style={styles.kpiLabel}>ACTIVE BOOKINGS</Text>
-                <Text style={styles.kpiValue}>{bookings.length}</Text>
-              </View>
-              <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
-                <Text style={styles.kpiLabel}>QC PENDING</Text>
-                <Text style={[styles.kpiValue, { color: '#D97706' }]}>{qcQueue.length}</Text>
-              </View>
-              <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
-                <Text style={styles.kpiLabel}>FRANCHISE HUBS</Text>
-                <Text style={styles.kpiValue}>{INITIAL_FRANCHISES.length}</Text>
-              </View>
-              <View style={[styles.kpiCard, isTablet && { minWidth: '22%' }]}>
-                <Text style={styles.kpiLabel}>MASTER SERVICES</Text>
-                <Text style={[styles.kpiValue, { color: '#059669' }]}>{services.length}</Text>
-              </View>
-            </View>
-
-            <View style={isTablet ? styles.tabletGrid : styles.stack}>
-              {filteredBookings.map((b, idx) => (
-                <View key={b.id} style={[styles.card, isTablet && styles.tabletCard]}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.codeText}>#{idx + 1} • {b.id}</Text>
-                    <Text style={[styles.badge, b.sla.includes('Delayed') ? styles.badgeRed : styles.badgeGreen]}>{b.sla}</Text>
-                  </View>
-                  <Text style={styles.boldText}>{b.customer}</Text>
-                  <Text style={styles.itemSub}>{b.vehicle} • {b.garage}</Text>
-                </View>
-              ))}
-            </View>
-          </>
-        )}
-
-        {(tab === 'bookings' || tab === 'qc') && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {(tab === 'qc' ? qcQueue : filteredBookings).map((b, idx) => (
-              <View key={b.id} style={[styles.card, isTablet && styles.tabletCard]}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>#{idx + 1} • {b.id} • {b.mode}</Text>
-                  <Text style={[styles.badge, b.sla.includes('Delayed') ? styles.badgeRed : styles.badgeGreen]}>{b.sla}</Text>
-                </View>
-                <Text style={styles.boldText}>{b.customer}</Text>
-                <Text style={styles.itemSub}>{b.vehicle} • {b.garage}</Text>
-                {b.status === 'qc_pending' && (
-                  <TouchableOpacity
-                    style={styles.greenBtn}
-                    onPress={() => {
-                      setBookings((prev) => prev.map((x) => (x.id === b.id ? { ...x, status: 'completed' } : x)));
-                      Alert.alert('QC Approved', `${b.id} marked ready for delivery.`);
-                    }}
-                  >
-                    <Text style={styles.btnText}>Approve QC Photos</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'queries' && (
-          <View style={styles.card}>
-            <Text style={styles.boldText}>Customer Extra-Estimate Queries</Text>
-            <Text style={styles.itemSub}>All customer estimate approvals and workshop queries are synced here.</Text>
-          </View>
-        )}
-
-        {tab === 'franchises' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {INITIAL_FRANCHISES.map((f, idx) => (
-              <View key={f.id} style={[styles.card, isTablet && styles.tabletCard]}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>#{idx + 1} • {f.city}</Text>
-                  <Text style={[styles.badge, styles.badgeGreen]}>SLA {f.sla}</Text>
-                </View>
-                <Text style={styles.boldText}>{f.name}</Text>
-                <Text style={styles.itemSub}>{f.bays} Bays • {f.vans} Doorstep Vans</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'services' && (
-          <View style={styles.stack}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {INITIAL_FRANCHISES.map((f) => (
-                <TouchableOpacity
-                  key={f.id}
-                  onPress={() => setSelectedFranchiseId(f.id)}
-                  style={[styles.filterChip, selectedFranchiseId === f.id && styles.filterChipActive]}
-                >
-                  <Text style={[styles.filterChipText, selectedFranchiseId === f.id && { color: '#fff' }]}>{f.name}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-
-            <View style={isTablet ? styles.tabletGrid : styles.stack}>
-              {services.map((s, idx) => {
-                const active = s.franchiseIds.includes(selectedFranchiseId);
-                return (
-                  <View key={s.id} style={[styles.card, styles.rowBetween, isTablet && styles.tabletCard]}>
-                    <View style={{ flex: 1, paddingRight: 10 }}>
-                      <Text style={styles.codeText}>#{idx + 1} • {s.id} • {s.tier}</Text>
-                      <Text style={styles.boldText}>{s.name}</Text>
-                      <Text style={styles.itemSub}>₹{s.price.toLocaleString('en-IN')}</Text>
-                    </View>
-                    <TouchableOpacity
-                      style={[styles.toggleBtn, active ? styles.toggleActive : styles.toggleInactive]}
-                      onPress={() =>
-                        setServices((prev) =>
-                          prev.map((x) =>
-                            x.id === s.id
-                              ? { ...x, franchiseIds: active ? x.franchiseIds.filter((id) => id !== selectedFranchiseId) : [...x.franchiseIds, selectedFranchiseId] }
-                              : x
-                          )
-                        )
-                      }
-                    >
-                      <Text style={[styles.btnText, !active && { color: '#475569' }]}>{active ? 'Provided' : 'Enable'}</Text>
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {tab === 'revenue' && (
-          <View style={styles.kpiGrid}>
-            <View style={styles.kpiCard}>
-              <Text style={styles.kpiLabel}>COMPLETED REVENUE</Text>
-              <Text style={[styles.kpiValue, { color: '#059669' }]}>₹8,248</Text>
-            </View>
-            <View style={styles.kpiCard}>
-              <Text style={styles.kpiLabel}>COMPANY ROYALTY</Text>
-              <Text style={[styles.kpiValue, { color: '#D97706' }]}>₹1,237</Text>
-            </View>
-          </View>
-        )}
-
-        {tab === 'scorecard' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {INITIAL_TECHS.map((t, idx) => (
-              <View key={t.id} style={[styles.card, styles.rowBetween, isTablet && styles.tabletCard]}>
-                <View>
-                  <Text style={styles.codeText}>#{idx + 1} • {t.garage}</Text>
-                  <Text style={styles.boldText}>{t.name}</Text>
-                  <Text style={styles.itemSub}>Completed: {t.completed} • Rating: {t.rating}★</Text>
-                </View>
-                <TouchableOpacity style={styles.amberBtn} onPress={() => Alert.alert('Escalated', `${t.name} escalated to Main Admin.`)}>
-                  <Text style={styles.btnText}>Escalate</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'sos' && (
-          <View style={styles.stack}>
-            {sosTickets.map((t) => (
-              <View key={t.id} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.codeText}>{t.id} • {t.issue}</Text>
-                  <Text style={[styles.badge, t.status === 'Completed' ? styles.badgeGreen : styles.badgeRed]}>{t.status}</Text>
-                </View>
-                <Text style={styles.boldText}>{t.customer}</Text>
-                <Text style={styles.itemSub}>{t.vehicle} • {t.location}</Text>
-                {t.status !== 'Completed' && (
-                  <TouchableOpacity
-                    style={styles.greenBtn}
-                    onPress={() => {
-                      const next = t.status === 'New' ? 'Accepted' : 'Completed';
-                      setSosTickets((prev) => prev.map((x) => (x.id === t.id ? { ...x, status: next } : x)));
-                      Alert.alert('SOS Updated', `${t.id} moved to ${next}.`);
-                    }}
-                  >
-                    <Text style={styles.btnText}>{t.status === 'New' ? 'Accept SOS Dispatch' : 'Mark Completed'}</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            ))}
-          </View>
-        )}
-
-        {tab === 'dsr' && (
-          <View style={styles.stack}>
-            {/* Today's Shift Card */}
-            <View style={[styles.card, styles.rowBetween]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: '#E8F1FF', alignItems: 'center', justifyContent: 'center' }}>
-                  <Calendar size={22} color="#0B4DB8" strokeWidth={1.75} />
-                </View>
-                <View>
-                  <Text style={styles.boldText}>Today's Shift</Text>
-                  <Text style={styles.itemSub}>Dec 18, 2026 • {dsrSlot}</Text>
-                  <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 2 }}>09:00 AM - 06:00 PM</Text>
-                </View>
-              </View>
-              <Text style={[styles.badge, styles.badgeGreen]}>Active</Text>
-            </View>
-
-            {/* Daily Summary 4-Col */}
-            <Text style={styles.boldText}>Daily Summary</Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <View style={[styles.kpiCard, { alignItems: 'center', padding: 10 }]}>
-                <Text style={styles.kpiValue}>12</Text>
-                <Text style={[styles.kpiLabel, { textAlign: 'center' }]}>Total Visits</Text>
-              </View>
-              <View style={[styles.kpiCard, { alignItems: 'center', padding: 10 }]}>
-                <Text style={[styles.kpiValue, { color: COLORS.success }]}>10</Text>
-                <Text style={[styles.kpiLabel, { textAlign: 'center' }]}>Completed</Text>
-              </View>
-              <View style={[styles.kpiCard, { alignItems: 'center', padding: 10 }]}>
-                <Text style={[styles.kpiValue, { color: COLORS.warning }]}>2</Text>
-                <Text style={[styles.kpiLabel, { textAlign: 'center' }]}>Pending</Text>
-              </View>
-              <View style={[styles.kpiCard, { alignItems: 'center', padding: 10 }]}>
-                <Text style={[styles.kpiValue, { color: '#7C3AED' }]}>95%</Text>
-                <Text style={[styles.kpiLabel, { textAlign: 'center' }]}>Efficiency</Text>
-              </View>
-            </View>
-
-            {/* Report Details Card */}
-            <Text style={styles.boldText}>Report Details</Text>
-            <View style={styles.card}>
-              <Text style={styles.boldText}>Service Operations</Text>
-              <Text style={styles.itemSub}>12 visits • 10 completed</Text>
-              <View style={[styles.rowBetween, { marginTop: 8 }]}>
-                <Text style={styles.boldText}>Customer Feedback</Text>
-                <Text style={[styles.boldText, { color: '#D97706' }]}>4.8 / 5 ★</Text>
-              </View>
-              <TextInput
-                value={dsrNotes}
-                onChangeText={setDsrNotes}
-                placeholder="All operations running smoothly."
-                placeholderTextColor={COLORS.textSecondary}
-                multiline
-                style={[styles.searchInput, { height: 70, textAlignVertical: 'top', marginTop: 10 }]}
-              />
-            </View>
-
-            <TouchableOpacity
-              style={[styles.greenBtn, { backgroundColor: '#0B4DB8', flexDirection: 'row', justifyContent: 'center', gap: 8 }]}
-              onPress={() => {
-                Alert.alert('DSR Submitted', `${dsrSlot} shift report submitted to Main Admin.`);
-                setDsrNotes('');
-              }}
-            >
-              <Send size={16} color="#FFFFFF" strokeWidth={2} />
-              <Text style={styles.btnText}>Submit Daily Report</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {tab === 'store' && (
-          <View style={isTablet ? styles.tabletGrid : styles.stack}>
-            {orders.map((o, idx) => (
-              <View key={o.id} style={[styles.card, styles.rowBetween, isTablet && styles.tabletCard]}>
-                <View>
-                  <Text style={styles.codeText}>#{idx + 1} • {o.id}</Text>
-                  <Text style={styles.boldText}>{o.garage}</Text>
-                  <Text style={styles.itemSub}>₹{o.amount.toLocaleString('en-IN')} • {o.status}</Text>
-                </View>
-                <TouchableOpacity
-                  style={styles.amberBtn}
-                  onPress={() => {
-                    setOrders((prev) => prev.map((x) => (x.id === o.id ? { ...x, status: 'dispatched' } : x)));
-                    Alert.alert('Dispatched', `Order ${o.id} verified & dispatched.`);
-                  }}
-                >
-                  <Text style={styles.btnText}>{o.status === 'dispatched' ? 'Dispatched' : 'Dispatch'}</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
+        }
+      >
+        {activeTab === 'dashboard' ? (
+          <DashboardView
+            theme={theme}
+            compact={prefs.compact}
+            supervisorName={supervisorName}
+            dutyStatus={prefs.dutyStatus}
+            onToggleDuty={() =>
+              updatePrefs({
+                dutyStatus: prefs.dutyStatus === 'on_duty' ? 'on_break' : 'on_duty',
+              })
+            }
+            bookings={bookings}
+            queries={queries}
+            franchises={franchises}
+            products={products}
+            orders={orders}
+            revenueSeries={REVENUE_TREND_7D}
+            onNavigate={setActiveTab}
+            onFilterBookingsByFranchise={id => {
+              setBookingFranchiseFilter(id);
+              setActiveTab('bookings');
+            }}
+            onInspectBooking={setInspectedBookingId}
+            onOpenDelay={setDelayBookingId}
+            onEscalate={setEscalationDraft}
+            onOpenDailyReport={() => setDailyReportModalOpen(true)}
+          />
+        ) : activeTab === 'bookings' ? (
+          <BookingsView
+            theme={theme}
+            compact={prefs.compact}
+            bookings={bookings}
+            franchises={franchises}
+            franchiseFilter={bookingFranchiseFilter}
+            onFranchiseFilterChange={setBookingFranchiseFilter}
+            onInspectBooking={setInspectedBookingId}
+            onOpenDelay={setDelayBookingId}
+            onEscalate={setEscalationDraft}
+            onToast={showToast}
+          />
+        ) : activeTab === 'qc' ? (
+          <QcPhotoQueueView
+            theme={theme}
+            bookings={bookings}
+            onQcDecision={handleQcDecision}
+          />
+        ) : activeTab === 'queries' ? (
+          <CustomerQueriesView
+            theme={theme}
+            queries={queries}
+            onInspectBooking={setInspectedBookingId}
+            onUpdateStatus={handleUpdateQueryStatus}
+            onAddFollowUp={handleAddQueryFollowUp}
+            onToast={showToast}
+          />
+        ) : activeTab === 'franchises' ? (
+          <FranchiseSlaView
+            theme={theme}
+            franchises={franchises}
+            bookings={bookings}
+            onViewServices={id => {
+              setSelectedServiceFranchiseId(id);
+              setActiveTab('services');
+            }}
+            onViewBookings={id => {
+              setBookingFranchiseFilter(id);
+              setActiveTab('bookings');
+            }}
+            onEscalate={setEscalationDraft}
+          />
+        ) : activeTab === 'services' ? (
+          <ServicesListingView
+            theme={theme}
+            services={services}
+            franchises={franchises}
+            selectedFranchiseId={selectedServiceFranchiseId}
+            onSelectFranchise={setSelectedServiceFranchiseId}
+            onToggleService={handleToggleService}
+            onEnableAllBasic={handleEnableAllBasic}
+            onOpenAddService={() => setAddServiceOpen(true)}
+            onToast={showToast}
+          />
+        ) : activeTab === 'revenue' ? (
+          <ServiceRevenueView
+            theme={theme}
+            bookings={bookings}
+            franchises={franchises}
+            onInspectBooking={setInspectedBookingId}
+            onToast={showToast}
+          />
+        ) : activeTab === 'scorecard' ? (
+          <TechnicianScorecardView
+            theme={theme}
+            technicians={technicians}
+            franchises={franchises}
+            onEscalate={setEscalationDraft}
+          />
+        ) : activeTab === 'store' ? (
+          <ProcurementStoreView
+            theme={theme}
+            products={products}
+            orders={orders}
+            onOpenProductForm={setProductFormTarget}
+            onViewProduct={setProductDetailTarget}
+            onAdjustStock={handleAdjustStock}
+            onDispatchOrder={handleDispatchOrder}
+            onToast={showToast}
+          />
+        ) : activeTab === 'reports' ? (
+          <DailyReportsView
+            theme={theme}
+            dailyReports={dailyReports}
+            escalations={escalations}
+            liveMetrics={liveMetrics}
+            onSubmitDailyReport={handleSubmitDailyReport}
+            onOpenEscalation={() =>
+              setEscalationDraft({
+                targetType: 'franchise',
+                targetName: 'Cluster Operations Escalation',
+                franchiseName: 'All Assigned Hubs',
+              })
+            }
+            onToast={showToast}
+          />
+        ) : (
+          <ProfileView
+            theme={theme}
+            profile={profile}
+            prefs={prefs}
+            apiBaseUrl={API_BASE_URL}
+            onUpdatePrefs={updatePrefs}
+            onSaveProfile={handleSaveProfile}
+            onChangePassword={handleChangePassword}
+            onResetLocalCache={handleResetLocalCache}
+            onSignOut={handleSignOut}
+          />
         )}
       </ScrollView>
 
-      {/* Sidebar Drawer Modal */}
-      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
-        <View style={styles.drawerOverlay}>
-          <View style={styles.drawerPanel}>
-            <View style={[styles.rowBetween, { marginBottom: 14 }]}>
-              <View>
-                <Text style={{ fontSize: 16, fontWeight: '800', color: COLORS.primary }}>FIC CCCP</Text>
-                <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>{authUser.name} • Service Supervisor</Text>
-              </View>
-              <TouchableOpacity onPress={() => setDrawerOpen(false)}>
-                <X size={20} color={COLORS.textPrimary} strokeWidth={1.75} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {ALL_TABS.map((t) => {
-                const active = tab === t.id;
-                return (
-                  <TouchableOpacity
-                    key={t.id}
-                    style={[styles.drawerItem, active && styles.drawerItemActive]}
-                    onPress={() => {
-                      setTab(t.id);
-                      setDrawerOpen(false);
-                    }}
-                  >
-                    <Text style={[styles.drawerItemText, active && styles.drawerItemTextActive]}>{t.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-            <TouchableOpacity
-              style={styles.logoutBtn}
-              onPress={() => {
-                setDrawerOpen(false);
-                setAuthUser(null);
-              }}
-            >
-              <LogOut size={16} color={COLORS.danger} strokeWidth={1.75} />
-              <Text style={styles.logoutText}>Sign Out</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Bottom Tab Bar with Center + FAB */}
-      <View style={styles.tabBar}>
-        {BOTTOM_TABS.map((item) => {
-          const Icon = item.icon;
-          if (item.id === 'fab') {
-            return (
-              <TouchableOpacity
-                key="fab"
-                onPress={() => setTab('sos')}
-                style={styles.fabBtn}
-                activeOpacity={0.85}
-              >
-                <Plus size={22} color="#FFFFFF" strokeWidth={2.5} />
-              </TouchableOpacity>
-            );
-          }
-          const active = tab === item.id;
+      {/* ROUNDED 5-SLOT BOTTOM NAVIGATION BAR */}
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            backgroundColor: theme.bottomBarBg,
+            borderTopColor: theme.border,
+            shadowColor: theme.shadow,
+          },
+        ]}
+      >
+        {bottomTabs.map(tab => {
+          const isMore = tab.id === 'more';
+          const isActive = isMore
+            ? !['dashboard', 'bookings', 'qc', 'queries'].includes(activeTab)
+            : activeTab === tab.id;
+          const Icon = tab.icon;
           return (
-            <TouchableOpacity key={item.id} onPress={() => setTab(item.id as TabId)} style={styles.tabItem}>
-              <Icon size={20} color={active ? '#0B4DB8' : COLORS.textSecondary} strokeWidth={1.75} />
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>{item.label}</Text>
+            <TouchableOpacity
+              key={tab.id}
+              activeOpacity={0.8}
+              onPress={() => {
+                if (isMore) {
+                  setDrawerOpen(true);
+                } else {
+                  setActiveTab(tab.id as NavTabId);
+                }
+              }}
+              style={styles.bottomTab}
+            >
+              {isActive ? (
+                <View style={[styles.activeTopIndicator, { backgroundColor: theme.brandEnd }]} />
+              ) : null}
+              <View style={styles.tabIconWrap}>
+                <Icon
+                  size={20}
+                  color={isActive ? theme.brandEnd : theme.textSubtle}
+                  strokeWidth={isActive ? 2.1 : 1.75}
+                />
+                {tab.badge ? (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>{tab.badge > 9 ? '9+' : tab.badge}</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text
+                style={[
+                  styles.bottomTabLabel,
+                  {
+                    color: isActive ? theme.brandEnd : theme.textSubtle,
+                    fontWeight: isActive ? '800' : '600',
+                  },
+                ]}
+              >
+                {tab.label}
+              </Text>
             </TouchableOpacity>
           );
         })}
       </View>
+
+      {/* SLIDE-OUT NAVIGATION DRAWER */}
+      <Modal
+        visible={drawerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDrawerOpen(false)}
+      >
+        <View style={[styles.drawerOverlay, { backgroundColor: theme.overlay }]}>
+          <View
+            style={[
+              styles.drawerPanel,
+              { backgroundColor: theme.drawerBg, borderRightColor: theme.border },
+            ]}
+          >
+            <View style={[styles.drawerHeader, { borderBottomColor: theme.border }]}>
+              <FicServiceLogo compact subtitle="Service Operations" isDark={theme.isDark} />
+              <TouchableOpacity onPress={() => setDrawerOpen(false)}>
+                <X size={20} color={theme.textMuted} strokeWidth={1.75} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView contentContainerStyle={styles.drawerList}>
+              {DRAWER_ORDER.map(tabId => {
+                const meta = NAV_META[tabId];
+                const Icon = meta.icon;
+                const active = activeTab === tabId;
+                return (
+                  <TouchableOpacity
+                    key={tabId}
+                    onPress={() => {
+                      setActiveTab(tabId);
+                      setDrawerOpen(false);
+                    }}
+                    style={[
+                      styles.drawerItem,
+                      active && { backgroundColor: theme.brandSoft, borderColor: theme.brandBorder },
+                    ]}
+                  >
+                    <Icon
+                      size={18}
+                      color={active ? theme.brandEnd : theme.textMuted}
+                      strokeWidth={1.75}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.drawerLabel,
+                          { color: active ? theme.brandEnd : theme.text },
+                        ]}
+                      >
+                        {meta.label}
+                      </Text>
+                      <Text style={[styles.drawerSub, { color: theme.textSubtle }]}>
+                        {meta.subtitle}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            <View style={[styles.drawerFooter, { borderTopColor: theme.border }]}>
+              <TouchableOpacity onPress={handleSignOut} style={styles.drawerSignOut}>
+                <LogOut size={16} color="#DC2626" strokeWidth={1.75} />
+                <Text style={{ color: '#DC2626', fontSize: 13, fontWeight: '700' }}>
+                  Sign Out
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+          <TouchableOpacity style={{ flex: 1 }} onPress={() => setDrawerOpen(false)} />
+        </View>
+      </Modal>
+
+      {/* QUICK JUMP SEARCH MODAL */}
+      <Modal
+        visible={searchOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSearchOpen(false)}
+      >
+        <View style={[styles.centerOverlay, { backgroundColor: theme.overlay }]}>
+          <View
+            style={[
+              styles.popupCard,
+              { backgroundColor: theme.modalBg, borderColor: theme.border },
+            ]}
+          >
+            <View style={[styles.searchRow, { borderBottomColor: theme.border }]}>
+              <Search size={17} color={theme.brandEnd} strokeWidth={1.75} />
+              <TextInput
+                autoFocus
+                value={searchTerm}
+                onChangeText={setSearchTerm}
+                placeholder="Jump to booking, reg, hub, SKU..."
+                placeholderTextColor={theme.textSubtle}
+                style={[styles.popupSearchInput, { color: theme.text }]}
+              />
+              <TouchableOpacity onPress={() => setSearchOpen(false)}>
+                <X size={18} color={theme.textMuted} strokeWidth={1.75} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 340 }}>
+              {searchTerm.trim() === '' ? (
+                <Text style={[styles.popupHint, { color: theme.textSubtle }]}>
+                  Type a booking code, vehicle reg, franchise, or product SKU.
+                </Text>
+              ) : searchResults.length === 0 ? (
+                <Text style={[styles.popupHint, { color: theme.textSubtle }]}>
+                  No matches found for "{searchTerm}".
+                </Text>
+              ) : (
+                searchResults.map(r => (
+                  <TouchableOpacity
+                    key={r.key}
+                    onPress={r.onPress}
+                    style={[styles.searchResultRow, { borderBottomColor: theme.border }]}
+                  >
+                    <Text style={[styles.resultTag, { color: theme.brandEnd }]}>{r.tag}</Text>
+                    <Text style={[styles.resultTitle, { color: theme.text }]}>{r.title}</Text>
+                    <Text style={[styles.resultSub, { color: theme.textSubtle }]}>{r.sub}</Text>
+                  </TouchableOpacity>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* NOTIFICATIONS MODAL */}
+      <Modal
+        visible={notifOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNotifOpen(false)}
+      >
+        <View style={[styles.centerOverlay, { backgroundColor: theme.overlay }]}>
+          <View
+            style={[
+              styles.popupCard,
+              { backgroundColor: theme.modalBg, borderColor: theme.border },
+            ]}
+          >
+            <View style={[styles.searchRow, { borderBottomColor: theme.border }]}>
+              <Text style={[styles.popupTitle, { color: theme.text }]}>
+                Notifications ({unreadCount} unread)
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+                }}
+              >
+                <Text style={{ color: theme.brandEnd, fontSize: 12, fontWeight: '700' }}>
+                  Mark all read
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setNotifOpen(false)}>
+                <X size={18} color={theme.textMuted} strokeWidth={1.75} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 360 }}>
+              {notifications.map(n => (
+                <TouchableOpacity
+                  key={n.id}
+                  onPress={async () => {
+                    setNotifications(prev =>
+                      prev.map(x => (x.id === n.id ? { ...x, read: true } : x)),
+                    );
+                    if (token && !n.id.startsWith('n-')) {
+                      await markNotificationReadApi(n.id);
+                    }
+                    setActiveTab(n.targetTab);
+                    setNotifOpen(false);
+                  }}
+                  style={[
+                    styles.notifRow,
+                    {
+                      borderBottomColor: theme.border,
+                      backgroundColor: n.read ? 'transparent' : theme.brandSoft,
+                    },
+                  ]}
+                >
+                  <View style={styles.notifTop}>
+                    <Text style={[styles.resultTitle, { color: theme.text, flex: 1 }]}>
+                      {n.title}
+                    </Text>
+                    <Text style={[styles.resultSub, { color: theme.textSubtle }]}>{n.time}</Text>
+                  </View>
+                  <Text style={[styles.resultSub, { color: theme.textMuted }]}>{n.detail}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* OPERATIONAL MODALS */}
+      <BookingInspectorModal
+        theme={theme}
+        booking={inspectedBooking}
+        technicians={technicians}
+        onClose={() => setInspectedBookingId(null)}
+        onUpdateStatus={handleUpdateBookingStatus}
+        onReassignTech={handleReassignTech}
+        onOpenDelay={id => {
+          setInspectedBookingId(null);
+          setDelayBookingId(id);
+        }}
+        onOpenQc={() => setActiveTab('qc')}
+        onEscalate={draft => {
+          setInspectedBookingId(null);
+          setEscalationDraft(draft);
+        }}
+      />
+      <LogDelayModal
+        theme={theme}
+        booking={delayBooking}
+        onClose={() => setDelayBookingId(null)}
+        onSubmit={handleLogDelay}
+      />
+      <EscalationModal
+        theme={theme}
+        draft={escalationDraft}
+        onClose={() => setEscalationDraft(null)}
+        onSubmit={handleSubmitEscalation}
+      />
+      <DailyReportModal
+        theme={theme}
+        visible={dailyReportModalOpen}
+        metrics={liveMetrics}
+        onClose={() => setDailyReportModalOpen(false)}
+        onSubmit={handleSubmitDailyReport}
+      />
+      <ProductFormModal
+        theme={theme}
+        editingProduct={productFormTarget}
+        onClose={() => setProductFormTarget(null)}
+        onSave={handleSaveProduct}
+      />
+      <ProductDetailModal
+        theme={theme}
+        product={productDetailTarget}
+        onClose={() => setProductDetailTarget(null)}
+        onEdit={p => setProductFormTarget(p)}
+      />
+      <AddServiceModal
+        theme={theme}
+        visible={addServiceOpen}
+        franchises={franchises}
+        defaultFranchiseId={selectedServiceFranchiseId}
+        onClose={() => setAddServiceOpen(false)}
+        onSubmit={handleAddService}
+      />
+
+      {/* TOAST BANNER */}
+      {toastMsg ? (
+        <View style={styles.toastWrap} pointerEvents="none">
+          <View style={styles.toast}>
+            <CheckCircle2 size={15} color="#38BDF8" strokeWidth={2} />
+            <Text style={styles.toastText}>{toastMsg}</Text>
+          </View>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#F7F9FE' },
-  header: { backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#E1E9F5' },
-  blueHeader: { backgroundColor: '#0B4DB8', paddingHorizontal: 16, paddingVertical: 14 },
-  blueHeaderTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brandTag: { color: '#0878F9', fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  headerTitle: { color: '#101C40', fontSize: 18, fontWeight: '800', marginTop: 2 },
-  rolePill: { backgroundColor: '#FDECEE', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
-  rolePillText: { color: '#E84C5B', fontSize: 11, fontWeight: '700' },
-  searchInput: { marginTop: 10, backgroundColor: '#F1F4FA', color: '#101C40', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 12, borderWidth: 1, borderColor: '#E1E9F5' },
-  topTabStrip: { marginTop: 10 },
-  topTabChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: '#F1F4FA' },
-  topTabChipActive: { backgroundColor: '#0878F9' },
-  topTabText: { color: '#65738F', fontSize: 11, fontWeight: '600' },
-  topTabTextActive: { color: '#FFFFFF', fontWeight: '700' },
-  body: { flex: 1 },
-  bodyContent: { padding: 16, paddingBottom: 80, gap: 12 },
-  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  kpiCard: { flex: 1, minWidth: '45%', backgroundColor: '#fff', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#e2e8f0' },
-  kpiLabel: { fontSize: 10, fontWeight: '700', color: '#94a3b8' },
-  kpiValue: { fontSize: 20, fontWeight: '700', color: '#0F294A', marginTop: 4 },
-  filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0' },
-  filterChipActive: { backgroundColor: '#0F294A', borderColor: '#0F294A' },
-  filterChipText: { fontSize: 11, fontWeight: '600', color: '#475569' },
-  stack: { gap: 12 },
-  tabletGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  card: { backgroundColor: '#fff', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#e2e8f0', gap: 6 },
-  tabletCard: { width: '48.8%' },
-  codeText: { fontSize: 11, fontWeight: '700', color: '#0F294A' },
-  boldText: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
-  itemSub: { fontSize: 12, color: '#64748b' },
-  badge: { fontSize: 10, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: 'hidden' },
-  badgeGreen: { backgroundColor: '#ecfdf5', color: '#047857' },
-  badgeRed: { backgroundColor: '#fef2f2', color: '#b91c1c' },
-  greenBtn: { marginTop: 6, backgroundColor: '#059669', borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
-  amberBtn: { backgroundColor: '#D97706', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
-  btnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  toggleBtn: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
-  toggleActive: { backgroundColor: '#059669' },
-  toggleInactive: { backgroundColor: '#f1f5f9' },
-  tabBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E1E9F5', paddingVertical: 8 },
-  tabItem: { flex: 1, alignItems: 'center', gap: 3 },
-  tabText: { fontSize: 10, fontWeight: '600', color: '#65738F' },
-  tabTextActive: { color: '#0B4DB8', fontWeight: '700' },
-  fabBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#0B4DB8',
+  bootScreen: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  safe: {
+    flex: 1,
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0,
+  },
+  header: {
+    height: 58,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  headerIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -12,
-    elevation: 4,
   },
-  drawerOverlay: { flex: 1, backgroundColor: 'rgba(16,28,64,0.35)', flexDirection: 'row' },
-  drawerPanel: { width: '74%', maxWidth: 300, backgroundColor: '#FFFFFF', height: '100%', padding: 18, justifyContent: 'space-between' },
-  drawerItem: { paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12, marginBottom: 4 },
-  drawerItemActive: { backgroundColor: '#EDF6FF' },
-  drawerItemText: { fontSize: 14, fontWeight: '600', color: '#101C40' },
-  drawerItemTextActive: { color: '#0878F9', fontWeight: '700' },
-  logoutBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#FDECEE', marginTop: 12 },
-  logoutText: { fontSize: 14, fontWeight: '700', color: '#E84C5B' },
+  headerCenter: { flex: 1, justifyContent: 'center' },
+  headerTitle: { fontSize: 15.5, fontWeight: '800' },
+  headerSub: { fontSize: 10.5, fontWeight: '500' },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerAction: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  badge: {
+    position: 'absolute',
+    top: 1,
+    right: 1,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#E11D48',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  badgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
+  avatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 2,
+  },
+  avatarText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
+  body: { flex: 1 },
+  bodyContent: { padding: 14, paddingBottom: 28 },
+  bottomBar: {
+    flexDirection: 'row',
+    height: 64,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: 1,
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 10,
+    paddingHorizontal: 6,
+  },
+  bottomTab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    position: 'relative',
+  },
+  activeTopIndicator: {
+    position: 'absolute',
+    top: 0,
+    width: 28,
+    height: 3,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+  },
+  tabIconWrap: { position: 'relative' },
+  tabBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -9,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 7.5,
+    backgroundColor: '#E11D48',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  tabBadgeText: { color: '#FFFFFF', fontSize: 8.5, fontWeight: '800' },
+  bottomTabLabel: { fontSize: 10.5 },
+  drawerOverlay: { flex: 1, flexDirection: 'row' },
+  drawerPanel: { width: '78%', maxWidth: 310, borderRightWidth: 1 },
+  drawerHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 18,
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  drawerList: { padding: 10, gap: 4 },
+  drawerItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  drawerLabel: { fontSize: 13.5, fontWeight: '700' },
+  drawerSub: { fontSize: 10.5 },
+  drawerFooter: { borderTopWidth: 1, padding: 14 },
+  drawerSignOut: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
+  centerOverlay: { flex: 1, justifyContent: 'center', padding: 16 },
+  popupCard: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  popupSearchInput: { flex: 1, fontSize: 13.5, paddingVertical: 0 },
+  popupTitle: { fontSize: 15, fontWeight: '800', flex: 1 },
+  popupHint: { padding: 18, fontSize: 12.5, textAlign: 'center' },
+  searchResultRow: { paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, gap: 2 },
+  resultTag: { fontSize: 9.5, fontWeight: '800', textTransform: 'uppercase' },
+  resultTitle: { fontSize: 13, fontWeight: '700' },
+  resultSub: { fontSize: 11.5 },
+  notifRow: { paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, gap: 3 },
+  notifTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  toastWrap: {
+    position: 'absolute',
+    bottom: 78,
+    left: 16,
+    right: 16,
+    alignItems: 'center',
+  },
+  toast: {
+    backgroundColor: '#0E1F38',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  toastText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '600' },
 });

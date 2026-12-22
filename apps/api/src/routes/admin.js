@@ -136,6 +136,10 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), asyn
     const franchise = await Franchise.findById(req.params.id).populate('ownerId', 'name phone email');
     if (!franchise) return fail(res, 'Franchise not found', 404);
 
+    const ALLOWED_KYC = new Set(['pending', 'under_review', 'verified', 'rejected', 'suspended', 'dismissed']);
+    if (kycStatus !== undefined && !ALLOWED_KYC.has(kycStatus)) {
+      return fail(res, 'Invalid KYC status', 400);
+    }
     franchise.kycStatus = kycStatus || franchise.kycStatus;
     if (rejectionReason !== undefined) franchise.rejectionReason = String(rejectionReason || '');
     if (Array.isArray(approvedPincodes)) franchise.approvedPincodes = approvedPincodes;
@@ -246,10 +250,19 @@ router.post('/pincodes', authorizeRoles('admin'), async (req, res) => {
   }
 });
 
+function pickCatalogFields(body = {}) {
+  const allowed = ['categoryName', 'serviceName', 'description', 'basePrice', 'doorstepCharge', 'estimatedDurationMins', 'allowedModes', 'imageUrl', 'includedChecks', 'isActive'];
+  const out = {};
+  for (const key of allowed) {
+    if (body[key] !== undefined) out[key] = body[key];
+  }
+  return out;
+}
+
 // Service Catalog CRUD
 router.post('/catalog', authorizeRoles('admin'), async (req, res) => {
   try {
-    const service = await ServiceCatalog.create(req.body);
+    const service = await ServiceCatalog.create(pickCatalogFields(req.body));
     return ok(res, 'Service created', service, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -258,7 +271,7 @@ router.post('/catalog', authorizeRoles('admin'), async (req, res) => {
 
 router.put('/catalog/:id', authorizeRoles('admin'), async (req, res) => {
   try {
-    const updated = await ServiceCatalog.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const updated = await ServiceCatalog.findByIdAndUpdate(req.params.id, pickCatalogFields(req.body), { new: true });
     if (!updated) return fail(res, 'Service not found', 404);
     return ok(res, 'Service updated', updated);
   } catch (err) {
@@ -270,7 +283,7 @@ router.put('/catalog/:id', authorizeRoles('admin'), async (req, res) => {
 router.get('/staff', authorizeRoles('admin', 'franchise_owner', 'service_sup'), async (req, res) => {
   try {
     const filter = req.user.role === 'franchise_owner'
-      ? { franchiseId: req.user.franchiseId, role: 'technician' }
+      ? (req.user.franchiseId ? { franchiseId: req.user.franchiseId, role: 'technician' } : { _id: null })
       : { role: { $in: ['service_sup', 'insurance_sup', 'technician'] } };
     const staff = await User.find(filter).select('-passwordHash').populate('franchiseId', 'garageName franchiseCode').sort({ createdAt: -1 });
     return ok(res, 'Staff fetched', staff);
@@ -304,8 +317,8 @@ router.post('/staff', authorizeRoles('admin', 'franchise_owner'), async (req, re
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return fail(res, 'Enter a valid email address', 400);
     }
-    if (password && (password.length < 8 || password.length > 32)) {
-      return fail(res, 'Password must be 8 to 32 characters', 400);
+    if (!password || password.length < 8 || password.length > 32) {
+      return fail(res, 'A password of 8 to 32 characters is required', 400);
     }
 
     const targetFranchiseId =
@@ -318,7 +331,7 @@ router.post('/staff', authorizeRoles('admin', 'franchise_owner'), async (req, re
     const exists = await User.findOne({ $or: [{ phone }, { email }] });
     if (exists) return fail(res, 'A user with this phone number or email already exists', 409);
 
-    const passwordHash = await bcrypt.hash(password || 'Password@123', 10);
+    const passwordHash = await bcrypt.hash(password, 10);
     const cleanStr = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
     const skills = Array.isArray(body.skills)
       ? body.skills.filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim().slice(0, 60))

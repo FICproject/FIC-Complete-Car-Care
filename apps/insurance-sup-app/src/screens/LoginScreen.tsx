@@ -10,8 +10,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react-native';
+import { ArrowRight, Eye, EyeOff, Lock, Mail, Shield, ShieldCheck } from 'lucide-react-native';
 import { loginSupervisor } from '../api/insuranceApi';
+import { BrandGradientButton } from '../components/BrandButton';
+import { FicShieldLogo, LoginBackdropWaves } from '../components/BrandVisuals';
 import { ThemeTokens } from '../theme/tokens';
 import { SupervisorProfile } from '../types/insurance';
 
@@ -51,24 +53,30 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ theme, onLoginSuccess 
       style={[styles.container, { backgroundColor: theme.bg }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <LoginBackdropWaves isDark={theme.isDark} />
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View
           style={[
             styles.card,
             {
               backgroundColor: theme.surface,
-              borderColor: theme.border,
+              borderColor: theme.brandBorder,
+              shadowColor: theme.shadow,
             },
           ]}
         >
-          <View style={[styles.brandBadge, { backgroundColor: theme.brand }]}>
-            <ShieldCheck size={28} color="#FFFFFF" strokeWidth={1.75} />
+          <View style={styles.logoWrap}>
+            <FicShieldLogo isDark={theme.isDark} subtitle="Complete Car Care Platform" />
           </View>
 
-          <Text style={[styles.eyebrow, { color: theme.brand }]}>FIC CCCP</Text>
-          <Text style={[styles.title, { color: theme.text }]}>Insurance Supervisor Desk</Text>
+          <View style={[styles.roleLine, { borderBottomColor: theme.border }]}>
+            <Shield size={14} color={theme.brand} strokeWidth={1.75} />
+            <Text style={[styles.roleText, { color: theme.brand }]}>Insurance Supervisor</Text>
+          </View>
+
+          <Text style={[styles.title, { color: theme.text }]}>Welcome Back!</Text>
           <Text style={[styles.subtitle, { color: theme.textSubtle }]}>
-            Sign in with your authorized insurance supervisor account to manage leads, quotes, OTP calls, and policies.
+            Handle insurance operations with confidence. Sign in with your authorized supervisor account.
           </Text>
 
           {error ? (
@@ -79,7 +87,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ theme, onLoginSuccess 
 
           <Text style={[styles.label, { color: theme.textMuted }]}>Email or Mobile Number</Text>
           <View style={[styles.inputWrap, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
-            <Mail size={18} color={theme.textSubtle} strokeWidth={1.75} />
+            <Mail size={18} color={theme.brand} strokeWidth={1.75} />
             <TextInput
               value={identifier}
               onChangeText={setIdentifier}
@@ -93,7 +101,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ theme, onLoginSuccess 
 
           <Text style={[styles.label, { color: theme.textMuted }]}>Password</Text>
           <View style={[styles.inputWrap, { backgroundColor: theme.inputBg, borderColor: theme.border }]}>
-            <Lock size={18} color={theme.textSubtle} strokeWidth={1.75} />
+            <Lock size={18} color={theme.brand} strokeWidth={1.75} />
             <TextInput
               value={password}
               onChangeText={setPassword}
@@ -111,21 +119,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ theme, onLoginSuccess 
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
+          <BrandGradientButton
+            pill
+            label={loading ? 'Signing in...' : 'Sign In'}
             onPress={handleSubmit}
             disabled={loading}
-            activeOpacity={0.85}
-            style={[styles.submitBtn, { backgroundColor: theme.brand, opacity: loading ? 0.75 : 1 }]}
-          >
-            {loading ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={styles.submitText}>Sign In to Desk</Text>
-            )}
-          </TouchableOpacity>
+            height={50}
+            startColor="#7C6FF6"
+            endColor="#4338CA"
+            style={{ marginTop: 8 }}
+            icon={loading ? <ActivityIndicator color="#FFFFFF" size="small" /> : undefined}
+            trailingIcon={!loading ? <ArrowRight size={17} color="#FFFFFF" strokeWidth={2} /> : undefined}
+          />
+
+          <View style={styles.secureRow}>
+            <ShieldCheck size={14} color={theme.brand} strokeWidth={1.75} />
+            <Text style={[styles.secureText, { color: theme.textMuted }]}>Secure Access</Text>
+          </View>
 
           <Text style={[styles.footerNote, { color: theme.textSubtle }]}>
-            Authorized Insurance Supervisor access only. Offline cache activates automatically if the network is unavailable.
+            For password resets, contact your Main Admin. Your last synced queue stays available offline after sign-in.
           </Text>
         </View>
       </ScrollView>
@@ -142,36 +155,45 @@ const styles = StyleSheet.create({
   },
   card: {
     borderWidth: 1,
-    borderRadius: 20,
+    borderRadius: 24,
     padding: 24,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    elevation: 6,
   },
-  brandBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
+  logoWrap: {
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  roleLine: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+    paddingBottom: 14,
     marginBottom: 16,
+    borderBottomWidth: 1,
   },
-  eyebrow: {
+  roleText: {
     fontSize: 12,
     fontWeight: '700',
-    letterSpacing: 1.2,
-    marginBottom: 4,
+    letterSpacing: 0.4,
   },
   title: {
-    fontSize: 22,
+    fontSize: 23,
     fontWeight: '800',
-    marginBottom: 8,
+    marginBottom: 6,
+    letterSpacing: -0.3,
   },
   subtitle: {
     fontSize: 13,
     lineHeight: 19,
-    marginBottom: 20,
+    marginBottom: 18,
   },
   errorBox: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 12,
     marginBottom: 14,
   },
@@ -190,9 +212,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 48,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 50,
     marginBottom: 14,
     gap: 10,
   },
@@ -201,22 +223,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     paddingVertical: 0,
   },
-  submitBtn: {
-    height: 48,
-    borderRadius: 12,
+  secureRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 6,
+    gap: 6,
+    marginTop: 18,
   },
-  submitText: {
-    color: '#FFFFFF',
-    fontSize: 15,
+  secureText: {
+    fontSize: 12,
     fontWeight: '700',
   },
   footerNote: {
     fontSize: 11,
     lineHeight: 16,
     textAlign: 'center',
-    marginTop: 18,
+    marginTop: 8,
   },
 });

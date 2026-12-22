@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import { InsuranceLead } from '../models/InsuranceLead.js';
 import { PlatformSettings } from '../models/PlatformSettings.js';
 import { ReferralRewardLedger } from '../models/ReferralRewardLedger.js';
@@ -232,6 +233,9 @@ function sanitizePhoneDigits(raw) {
 
 router.get('/insurance/leads', async (req, res) => {
   try {
+    if (req.user.role === 'service_sup') {
+      return fail(res, 'Forbidden: insufficient role permissions', 403);
+    }
     let filter = {};
     if (req.user.role === 'technician' || req.user.role === 'franchise_owner') {
       filter = { $or: [{ referredBy: req.user._id }, { customerId: req.user._id }] };
@@ -481,6 +485,23 @@ router.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), asy
   }
 });
 
+// Insurance Supervisor / Admin: Delete an Insurance Lead
+router.delete('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!/^[a-fA-F0-9]{24}$/.test(id)) {
+      return fail(res, 'Invalid lead ID', 400);
+    }
+    const deleted = await InsuranceLead.findByIdAndDelete(id);
+    if (!deleted) {
+      return fail(res, 'Lead not found', 404);
+    }
+    return ok(res, 'Insurance lead deleted', { id: String(deleted._id) });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 // Customer Payment Gateway Confirmation for Quoted Insurance Lead
 router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, res) => {
   try {
@@ -498,9 +519,27 @@ router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, 
       return ok(res, 'Payment already completed for this insurance request', serializeLeadForClient(lead));
     }
 
+    if (process.env.RAZORPAY_KEY_SECRET) {
+      const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
+      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+        return fail(res, 'Verified payment gateway signature is required', 400);
+      }
+      const expectedSig = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+        .digest('hex');
+      const expectedBuf = Buffer.from(expectedSig, 'hex');
+      const receivedBuf = Buffer.from(String(razorpay_signature), 'hex');
+      if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
+        return fail(res, 'Invalid payment signature', 400);
+      }
+    }
+
     const rawMethod = String(req.body?.paymentMethod || 'UPI').trim();
     const paymentMethod = ALLOWED_PAYMENT_METHODS.has(rawMethod) ? rawMethod : 'UPI';
-    const txnId = `PAY-INS-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const txnId = req.body?.razorpay_payment_id
+      ? String(req.body.razorpay_payment_id).trim().slice(0, 80)
+      : `PAY-INS-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     lead.paymentStatus = 'paid';
     lead.paidAmount = payableAmount;
@@ -656,9 +695,21 @@ router.get('/insurance/car-model-policies', authorizeRoles('insurance_sup', 'adm
   }
 });
 
+function pickFields(body, allowed) {
+  const out = {};
+  for (const key of allowed) {
+    if (body && body[key] !== undefined) out[key] = body[key];
+  }
+  return out;
+}
+
+const CAR_MODEL_POLICY_FIELDS = ['brand', 'make', 'carType', 'vehicleClass', 'model', 'fuelType', 'coverageType', 'planName', 'insurerName', 'quotedAmount', 'indicativePremiumMin', 'indicativePremiumMax', 'idvDefault', 'addOns', 'features', 'description', 'isActive', 'isPublished'];
+const APPLICATION_UPDATE_FIELDS = ['status', 'notes', 'assignedSupId', 'quotedAmount', 'followUpDate', 'remarks'];
+const CATALOG_PLAN_FIELDS = ['insurerName', 'planTitle', 'planCategory', 'brand', 'carType', 'model', 'fuelType', 'indicativeAmount', 'idvRange', 'coverageDetails', 'addOns', 'features', 'cashlessGarages', 'claimSettlementRatio', 'showOnLanding', 'isActive'];
+
 router.post('/insurance/car-model-policies', authorizeRoles('insurance_sup', 'admin'), async (req, res) => {
   try {
-    const created = await CarModelInsurancePolicy.create({ ...req.body, updatedBy: req.user._id });
+    const created = await CarModelInsurancePolicy.create({ ...pickFields(req.body, CAR_MODEL_POLICY_FIELDS), updatedBy: req.user._id });
     return ok(res, 'Car-model policy created', created, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -669,7 +720,7 @@ router.put('/insurance/car-model-policies/:id', authorizeRoles('insurance_sup', 
   try {
     const updated = await CarModelInsurancePolicy.findByIdAndUpdate(
       req.params.id,
-      { ...req.body, updatedBy: req.user._id },
+      { ...pickFields(req.body, CAR_MODEL_POLICY_FIELDS), updatedBy: req.user._id },
       { new: true }
     );
     return ok(res, 'Car-model policy updated', updated);
@@ -726,8 +777,13 @@ router.get('/insurance/admin-reports', authorizeRoles('insurance_sup', 'admin'),
 router.post('/insurance/admin-reports', authorizeRoles('insurance_sup'), async (req, res) => {
   try {
     const count = await InsuranceSupervisorReport.countDocuments();
+    const body = req.body || {};
     const report = await InsuranceSupervisorReport.create({
-      ...req.body,
+      reportDate: body.reportDate || new Date().toISOString().slice(0, 10),
+      title: String(body.title || '').trim().slice(0, 160),
+      summary: String(body.summary || body.notes || '').trim().slice(0, 2000),
+      metrics: body.metrics && typeof body.metrics === 'object' ? body.metrics : {},
+      issuesFlagged: String(body.issuesFlagged || '').trim().slice(0, 1000),
       reportCode: `ISR-2026-${String(count + 1).padStart(3, '0')}`,
       supervisorId: req.user._id,
       status: 'submitted',
@@ -750,7 +806,11 @@ router.get('/insurance/applications', authorizeRoles('insurance_sup', 'admin'), 
 
 router.patch('/insurance/applications/:id', authorizeRoles('insurance_sup', 'admin'), async (req, res) => {
   try {
-    const updated = await InsurancePolicyApplication.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const updated = await InsurancePolicyApplication.findByIdAndUpdate(
+      req.params.id,
+      pickFields(req.body, APPLICATION_UPDATE_FIELDS),
+      { new: true }
+    );
     if (!updated) return fail(res, 'Application not found', 404);
     return ok(res, 'Application updated', updated);
   } catch (err) {
@@ -772,7 +832,7 @@ router.post('/insurance/catalog-plans', authorizeRoles('insurance_sup', 'admin')
   try {
     const count = await InsuranceCatalogPlan.countDocuments();
     const created = await InsuranceCatalogPlan.create({
-      ...req.body,
+      ...pickFields(req.body, CATALOG_PLAN_FIELDS),
       planCode: `INS-PLAN-${String(count + 1).padStart(3, '0')}`,
       createdBy: req.user._id,
     });
@@ -784,7 +844,11 @@ router.post('/insurance/catalog-plans', authorizeRoles('insurance_sup', 'admin')
 
 router.put('/insurance/catalog-plans/:id', authorizeRoles('insurance_sup', 'admin'), async (req, res) => {
   try {
-    const updated = await InsuranceCatalogPlan.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const updated = await InsuranceCatalogPlan.findByIdAndUpdate(
+      req.params.id,
+      pickFields(req.body, CATALOG_PLAN_FIELDS),
+      { new: true }
+    );
     return ok(res, 'Catalog plan updated', updated);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -793,7 +857,11 @@ router.put('/insurance/catalog-plans/:id', authorizeRoles('insurance_sup', 'admi
 
 router.patch('/insurance/catalog-plans/:id', authorizeRoles('insurance_sup', 'admin'), async (req, res) => {
   try {
-    const updated = await InsuranceCatalogPlan.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const updated = await InsuranceCatalogPlan.findByIdAndUpdate(
+      req.params.id,
+      pickFields(req.body, CATALOG_PLAN_FIELDS),
+      { new: true }
+    );
     return ok(res, 'Catalog plan toggled', updated);
   } catch (err) {
     return fail(res, err.message, 500);

@@ -10,14 +10,18 @@ export interface ThemeTokens {
   textSubtle: string;
   brand: string;
   brandEnd: string;
+  brandGold: string;
   brandSoft: string;
   brandBorder: string;
+  heroBg: string;
+  heroBgEnd: string;
   headerBg: string;
   drawerBg: string;
   bottomBarBg: string;
   inputBg: string;
   modalBg: string;
   overlay: string;
+  shadow: string;
   kpi: {
     indigo: { bg: string; border: string; iconBg: string; icon: string; text: string };
     emerald: { bg: string; border: string; iconBg: string; icon: string; text: string };
@@ -28,57 +32,65 @@ export interface ThemeTokens {
 
 export const lightTheme: ThemeTokens = {
   isDark: false,
-  bg: '#F8FAFC',
+  bg: '#F4F6FC',
   surface: '#FFFFFF',
-  surfaceAlt: '#F1F5F9',
-  border: '#E2E8F0',
-  borderStrong: '#CBD5E1',
-  text: '#0F172A',
-  textMuted: '#475569',
-  textSubtle: '#64748B',
-  brand: '#5B52F0',
-  brandEnd: '#6E3FF3',
-  brandSoft: '#EEF2FF',
-  brandBorder: '#C7D2FE',
+  surfaceAlt: '#F5F6FC',
+  border: '#E6E9F4',
+  borderStrong: '#CFD5E8',
+  text: '#141B34',
+  textMuted: '#47506B',
+  textSubtle: '#69738E',
+  brand: '#6B5CE7',
+  brandEnd: '#4338CA',
+  brandGold: '#F59E0B',
+  brandSoft: '#F1EFFD',
+  brandBorder: '#D4CEFA',
+  heroBg: '#EEEAFE',
+  heroBgEnd: '#E0E7FF',
   headerBg: '#FFFFFF',
   drawerBg: '#FFFFFF',
   bottomBarBg: '#FFFFFF',
-  inputBg: '#F8FAFC',
+  inputBg: '#F6F7FC',
   modalBg: '#FFFFFF',
-  overlay: 'rgba(15, 23, 42, 0.55)',
+  overlay: 'rgba(20, 27, 52, 0.52)',
+  shadow: '#3B3486',
   kpi: {
-    indigo: { bg: '#EEF2FF', border: '#C7D2FE', iconBg: '#4F46E5', icon: '#FFFFFF', text: '#312E81' },
-    emerald: { bg: '#ECFDF5', border: '#A7F3D0', iconBg: '#059669', icon: '#FFFFFF', text: '#064E3B' },
-    amber: { bg: '#FFFBEB', border: '#FDE68A', iconBg: '#D97706', icon: '#FFFFFF', text: '#78350F' },
-    rose: { bg: '#FFF1F2', border: '#FECDD3', iconBg: '#E11D48', icon: '#FFFFFF', text: '#881337' },
+    indigo: { bg: '#FFFFFF', border: '#E4E2FC', iconBg: '#EFEAFE', icon: '#6B5CE7', text: '#1E1B4B' },
+    emerald: { bg: '#FFFFFF', border: '#D1FAE5', iconBg: '#E6F9F0', icon: '#059669', text: '#064E3B' },
+    amber: { bg: '#FFFFFF', border: '#FDE7C2', iconBg: '#FEF3DF', icon: '#D97706', text: '#78350F' },
+    rose: { bg: '#FFFFFF', border: '#FECDD3', iconBg: '#FFEBEF', icon: '#E11D48', text: '#881337' },
   },
 };
 
 export const darkTheme: ThemeTokens = {
   isDark: true,
-  bg: '#0F172A',
-  surface: '#1E293B',
+  bg: '#0B1220',
+  surface: '#151E32',
   surfaceAlt: '#0F172A',
-  border: '#334155',
-  borderStrong: '#475569',
-  text: '#F8FAFC',
+  border: '#25314B',
+  borderStrong: '#364566',
+  text: '#F4F6FC',
   textMuted: '#CBD5E1',
   textSubtle: '#94A3B8',
-  brand: '#6E65F5',
-  brandEnd: '#7C4DFF',
-  brandSoft: 'rgba(91, 82, 240, 0.18)',
-  brandBorder: 'rgba(110, 63, 243, 0.45)',
-  headerBg: '#0F172A',
-  drawerBg: '#0F172A',
-  bottomBarBg: '#0F172A',
-  inputBg: '#0F172A',
-  modalBg: '#1E293B',
+  brand: '#7C6FF6',
+  brandEnd: '#5B4FE0',
+  brandGold: '#FBBF24',
+  brandSoft: 'rgba(107, 92, 231, 0.2)',
+  brandBorder: 'rgba(124, 111, 246, 0.45)',
+  heroBg: '#1E1B4B',
+  heroBgEnd: '#172554',
+  headerBg: '#111827',
+  drawerBg: '#111827',
+  bottomBarBg: '#111827',
+  inputBg: '#0E1525',
+  modalBg: '#151E32',
   overlay: 'rgba(2, 6, 23, 0.72)',
+  shadow: '#000000',
   kpi: {
-    indigo: { bg: 'rgba(79, 70, 229, 0.16)', border: 'rgba(99, 102, 241, 0.38)', iconBg: '#4F46E5', icon: '#FFFFFF', text: '#E0E7FF' },
-    emerald: { bg: 'rgba(5, 150, 105, 0.16)', border: 'rgba(16, 185, 129, 0.38)', iconBg: '#059669', icon: '#FFFFFF', text: '#D1FAE5' },
-    amber: { bg: 'rgba(217, 119, 6, 0.16)', border: 'rgba(245, 158, 11, 0.38)', iconBg: '#D97706', icon: '#FFFFFF', text: '#FEF3C7' },
-    rose: { bg: 'rgba(225, 29, 72, 0.16)', border: 'rgba(244, 63, 94, 0.38)', iconBg: '#E11D48', icon: '#FFFFFF', text: '#FFE4E6' },
+    indigo: { bg: '#182138', border: 'rgba(124, 111, 246, 0.35)', iconBg: 'rgba(124, 111, 246, 0.22)', icon: '#A5B4FC', text: '#E0E7FF' },
+    emerald: { bg: '#182138', border: 'rgba(16, 185, 129, 0.35)', iconBg: 'rgba(16, 185, 129, 0.2)', icon: '#6EE7B7', text: '#D1FAE5' },
+    amber: { bg: '#182138', border: 'rgba(245, 158, 11, 0.35)', iconBg: 'rgba(245, 158, 11, 0.2)', icon: '#FCD34D', text: '#FEF3C7' },
+    rose: { bg: '#182138', border: 'rgba(244, 63, 94, 0.35)', iconBg: 'rgba(244, 63, 94, 0.2)', icon: '#FDA4AF', text: '#FFE4E6' },
   },
 };
 

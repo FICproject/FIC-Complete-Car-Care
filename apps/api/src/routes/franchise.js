@@ -12,10 +12,21 @@ const router = express.Router();
 // All routes protected by JWT + franchise_owner (or admin)
 router.use(verifyJWT, authorizeRoles('franchise_owner', 'admin'));
 
+// Helper to resolve franchise filter safely
+function resolveFranchiseScope(req) {
+  if (req.user.role === 'franchise_owner') {
+    return req.user.franchiseId ? { franchiseId: req.user.franchiseId } : { _id: null };
+  }
+  return req.user.franchiseId ? { franchiseId: req.user.franchiseId } : {};
+}
+
 // GET /api/v1/franchise/dashboard
 router.get('/dashboard', async (req, res) => {
   try {
-    const fId = req.user.franchiseId;
+    const fId = req.user.role === 'franchise_owner' ? req.user.franchiseId : req.user.franchiseId || null;
+    if (req.user.role === 'franchise_owner' && !fId) {
+      return fail(res, 'No franchise linked to this account', 403);
+    }
     const [franchise, bookings, staff, inventory] = await Promise.all([
       fId ? Franchise.findById(fId).lean() : null,
       ServiceBooking.find(fId ? { franchiseId: fId } : {})
@@ -39,8 +50,7 @@ router.get('/dashboard', async (req, res) => {
 // GET /api/v1/franchise/inventory
 router.get('/inventory', async (req, res) => {
   try {
-    const filter = req.user.franchiseId ? { franchiseId: req.user.franchiseId } : {};
-    const items = await Inventory.find(filter).sort({ updatedAt: -1 }).lean();
+    const items = await Inventory.find(resolveFranchiseScope(req)).sort({ updatedAt: -1 }).lean();
     return ok(res, 'Inventory fetched', items);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -51,6 +61,11 @@ router.get('/inventory', async (req, res) => {
 router.post('/inventory', async (req, res) => {
   try {
     const body = req.body || {};
+    const targetFranchiseId = req.user.role === 'franchise_owner'
+      ? req.user.franchiseId
+      : (req.user.franchiseId || body.franchiseId);
+    if (!targetFranchiseId) return fail(res, 'Franchise ID is required', 403);
+
     const productName = String(body.productName || body.name || '').trim();
     const category = String(body.category || 'Consumables').trim();
     if (!productName) return fail(res, 'Product name is required', 400);
@@ -60,7 +75,7 @@ router.post('/inventory', async (req, res) => {
     const minStock = Math.max(0, Number(body.minStock ?? 5));
 
     const item = await Inventory.create({
-      franchiseId: req.user.franchiseId || body.franchiseId,
+      franchiseId: targetFranchiseId,
       productName,
       category,
       description: String(body.description || '').trim(),
@@ -82,7 +97,10 @@ router.patch('/inventory/:id', async (req, res) => {
   try {
     const item = await Inventory.findById(req.params.id);
     if (!item) return fail(res, 'Inventory item not found', 404);
-    if (req.user.role === 'franchise_owner' && req.user.franchiseId && String(item.franchiseId) !== String(req.user.franchiseId)) {
+    if (
+      req.user.role === 'franchise_owner' &&
+      (!req.user.franchiseId || String(item.franchiseId) !== String(req.user.franchiseId))
+    ) {
       return fail(res, 'Forbidden: Inventory item belongs to another franchise', 403);
     }
     const delta = Number(req.body?.delta ?? 0);
@@ -104,8 +122,7 @@ router.patch('/inventory/:id', async (req, res) => {
 // GET /api/v1/franchise/procurement
 router.get('/procurement', async (req, res) => {
   try {
-    const filter = req.user.franchiseId ? { franchiseId: req.user.franchiseId } : {};
-    const orders = await PurchaseOrder.find(filter).sort({ createdAt: -1 }).lean();
+    const orders = await PurchaseOrder.find(resolveFranchiseScope(req)).sort({ createdAt: -1 }).lean();
     return ok(res, 'Purchase orders fetched', orders);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -116,6 +133,11 @@ router.get('/procurement', async (req, res) => {
 router.post('/procurement', async (req, res) => {
   try {
     const body = req.body || {};
+    const targetFranchiseId = req.user.role === 'franchise_owner'
+      ? req.user.franchiseId
+      : (req.user.franchiseId || body.franchiseId);
+    if (!targetFranchiseId) return fail(res, 'Franchise ID is required', 403);
+
     const rawItems = Array.isArray(body.items) ? body.items : [];
     if (rawItems.length === 0) return fail(res, 'At least one procurement item is required', 400);
 
@@ -128,7 +150,7 @@ router.post('/procurement', async (req, res) => {
     const totalAmount = items.reduce((sum, it) => sum + it.qty * it.unitPrice, 0);
 
     const order = await PurchaseOrder.create({
-      franchiseId: req.user.franchiseId || body.franchiseId,
+      franchiseId: targetFranchiseId,
       orderNumber: `PO-${Date.now().toString().slice(-6)}`,
       items,
       totalAmount,
@@ -144,8 +166,7 @@ router.post('/procurement', async (req, res) => {
 // GET /api/v1/franchise/insurance
 router.get('/insurance', async (req, res) => {
   try {
-    const filter = req.user.franchiseId ? { franchiseId: req.user.franchiseId } : {};
-    const leads = await InsuranceLead.find(filter).sort({ createdAt: -1 }).lean();
+    const leads = await InsuranceLead.find(resolveFranchiseScope(req)).sort({ createdAt: -1 }).lean();
     return ok(res, 'Insurance enquiries fetched', leads);
   } catch (err) {
     return fail(res, err.message, 500);

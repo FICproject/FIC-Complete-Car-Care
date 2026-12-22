@@ -60,7 +60,7 @@ router.post('/emergency-bookings', async (req, res) => {
     const count = await EmergencyBooking.countDocuments();
     const created = await EmergencyBooking.create({
       ticketCode: `SOS-${2026}-${String(101 + count).padStart(3, '0')}`,
-      customerId: body.customerId || null,
+      customerId: req.user?._id || null,
       customerName,
       customerPhone,
       vehicleModel,
@@ -124,9 +124,7 @@ router.patch(
 
       if (
         req.user.role === 'franchise_owner' &&
-        req.user.franchiseId &&
-        ticket.franchiseId &&
-        String(ticket.franchiseId) !== String(req.user.franchiseId)
+        (!req.user.franchiseId || !ticket.franchiseId || String(ticket.franchiseId) !== String(req.user.franchiseId))
       ) {
         return fail(res, 'Forbidden: Ticket belongs to another franchise', 403);
       }
