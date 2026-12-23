@@ -1,4 +1,7 @@
--{
+{
+  "git": {
+    "deploymentEnabled": false
+  },
   "installCommand": "npm install",
   "framework": "vite",
   "rewrites": [
