@@ -1666,8 +1666,27 @@ offlineHandler.get('/admin/dashboard-stats', authorizeRoles('admin', 'service_su
   });
 });
 
-// Franchises
-offlineHandler.get('/admin/franchises', authorizeRoles('admin'), (req, res) => ok(res, 'Franchises fetched', state.franchises));
+// Franchises (omit heavy kycDocs from list; lazy-load via /:id/docs)
+offlineHandler.get('/admin/franchises', authorizeRoles('admin', 'service_sup'), (req, res) =>
+  ok(
+    res,
+    'Franchises fetched',
+    state.franchises.map(({ kycDocs, ...rest }) => rest)
+  )
+);
+offlineHandler.get('/admin/franchises/:id/docs', authorizeRoles('admin', 'service_sup'), (req, res) => {
+  const f = state.franchises.find((x) => x._id === req.params.id);
+  if (!f) return fail(res, 'Franchise not found', 404);
+  return ok(res, 'Franchise documents fetched', {
+    _id: f._id,
+    kycDocs: f.kycDocs || {},
+    panNumber: f.panNumber,
+    aadhaarNumber: f.aadhaarNumber,
+    gstin: f.gstin,
+    tradeLicenseNo: f.tradeLicenseNo,
+    bankDetails: f.bankDetails,
+  });
+});
 offlineHandler.patch('/admin/franchises/:id/kyc', authorizeRoles('admin'), async (req, res) => {
   const f = state.franchises.find((x) => x._id === req.params.id);
   if (!f) return fail(res, 'Franchise not found', 404);

@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { User } from '../models/User.js';
 import { Franchise } from '../models/Franchise.js';
@@ -51,13 +52,34 @@ router.get('/dashboard-stats', authorizeRoles('admin'), async (req, res) => {
   }
 });
 
-// Franchises list & KYC Sanction
+// Franchises list & KYC Sanction (exclude heavy kycDocs blobs to avoid Atlas timeouts)
 router.get('/franchises', authorizeRoles('admin', 'service_sup'), async (req, res) => {
   try {
     const franchises = await Franchise.find()
+      .select('-kycDocs')
       .populate('ownerId', 'name phone email isActive accountStatus statusReason')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
     return ok(res, 'Franchises fetched', franchises);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// Lazy-load KYC documents for a single franchise inspector view
+router.get('/franchises/:id/docs', authorizeRoles('admin', 'service_sup'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return fail(res, 'Invalid franchise ID', 400);
+    }
+    const franchise = await Franchise.findById(id)
+      .select('kycDocs panNumber aadhaarNumber gstin tradeLicenseNo bankDetails')
+      .lean();
+    if (!franchise) {
+      return fail(res, 'Franchise not found', 404);
+    }
+    return ok(res, 'Franchise documents fetched', franchise);
   } catch (err) {
     return fail(res, err.message, 500);
   }

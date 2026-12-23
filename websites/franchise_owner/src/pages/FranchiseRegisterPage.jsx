@@ -232,23 +232,78 @@ export default function FranchiseRegisterPage() {
     }
   };
 
-  const handleSingleFile = (key, fileList) => {
+  const compressImageToDataUrl = (file, maxDim = 1280, quality = 0.72) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Could not read file'));
+      reader.onload = () => {
+        if (!file.type.startsWith('image/')) {
+          return resolve({ dataUrl: String(reader.result || ''), size: file.size });
+        }
+        const img = new Image();
+        img.onerror = () => resolve({ dataUrl: String(reader.result || ''), size: file.size });
+        img.onload = () => {
+          try {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width >= height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve({ dataUrl: String(reader.result || ''), size: file.size });
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            const approxBytes = Math.round(((dataUrl.length - dataUrl.indexOf(',') - 1) * 3) / 4);
+            resolve({ dataUrl, size: approxBytes > 0 ? approxBytes : file.size });
+          } catch {
+            resolve({ dataUrl: String(reader.result || ''), size: file.size });
+          }
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+
+  const handleSingleFile = async (key, fileList) => {
     const file = fileList?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
+    const MAX_PDF_BYTES = 2.5 * 1024 * 1024;
+    if (!file.type.startsWith('image/') && file.size > MAX_PDF_BYTES) {
+      setErrors((prev) => ({
+        ...prev,
+        [key]: 'Document is larger than 2.5 MB. Please upload a smaller PDF or a photo.',
+      }));
+      return;
+    }
+    try {
+      const { dataUrl, size } = await compressImageToDataUrl(file);
       setDocs((prev) => ({
         ...prev,
-        [key]: { name: file.name, size: file.size, type: file.type, dataUrl: reader.result },
+        [key]: { name: file.name, size, type: file.type.startsWith('image/') ? 'image/jpeg' : file.type, dataUrl },
       }));
-    };
-    reader.readAsDataURL(file);
-    if (errors[key]) {
-      setErrors((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
+      if (errors[key]) {
+        setErrors((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      }
+      if (submitError) setSubmitError('');
+    } catch {
+      setErrors((prev) => ({
+        ...prev,
+        [key]: 'Could not process this file. Please try another image or PDF.',
+      }));
     }
   };
 
@@ -458,9 +513,21 @@ export default function FranchiseRegisterPage() {
         }),
       });
 
-      const data = await response.json();
+      let data = null;
+      try {
+        const rawText = await response.text();
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
       if (!response.ok || !data?.success) {
-        setSubmitError(data?.message || 'Unable to submit registration. Please verify your details.');
+        if (response.status === 413) {
+          setSubmitError('Uploaded documents are too large. Please re-upload your photos or use smaller PDFs (under 2 MB each).');
+        } else if (response.status >= 500) {
+          setSubmitError('Server is temporarily busy or waking up. Please wait a few seconds and try again.');
+        } else {
+          setSubmitError(data?.message || 'Unable to submit registration. Please verify your details.');
+        }
         return;
       }
 
@@ -478,7 +545,7 @@ export default function FranchiseRegisterPage() {
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
-      setSubmitError('Network error while connecting to FIC CCCP server. Please try again.');
+      setSubmitError('Could not reach the FIC CCCP server. Please check your internet connection and try again.');
     } finally {
       setSubmitting(false);
     }

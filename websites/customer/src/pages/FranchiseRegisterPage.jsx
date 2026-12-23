@@ -412,9 +412,21 @@ export default function FranchiseRegisterPage() {
         }),
       });
 
-      const data = await response.json();
+      let data = null;
+      try {
+        const rawText = await response.text();
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
       if (!response.ok || !data?.success) {
-        setSubmitError(data?.message || 'Unable to submit registration. Please verify your details.');
+        if (response.status === 413) {
+          setSubmitError('Uploaded documents are too large. Please use smaller photos or PDFs (under 2 MB each).');
+        } else if (response.status >= 500) {
+          setSubmitError('Server is temporarily busy or waking up. Please wait a few seconds and try again.');
+        } else {
+          setSubmitError(data?.message || 'Unable to submit registration. Please verify your details.');
+        }
         return;
       }
 
@@ -436,7 +448,7 @@ export default function FranchiseRegisterPage() {
       localStorage.removeItem(DRAFT_KEY);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
-      setSubmitError('Network error while connecting to FIC CCCP server. Please try again.');
+      setSubmitError('Could not reach the FIC CCCP server. Please check your internet connection and try again.');
     } finally {
       setSubmitting(false);
     }

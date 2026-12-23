@@ -165,6 +165,7 @@ export function AdminPortal() {
   const [refConfig, setRefConfig] = useState({ isEnabled: true, rewardMode: 'fixed', fixedAmount: 300 });
 
   const [drawerItem, setDrawerItem] = useState(null);
+  const [franchiseDocsLoading, setFranchiseDocsLoading] = useState(false);
   const [onboardingFilter, setOnboardingFilter] = useState('all');
   const [docPreview, setDocPreview] = useState(null);
   const [franchiseModalTab, setFranchiseModalTab] = useState('overview');
@@ -175,6 +176,7 @@ export function AdminPortal() {
   const [inboxSearch, setInboxSearch] = useState('');
   const [inboxSort, setInboxSort] = useState('newest');
   const [msg, setMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const [lastSentEmail, setLastSentEmail] = useState(null);
 
   useEffect(() => {
@@ -261,42 +263,80 @@ export function AdminPortal() {
   const [franchiseStatusFilter, setFranchiseStatusFilter] = useState('all');
   const [franchiseSearch, setFranchiseSearch] = useState('');
 
+  const selectedFranchiseId = drawerItem?.type === 'franchise' ? drawerItem.data?._id : null;
+  const selectedFranchiseHasDocs = Boolean(drawerItem?.type === 'franchise' && drawerItem.data?.kycDocs);
+
+  useEffect(() => {
+    if (!selectedFranchiseId || selectedFranchiseHasDocs) {
+      setFranchiseDocsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setFranchiseDocsLoading(true);
+    api
+      .get(`/admin/franchises/${selectedFranchiseId}/docs`)
+      .then((res) => {
+        if (cancelled || !res?.data) return;
+        setDrawerItem((prev) =>
+          prev && prev.type === 'franchise' && prev.data?._id === selectedFranchiseId
+            ? { ...prev, data: { ...prev.data, ...res.data, kycDocs: res.data.kycDocs || {} } }
+            : prev
+        );
+      })
+      .catch((err) => {
+        if (!cancelled) setErrorMsg(err?.message || 'Unable to load franchise documents.');
+      })
+      .finally(() => {
+        if (!cancelled) setFranchiseDocsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedFranchiseId, selectedFranchiseHasDocs]);
+
   const loadAll = async () => {
-    try {
-      const [s, e, f, pin, cat, st, ldg, o, prod, p, rc, stf, cust, sw, logs] = await Promise.all([
-        api.get('/admin/dashboard-stats'),
-        api.get('/reports'),
-        api.get('/admin/franchises'),
-        api.get('/admin/pincodes'),
-        api.get('/public/catalog'),
-        api.get('/admin/settlements'),
-        api.get('/admin/ledger'),
-        api.get('/store/orders'),
-        api.get('/store/products'),
-        api.get('/admin/referral-payouts'),
-        api.get('/admin/settings/referral-config'),
-        api.get('/admin/staff'),
-        api.get('/admin/customers'),
-        api.get('/admin/supervisor-work'),
-        api.get('/admin/audit-logs'),
-      ]);
-      setStats(s.data);
-      setEscalations(e.data || []);
-      setFranchises(f.data || []);
-      setPincodes(pin.data || []);
-      setCatalog(cat.data || []);
-      setSettlements(st.data || []);
-      if (ldg.data) setLedgerData(ldg.data);
-      setOrders(o.data || []);
-      setProducts(prod.data || []);
-      setPayouts(p.data || []);
-      if (rc.data) setRefConfig(rc.data);
-      setStaff(stf.data || []);
-      setCustomers(cust.data || []);
-      if (sw.data) setSupWork(sw.data);
-      setAuditLogs(logs.data || []);
-    } catch (err) {
-      setMsg(err.message);
+    setErrorMsg('');
+    const results = await Promise.allSettled([
+      api.get('/admin/dashboard-stats'),
+      api.get('/reports'),
+      api.get('/admin/franchises'),
+      api.get('/admin/pincodes'),
+      api.get('/public/catalog'),
+      api.get('/admin/settlements'),
+      api.get('/admin/ledger'),
+      api.get('/store/orders'),
+      api.get('/store/products'),
+      api.get('/admin/referral-payouts'),
+      api.get('/admin/settings/referral-config'),
+      api.get('/admin/staff'),
+      api.get('/admin/customers'),
+      api.get('/admin/supervisor-work'),
+      api.get('/admin/audit-logs'),
+    ]);
+    const [s, e, f, pin, cat, st, ldg, o, prod, p, rc, stf, cust, sw, logs] = results;
+    if (s.status === 'fulfilled') setStats(s.value.data);
+    if (e.status === 'fulfilled') setEscalations(e.value.data || []);
+    if (f.status === 'fulfilled') setFranchises(f.value.data || []);
+    if (pin.status === 'fulfilled') setPincodes(pin.value.data || []);
+    if (cat.status === 'fulfilled') setCatalog(cat.value.data || []);
+    if (st.status === 'fulfilled') setSettlements(st.value.data || []);
+    if (ldg.status === 'fulfilled' && ldg.value.data) setLedgerData(ldg.value.data);
+    if (o.status === 'fulfilled') setOrders(o.value.data || []);
+    if (prod.status === 'fulfilled') setProducts(prod.value.data || []);
+    if (p.status === 'fulfilled') setPayouts(p.value.data || []);
+    if (rc.status === 'fulfilled' && rc.value.data) setRefConfig(rc.value.data);
+    if (stf.status === 'fulfilled') setStaff(stf.value.data || []);
+    if (cust.status === 'fulfilled') setCustomers(cust.value.data || []);
+    if (sw.status === 'fulfilled' && sw.value.data) setSupWork(sw.value.data);
+    if (logs.status === 'fulfilled') setAuditLogs(logs.value.data || []);
+
+    const errors = [...new Set(
+      results
+        .filter((r) => r.status === 'rejected')
+        .map((r) => r.reason?.message || 'Failed to load some dashboard data.')
+    )];
+    if (errors.length > 0) {
+      setErrorMsg(errors.join(' · '));
     }
   };
 
@@ -651,6 +691,12 @@ export function AdminPortal() {
         ) : null
       }
     >
+      {errorMsg && (
+        <div role="alert" className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm font-medium">
+          {errorMsg}
+        </div>
+      )}
+
       {msg && (
         <div className="mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-medium">
           {msg}
@@ -3849,6 +3895,11 @@ export function AdminPortal() {
 
                 {franchiseModalTab === 'docs' && (
                   <>
+                    {franchiseDocsLoading && (
+                      <div className="px-4 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-600">
+                        Loading verification documents...
+                      </div>
+                    )}
                     {/* Compliance Document Checklist */}
                     <section className="space-y-2.5">
                       <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">

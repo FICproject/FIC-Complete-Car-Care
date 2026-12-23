@@ -326,14 +326,14 @@ export function DashboardLayout({
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
       {/* Tall Rich Royal-Indigo Executive Header (No Breadcrumb Path) */}
-      <header className={`sticky top-0 z-30 ${['admin', 'service_sup', 'insurance_sup'].includes(user?.role) ? 'h-16' : 'h-20'} bg-gradient-to-r from-[#232A60] via-[#2D367A] to-[#3B3391] dark:from-[#0F172A] dark:via-[#162044] dark:to-[#1E1B4B] text-white border-b border-indigo-400/20 dark:border-slate-800 shadow-md w-full px-4 sm:px-6 flex items-center justify-between gap-6 transition-colors`}>
+      <header className={`sticky top-0 z-30 ${['admin', 'service_sup', 'insurance_sup'].includes(user?.role) ? 'h-16' : 'h-20'} bg-gradient-to-r from-[#232A60] via-[#2D367A] to-[#3B3391] dark:from-[#0F172A] dark:via-[#162044] dark:to-[#1E1B4B] text-white border-b border-indigo-400/20 dark:border-slate-800 shadow-md w-full px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-6 transition-colors`}>
         {/* Zone 1: Brand Only (Clean, No Breadcrumb Path) */}
-        <div className="flex items-center gap-3.5 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-3.5 min-w-0">
           {!hideSidebar && (
             <button
               type="button"
               onClick={() => setSidebarOpen((prev) => !prev)}
-              className="lg:hidden p-2.5 -ml-1 rounded-xl text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="lg:hidden p-2 sm:p-2.5 -ml-0.5 sm:-ml-1 rounded-xl text-white hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
               aria-label="Toggle Menu"
             >
               {sidebarOpen ? <X size={21} strokeWidth={1.75} /> : <Menu size={21} strokeWidth={1.75} />}
@@ -342,16 +342,16 @@ export function DashboardLayout({
 
           <Link
             to={navItems[0]?.path || '/'}
-            className="flex items-center gap-3 whitespace-nowrap shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300 rounded-xl"
+            className="flex items-center gap-2 sm:gap-3 min-w-0 whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-300 rounded-xl"
           >
             <img
               src="/fic-logo.jpg"
               alt="FIC CCCP"
               referrerPolicy="no-referrer"
-              className={`${['admin', 'service_sup', 'insurance_sup'].includes(user?.role) ? 'h-8 w-8' : 'h-10 w-10'} rounded-full object-cover bg-white p-0.5 border-2 border-white/30 shrink-0 shadow-sm`}
+              className={`${['admin', 'service_sup', 'insurance_sup'].includes(user?.role) ? 'h-8 w-8' : 'h-9 w-9 sm:h-10 sm:w-10'} rounded-full object-cover bg-white p-0.5 border-2 border-white/30 shrink-0 shadow-sm`}
             />
-            <div className="leading-tight">
-              <span className={`font-display font-extrabold ${['admin', 'service_sup', 'insurance_sup'].includes(user?.role) ? 'text-lg' : 'text-xl'} tracking-tight text-white block`}>
+            <div className="leading-tight min-w-0">
+              <span className={`font-display font-extrabold ${['admin', 'service_sup', 'insurance_sup'].includes(user?.role) ? 'text-base sm:text-lg' : 'text-base sm:text-xl'} tracking-tight text-white block truncate`}>
                 FIC CCCP
               </span>
               <span className="text-xs font-medium text-indigo-200/90 hidden sm:block">
@@ -362,7 +362,7 @@ export function DashboardLayout({
         </div>
 
         {/* Zone 2 & 3: Search + Notifications Workflow + Theme Toggle + Profile Menu (Last) */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}

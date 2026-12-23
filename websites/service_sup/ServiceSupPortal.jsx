@@ -179,6 +179,30 @@ export function ServiceSupPortal() {
     }
   };
 
+  const inspectFranchiseId = inspectFranchise?._id || null;
+  const inspectFranchiseHasDocs = Boolean(inspectFranchise?.kycDocs);
+
+  useEffect(() => {
+    if (!inspectFranchiseId || inspectFranchiseHasDocs) return;
+    let cancelled = false;
+    api
+      .get(`/admin/franchises/${inspectFranchiseId}/docs`)
+      .then((res) => {
+        if (cancelled || !res?.data) return;
+        setInspectFranchise((prev) =>
+          prev && prev._id === inspectFranchiseId
+            ? { ...prev, ...res.data, kycDocs: res.data.kycDocs || {} }
+            : prev
+        );
+      })
+      .catch(() => {
+        // ignore doc preview fetch error silently
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inspectFranchiseId, inspectFranchiseHasDocs]);
+
   useEffect(() => {
     loadData();
     let refreshTimer = null;
