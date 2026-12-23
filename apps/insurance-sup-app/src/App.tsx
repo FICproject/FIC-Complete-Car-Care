@@ -19,6 +19,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { resolveNotificationTarget } from './shared';
 import {
   AlertTriangle,
   BarChart3,
@@ -565,7 +566,11 @@ export default function App() {
           showToast(msg.body ? `${msg.title}: ${msg.body}` : msg.title);
           syncAll(true);
         },
-        onNotificationOpened: () => {
+        onNotificationOpened: (data) => {
+          const target = resolveNotificationTarget(data, 'insurance_sup');
+          if (target?.screen) {
+            showToast(data?.title || 'Opening alert');
+          }
           syncAll(true);
         },
       });

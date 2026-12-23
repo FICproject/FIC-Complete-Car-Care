@@ -74,6 +74,8 @@ export function DashboardLayout({
     title: '',
     body: '',
   });
+  const [liveToast, setLiveToast] = useState(null);
+  const liveToastTimerRef = useRef(null);
 
   const profileRef = useRef(null);
   const notifRef = useRef(null);
@@ -128,11 +130,61 @@ export function DashboardLayout({
   useEffect(() => {
     fetchNotifications();
     const timer = setInterval(fetchNotifications, 30000);
-    const unsubNotif = portalRealtime.subscribe('notification:created', fetchNotifications);
+    const unsubNotif = portalRealtime.subscribe('notification:created', (incoming) => {
+      if (incoming && incoming._id && incoming.title) {
+        setNotifications((prev) => {
+          if (prev.some((n) => n._id === incoming._id)) return prev;
+          return [{ ...incoming, isRead: Boolean(incoming.isRead) }, ...prev];
+        });
+        setLiveToast({
+          _id: incoming._id,
+          title: incoming.title,
+          body: incoming.body || '',
+          priority: incoming.priority || 'normal',
+          actionPath: incoming.actionPath || '',
+        });
+        if (liveToastTimerRef.current) clearTimeout(liveToastTimerRef.current);
+        liveToastTimerRef.current = setTimeout(() => setLiveToast(null), 5500);
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          document.visibilityState === 'hidden' &&
+          window.Notification.permission === 'granted'
+        ) {
+          try {
+            new window.Notification(incoming.title, {
+              body: incoming.body || '',
+              tag: String(incoming._id),
+            });
+          } catch {
+            // ignore unsupported Notification constructor
+          }
+        }
+      } else {
+        fetchNotifications();
+      }
+    });
+    const unsubUpdated = portalRealtime.subscribe('notification:updated', (payload) => {
+      if (payload && payload._id) {
+        if (payload.dismissed) {
+          setNotifications((prev) => prev.filter((n) => n._id !== payload._id));
+        } else if (payload.isRead) {
+          setNotifications((prev) =>
+            prev.map((n) => (n._id === payload._id ? { ...n, isRead: true } : n))
+          );
+        } else {
+          fetchNotifications();
+        }
+      } else {
+        fetchNotifications();
+      }
+    });
     const unsubResync = portalRealtime.onResync(fetchNotifications);
     return () => {
       clearInterval(timer);
+      if (liveToastTimerRef.current) clearTimeout(liveToastTimerRef.current);
       unsubNotif();
+      unsubUpdated();
       unsubResync();
     };
   }, [fetchNotifications]);
@@ -910,6 +962,49 @@ export function DashboardLayout({
                 })}
             </div>
           </div>
+        </div>
+      )}
+      {liveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-[100] max-w-sm w-[calc(100vw-2.5rem)] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-4 flex items-start gap-3"
+        >
+          <div
+            className={`mt-0.5 w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+              liveToast.priority === 'urgent'
+                ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400'
+                : 'bg-indigo-100 text-[#5B52F0] dark:bg-indigo-950/60 dark:text-indigo-400'
+            }`}
+          >
+            <Bell size={16} strokeWidth={1.75} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{liveToast.title}</p>
+            {liveToast.body && (
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">{liveToast.body}</p>
+            )}
+            {liveToast.actionPath && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleOpenNotifAction(liveToast);
+                  setLiveToast(null);
+                }}
+                className="mt-1.5 text-xs font-semibold text-[#5B52F0] dark:text-indigo-400 hover:underline cursor-pointer"
+              >
+                View details
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setLiveToast(null)}
+            aria-label="Dismiss alert"
+            className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+          >
+            <X size={15} strokeWidth={1.75} />
+          </button>
         </div>
       )}
     </div>

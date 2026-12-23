@@ -7,9 +7,8 @@ import { verifyJWT, authorizeRoles, ok, fail } from '../middleware/auth.js';
 import { ServiceCatalog } from '../models/ServiceCatalog.js';
 import { FranchiseService } from '../models/FranchiseService.js';
 import { Franchise } from '../models/Franchise.js';
-import { Notification } from '../models/SupportAndAudit.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
-import { dispatchPushToTargets } from '../utils/pushService.js';
+import { notify } from '../services/notificationService.js';
 
 const router = express.Router();
 
@@ -226,12 +225,19 @@ router.get('/available-centers', async (req, res) => {
 router.post('/notify-availability', verifyJWT, async (req, res) => {
   try {
     const { serviceId, serviceName, pincode, address } = req.body || {};
-    await Notification.create({
+    notify({
       userId: req.user._id,
       title: 'Availability Alert Registered',
-      message: `We will notify you when ${serviceName || 'this service'} becomes available in ${pincode || 'your area'}.`,
-      type: 'system',
+      body: `We will notify you when ${serviceName || 'this service'} becomes available in ${pincode || 'your area'}.`,
+      category: 'system',
+      subCategory: 'availability_alert',
+      priority: 'low',
+      eventKey: 'service.availability_alert_registered',
       link: '/services',
+      mobileScreen: 'Services',
+      entityType: 'service',
+      entityId: serviceId || null,
+      dedupeKey: `avail:${req.user._id}:${serviceId || serviceName || 'svc'}:${pincode || 'any'}`,
     }).catch(() => {});
     return ok(res, 'You will be notified when this service is available in your area.', {
       serviceId: serviceId || null,
@@ -327,6 +333,22 @@ router.post('/franchise', verifyJWT, authorizeRoles('franchise_owner'), handleSe
     });
 
     emitRealtimeEvent({ event: 'service:updated', data: { action: 'created', service: created }, franchiseIds: [franchise._id], roles: ['admin', 'service_sup'] });
+    if (!draftFlag) {
+      notify({
+        targetRole: 'service_sup',
+        franchiseId: franchise._id,
+        title: 'New Service Awaiting Approval',
+        body: `${franchise.garageName || 'A franchise'} submitted "${created.serviceName}" (₹${created.price}).`,
+        category: 'approval',
+        subCategory: 'service_submitted',
+        priority: 'normal',
+        eventKey: 'service.submitted_for_approval',
+        link: '/admin-portal/services',
+        mobileScreen: 'Approvals',
+        entityType: 'service',
+        entityId: created._id,
+      }).catch(() => {});
+    }
     return ok(res, draftFlag ? 'Service saved as draft' : 'Service submitted for admin approval', created, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to create franchise service', 500);
@@ -395,6 +417,27 @@ router.patch('/franchise/:id', verifyJWT, authorizeRoles('franchise_owner'), han
       roles: ['admin', 'service_sup'],
       isPublic: service.approvalStatus === 'Approved',
     });
+    const submittedForReview =
+      !parseBool(req.body.isDraft, false) &&
+      (parseBool(req.body.resubmit, false) || service.approvalStatus === 'Pending');
+    if (submittedForReview) {
+      notify({
+        targetRole: 'service_sup',
+        franchiseId: franchise._id,
+        title: 'Service Resubmitted for Approval',
+        body: `${franchise.garageName || 'A franchise'} updated "${service.serviceName}" for review.`,
+        category: 'approval',
+        subCategory: 'service_resubmitted',
+        priority: 'normal',
+        eventKey: 'service.resubmitted_for_approval',
+        link: '/admin-portal/services',
+        mobileScreen: 'Approvals',
+        entityType: 'service',
+        entityId: service._id,
+        dedupeKey: `svc_resubmit:${service._id}`,
+        dedupeWindowMs: 5 * 60 * 1000,
+      }).catch(() => {});
+    }
     return ok(res, 'Service updated', service);
   } catch (err) {
     return fail(res, err.message || 'Failed to update service', 500);
@@ -488,19 +531,19 @@ router.patch('/admin/:id/approve', verifyJWT, authorizeRoles('admin', 'service_s
     await service.save();
 
     if (service.franchiseId?.ownerId) {
-      await Notification.create({
+      notify({
         userId: service.franchiseId.ownerId,
-        title: 'Service Approved',
-        message: `${service.serviceName} has been approved and published to customer platforms.`,
-        type: 'system',
-        link: '/franchise/services',
-      }).catch(() => {});
-      dispatchPushToTargets({
-        userId: service.franchiseId.ownerId,
+        franchiseId: service.franchiseId?._id || null,
         title: 'Service Approved',
         body: `${service.serviceName} has been approved and published to customer platforms.`,
         category: 'approval',
+        subCategory: 'service_approved',
         priority: 'high',
+        eventKey: 'service.approved',
+        link: '/franchise-portal/services',
+        mobileScreen: 'Services',
+        entityType: 'service',
+        entityId: service._id,
       }).catch(() => {});
     }
 
@@ -531,19 +574,19 @@ router.patch('/admin/:id/reject', verifyJWT, authorizeRoles('admin', 'service_su
     await service.save();
 
     if (service.franchiseId?.ownerId) {
-      await Notification.create({
+      notify({
         userId: service.franchiseId.ownerId,
-        title: 'Service Rejected',
-        message: `${service.serviceName} was rejected: ${service.rejectionReason}`,
-        type: 'system',
-        link: '/franchise/services',
-      }).catch(() => {});
-      dispatchPushToTargets({
-        userId: service.franchiseId.ownerId,
+        franchiseId: service.franchiseId?._id || null,
         title: 'Service Rejected',
         body: `${service.serviceName} was rejected: ${service.rejectionReason}`,
         category: 'approval',
+        subCategory: 'service_rejected',
         priority: 'high',
+        eventKey: 'service.rejected',
+        link: '/franchise-portal/services',
+        mobileScreen: 'Services',
+        entityType: 'service',
+        entityId: service._id,
       }).catch(() => {});
     }
 

@@ -2,23 +2,18 @@ import { Platform, PermissionsAndroid } from 'react-native';
 import messaging from '@react-native-firebase/messaging';
 import notifee, { AndroidImportance } from '@notifee/react-native';
 import { getApiBaseUrl, getAuthToken } from './api';
+import { resolveNotificationChannelId } from '../shared';
 
 const APP_ID = 'com.cccptech';
 const CHANNEL_ID = 'cccp_tech_default';
 const OPS_CHANNEL_ID = 'fic_operations';
 const URGENT_CHANNEL_ID = 'fic_urgent_alerts';
+const GENERAL_CHANNEL_ID = 'fic_general';
 
 let lastFcmToken = null;
 
 function resolveChannelId(remoteMessage) {
-  const data = remoteMessage?.data || {};
-  if (data.channelId) return String(data.channelId);
-  const priority = String(data.priority || '').toLowerCase();
-  const category = String(data.category || '').toLowerCase();
-  if (priority === 'urgent' || priority === 'high' || category === 'alert' || category === 'emergency') {
-    return URGENT_CHANNEL_ID;
-  }
-  return OPS_CHANNEL_ID;
+  return resolveNotificationChannelId(remoteMessage?.data || {});
 }
 
 export async function ensureNotificationChannel() {
@@ -36,6 +31,13 @@ export async function ensureNotificationChannel() {
       importance: AndroidImportance.HIGH,
       sound: 'default',
       vibration: true,
+    }),
+    notifee.createChannel({
+      id: GENERAL_CHANNEL_ID,
+      name: 'FIC General Notices',
+      importance: AndroidImportance.DEFAULT,
+      sound: 'default',
+      vibration: false,
     }),
     notifee.createChannel({
       id: CHANNEL_ID,

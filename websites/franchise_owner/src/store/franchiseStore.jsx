@@ -534,6 +534,56 @@ export function FranchiseProvider({ children }) {
     }
     franchiseRealtime.connect(authToken);
     const unsubs = EVENT_GROUPS.franchise_owner.map((ev) => franchiseRealtime.subscribe(ev, () => scheduleRefresh()));
+    unsubs.push(
+      franchiseRealtime.subscribe('notification:created', (incoming) => {
+        if (incoming && incoming._id && incoming.title) {
+          const normalized = normalizeNotification(incoming);
+          setData((prev) => {
+            if (prev.notifications.some((n) => n.id === normalized.id)) return prev;
+            const nextList = [normalized, ...prev.notifications];
+            return {
+              ...prev,
+              notifications: nextList,
+              unreadNotifications: nextList.filter((n) => !n.read).length,
+            };
+          });
+          if (
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            document.visibilityState === 'hidden' &&
+            window.Notification.permission === 'granted'
+          ) {
+            try {
+              new window.Notification(normalized.title, { body: normalized.message || '', tag: String(normalized.id) });
+            } catch {
+              // ignore unsupported Notification constructor
+            }
+          }
+        }
+      })
+    );
+    unsubs.push(
+      franchiseRealtime.subscribe('notification:updated', (payload) => {
+        if (payload && payload._id) {
+          setData((prev) => {
+            const nextList = payload.dismissed
+              ? prev.notifications.filter((n) => n.id !== payload._id)
+              : prev.notifications.map((n) => (n.id === payload._id && payload.isRead ? { ...n, read: true } : n));
+            return {
+              ...prev,
+              notifications: nextList,
+              unreadNotifications: typeof payload.unreadCount === 'number' ? payload.unreadCount : nextList.filter((n) => !n.read).length,
+            };
+          });
+        } else if (typeof payload?.unreadCount === 'number') {
+          setData((prev) => ({
+            ...prev,
+            notifications: payload.unreadCount === 0 ? prev.notifications.map((n) => ({ ...n, read: true })) : prev.notifications,
+            unreadNotifications: payload.unreadCount,
+          }));
+        }
+      })
+    );
     const unsubResync = franchiseRealtime.onResync(() => scheduleRefresh());
 
     return () => {

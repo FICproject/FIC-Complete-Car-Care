@@ -3,6 +3,7 @@ import { InsuranceDailyReport } from '../models/InsuranceDailyReport.js';
 import { InsuranceLead } from '../models/InsuranceLead.js';
 import { ReferralReward } from '../models/ReferralReward.js';
 import { authorizeRoles } from '../middleware/auth.js';
+import { notify } from '../services/notificationService.js';
 const ok = (res, message, data = null, status = 200) => res.status(status).json({ success: true, message, data });
 const fail = (res, message, status = 400) => res.status(status).json({ success: false, message });
 
@@ -105,6 +106,21 @@ router.post('/', authorizeRoles('insurance_sup'), async (req, res) => {
       { upsert: true, new: true }
     );
 
+    notify({
+      targetRole: 'admin',
+      title: `Daily Insurance Report (${doc.reportCode})`,
+      body: `${doc.supervisorName} submitted the report for ${doc.reportDate} (${doc.policiesIssued || 0} policies issued).`,
+      category: 'report',
+      subCategory: 'insurance_daily_report',
+      priority: 'normal',
+      eventKey: 'report.insurance_daily_submitted',
+      link: '/admin-portal/reports',
+      mobileScreen: 'Reports',
+      entityType: 'report',
+      entityId: doc._id,
+      dedupeKey: `idr:${doc._id}:${doc.reportDate}`,
+    }).catch(() => {});
+
     return ok(res, 'Daily report submitted to Main Admin', doc, existing ? 200 : 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -164,6 +180,21 @@ router.patch('/:id/review', authorizeRoles('admin'), async (req, res) => {
       { new: true }
     );
     if (!report) return fail(res, 'Report not found', 404);
+    if (report.supervisorId) {
+      notify({
+        userId: report.supervisorId,
+        title: `Daily Report Reviewed (${report.reportCode})`,
+        body: `Main Admin reviewed your report for ${report.reportDate}.`,
+        category: 'report',
+        subCategory: 'insurance_daily_reviewed',
+        priority: 'normal',
+        eventKey: 'report.insurance_daily_reviewed',
+        link: '/admin-portal/reports',
+        mobileScreen: 'Reports',
+        entityType: 'report',
+        entityId: report._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Daily report marked as Reviewed', report);
   } catch (err) {
     return fail(res, err.message, 500);

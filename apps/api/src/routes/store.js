@@ -2,10 +2,9 @@ import express from 'express';
 import { StoreProduct } from '../models/StoreProduct.js';
 import { StoreOrder } from '../models/StoreOrder.js';
 import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
-import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
-import { dispatchPushToTargets } from '../utils/pushService.js';
+import { notify } from '../services/notificationService.js';
 
 const router = express.Router();
 router.use(verifyJWT);
@@ -169,18 +168,19 @@ router.post('/store/orders', authorizeRoles('franchise_owner', 'franchise', 'adm
       status: 'pending_verification',
     });
 
-    await Notification.create({
-      targetRole: 'admin',
+    notify({
+      roles: ['admin', 'service_sup'],
+      franchiseId: fId,
       title: `New Store Order (${order.orderCode})`,
       body: `Franchise procurement order worth ₹${totalAmount.toLocaleString('en-IN')} awaiting verification (Ref: ${cleanRef}).`,
-      type: 'payment',
-    }).catch(() => {});
-    dispatchPushToTargets({
-      targetRole: 'service_sup',
-      title: `New Store Order (${order.orderCode})`,
-      body: `Franchise order worth ₹${totalAmount.toLocaleString('en-IN')} awaiting verification.`,
-      category: 'approval',
+      category: 'store',
+      subCategory: 'order_created',
       priority: 'high',
+      eventKey: 'store.order_created',
+      link: '/admin-portal/store',
+      mobileScreen: 'StoreOrders',
+      entityType: 'store_order',
+      entityId: order._id,
     }).catch(() => {});
 
     emitRealtimeEvent({
@@ -188,11 +188,6 @@ router.post('/store/orders', authorizeRoles('franchise_owner', 'franchise', 'adm
       data: { order, subtotal, gstAmount, deliveryCharge, totalAmount },
       userIds: [req.user._id],
       franchiseIds: [fId],
-      roles: ['admin', 'service_sup'],
-    });
-    emitRealtimeEvent({
-      event: 'notification:created',
-      data: { title: `New Store Order (${order.orderCode})` },
       roles: ['admin', 'service_sup'],
     });
 
@@ -263,20 +258,20 @@ router.patch('/store/orders/:id', authorizeRoles('admin', 'service_sup'), async 
       });
     }
 
-    await Notification.create({
-      userId: order.orderedBy || null,
-      targetRole: 'franchise_owner',
-      title: `Store Order ${order.orderCode} ${status.replace(/_/g, ' ')}`,
-      body: `Your parts store order ${order.orderCode} status is now ${status.replace(/_/g, ' ')}.`,
-      type: 'order_update',
-    }).catch(() => {});
     if (order.orderedBy) {
-      dispatchPushToTargets({
+      notify({
         userId: order.orderedBy,
+        franchiseId: order.franchiseId || null,
         title: `Store Order ${order.orderCode} ${status.replace(/_/g, ' ')}`,
         body: `Your parts store order ${order.orderCode} status is now ${status.replace(/_/g, ' ')}.`,
-        category: 'service',
+        category: 'store',
+        subCategory: `order_${status}`,
         priority: 'high',
+        eventKey: `store.order_${status}`,
+        link: '/franchise-portal/store',
+        mobileScreen: 'StoreOrders',
+        entityType: 'store_order',
+        entityId: order._id,
       }).catch(() => {});
     }
 

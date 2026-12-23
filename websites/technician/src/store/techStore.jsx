@@ -551,6 +551,47 @@ export function TechProvider({ children }) {
       })
     );
     unsubs.push(
+      techRealtime.subscribe('notification:created', (incoming) => {
+        if (cancelled || !incoming || !incoming._id || !incoming.title) return;
+        const normalized = normalizeNotification(incoming);
+        setState((prev) => {
+          if (prev.notifications.some((n) => n.id === normalized.id)) return prev;
+          return { ...prev, notifications: [normalized, ...prev.notifications] };
+        });
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          document.visibilityState === 'hidden' &&
+          window.Notification.permission === 'granted'
+        ) {
+          try {
+            new window.Notification(normalized.title, { body: normalized.message || '', tag: String(normalized.id) });
+          } catch {
+            // ignore unsupported Notification constructor
+          }
+        }
+      })
+    );
+    unsubs.push(
+      techRealtime.subscribe('notification:updated', (payload) => {
+        if (cancelled || !payload) return;
+        setState((prev) => {
+          if (payload._id) {
+            return {
+              ...prev,
+              notifications: payload.dismissed
+                ? prev.notifications.filter((n) => n.id !== payload._id)
+                : prev.notifications.map((n) => (n.id === payload._id && payload.isRead ? { ...n, read: true } : n)),
+            };
+          }
+          if (payload.unreadCount === 0) {
+            return { ...prev, notifications: prev.notifications.map((n) => ({ ...n, read: true })) };
+          }
+          return prev;
+        });
+      })
+    );
+    unsubs.push(
       techRealtime.onResync(() => {
         if (!cancelled) refreshLiveData(authToken).catch(() => {});
       })

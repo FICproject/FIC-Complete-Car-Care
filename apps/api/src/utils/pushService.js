@@ -118,17 +118,30 @@ async function getFcmAccessToken(serviceAccount) {
   return cachedAccessToken;
 }
 
-async function sendSingleFcmMessage({ serviceAccount, accessToken, token, title, body, category, priority, data }) {
+function resolveChannel(category, priority) {
+  const p = String(priority || '').toLowerCase();
+  const c = String(category || '').toLowerCase();
+  if (p === 'urgent' || p === 'high' || c === 'alert' || c === 'emergency') {
+    return 'fic_urgent_alerts';
+  }
+  if (p === 'low' || c === 'notice') {
+    return 'fic_general';
+  }
+  return 'fic_operations';
+}
+
+async function sendSingleFcmMessage({ serviceAccount, accessToken, token, title, body, category, priority, isCritical, data }) {
   const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}/messages:send`;
   const cleanTitle = String(title || 'FIC Notification').slice(0, 120);
   const cleanBody = String(body || '').slice(0, 400);
-  const isUrgent = category === 'alert' || priority === 'urgent' || priority === 'high';
-  const channelId = isUrgent ? 'fic_urgent_alerts' : 'fic_operations';
+  const isUrgent = Boolean(isCritical) || category === 'alert' || priority === 'urgent' || priority === 'high';
+  const channelId = resolveChannel(category, isCritical ? 'urgent' : priority);
   const stringData = {
     title: cleanTitle,
     body: cleanBody,
     category: String(category || 'notice'),
-    priority: String(priority || 'normal'),
+    priority: String(isCritical ? 'urgent' : (priority || 'normal')),
+    isCritical: isCritical ? 'true' : 'false',
     channelId,
     ...Object.fromEntries(
       Object.entries(data || {}).map(([k, v]) => [String(k), String(v ?? '')]),
@@ -183,8 +196,14 @@ export async function dispatchPushToUsers({
   title,
   body,
   category = 'notice',
+  subCategory = '',
   priority = 'normal',
+  isCritical = false,
   actionPath = '',
+  mobileScreen = '',
+  eventKey = '',
+  entityType = '',
+  entityId = '',
   notificationId = '',
 }) {
   const serviceAccount = loadServiceAccount();
@@ -198,7 +217,7 @@ export async function dispatchPushToUsers({
 
   for (const user of users || []) {
     const prefs = normalizeNotificationPreferences(user?.notificationPreferences);
-    if (!prefs.pushEnabled || prefs.categories[safeCategory] === false) {
+    if (!isCritical && (!prefs.pushEnabled || prefs.categories[safeCategory] === false)) {
       skipped += 1;
       continue;
     }
@@ -239,9 +258,16 @@ export async function dispatchPushToUsers({
         body,
         category: safeCategory,
         priority,
+        isCritical,
         data: {
           notificationId,
           actionPath,
+          screen: mobileScreen,
+          mobileScreen,
+          eventKey,
+          subCategory,
+          entityType,
+          entityId,
         },
       });
       if (result.ok) {
@@ -273,8 +299,14 @@ export async function dispatchPushToTargets({
   title,
   body,
   category = 'notice',
+  subCategory = '',
   priority = 'normal',
+  isCritical = false,
   actionPath = '',
+  mobileScreen = '',
+  eventKey = '',
+  entityType = '',
+  entityId = '',
   notificationId = '',
 }) {
   let query = {};
@@ -298,8 +330,14 @@ export async function dispatchPushToTargets({
     title,
     body,
     category,
+    subCategory,
     priority,
+    isCritical,
     actionPath,
+    mobileScreen,
+    eventKey,
+    entityType,
+    entityId,
     notificationId,
   });
 }

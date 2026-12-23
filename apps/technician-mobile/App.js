@@ -17,6 +17,7 @@ import {
   syncPushTokenWithBackend,
   unregisterDeviceToken,
 } from './src/services/pushNotificationService';
+import { resolveNotificationTarget } from './src/shared';
 import {
   loadStoredSession,
   saveStoredSession,
@@ -223,7 +224,8 @@ export default function App() {
   useEffect(() => {
     let cleanup = () => {};
     initPushNotifications((data) => {
-      if (data?.screen) navigate(data.screen);
+      const target = resolveNotificationTarget(data, 'technician');
+      if (target?.screen) navigate(target.screen);
     }).then((fn) => {
       if (typeof fn === 'function') cleanup = fn;
     });

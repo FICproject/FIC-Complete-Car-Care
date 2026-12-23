@@ -6,6 +6,7 @@ import { Vehicle } from '../models/Vehicle.js';
 import { Franchise } from '../models/Franchise.js';
 import { User } from '../models/User.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import { notify } from '../services/notificationService.js';
 
 const router = express.Router();
 
@@ -234,6 +235,19 @@ router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), asyn
       userIds: [req.user._id],
       roles: ['admin', 'service_sup'],
     });
+    notify({
+      userId: req.user._id,
+      title: 'Membership Activated',
+      body: `Your ${created.planSnapshot?.name || 'care'} membership (${created.membershipId}) is active until ${new Date(created.expiryDate).toLocaleDateString('en-IN')}.`,
+      category: 'membership',
+      subCategory: 'membership_activated',
+      priority: 'high',
+      eventKey: 'membership.purchased',
+      link: '/account/memberships',
+      mobileScreen: 'Memberships',
+      entityType: 'membership',
+      entityId: created._id,
+    }).catch(() => {});
     return ok(res, 'Membership activated', created, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to purchase membership', 500);
@@ -346,6 +360,40 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
       bookingStatus: 'Pending',
     });
 
+    if (franchiseId) {
+      const fr = await Franchise.findById(franchiseId).select('ownerId').lean().catch(() => null);
+      if (fr?.ownerId) {
+        notify({
+          userId: fr.ownerId,
+          franchiseId,
+          title: `New Membership Booking (${booking.bookingId})`,
+          body: `${booking.serviceName} booked under membership ${mem.membershipId}.`,
+          category: 'membership',
+          subCategory: 'membership_booking_created',
+          priority: 'high',
+          eventKey: 'membership.booking_created',
+          link: '/franchise-portal/bookings',
+          mobileScreen: 'Bookings',
+          entityType: 'membership_booking',
+          entityId: booking._id,
+        }).catch(() => {});
+      }
+    }
+    notify({
+      userId: booking.customerId,
+      franchiseId: franchiseId || null,
+      title: `Membership Wash Booked (${booking.bookingId})`,
+      body: `${booking.serviceName} scheduled using 1 credit from ${mem.membershipId}.`,
+      category: 'membership',
+      subCategory: 'membership_booking_confirmed',
+      priority: 'normal',
+      eventKey: 'membership.booking_confirmed',
+      link: '/account/memberships',
+      mobileScreen: 'Memberships',
+      entityType: 'membership_booking',
+      entityId: booking._id,
+    }).catch(() => {});
+
     return ok(res, 'Membership booking created', booking, 201);
   } catch (err) {
     return fail(res, err.message || 'Failed to create membership booking', 500);
@@ -419,6 +467,22 @@ router.post('/membership-bookings/:id/assign-technician', verifyJWT, authorizeRo
     booking.technicianId = req.body.technicianId;
     booking.bookingStatus = 'Assigned';
     await booking.save();
+    if (booking.technicianId) {
+      notify({
+        userId: booking.technicianId,
+        franchiseId: booking.franchiseId || null,
+        title: `Membership Job Assigned (${booking.bookingId})`,
+        body: `You have been assigned ${booking.serviceName}.`,
+        category: 'service',
+        subCategory: 'membership_job_assigned',
+        priority: 'high',
+        eventKey: 'membership.technician_assigned',
+        link: '/technician-portal/jobs',
+        mobileScreen: 'Jobs',
+        entityType: 'membership_booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Technician assigned', booking);
   } catch (err) {
     return fail(res, err.message || 'Failed to assign technician', 500);
@@ -442,6 +506,20 @@ router.post('/membership-bookings/:id/submit-completion', verifyJWT, authorizeRo
     };
     booking.bookingStatus = 'Pending Supervisor Approval';
     await booking.save();
+    notify({
+      targetRole: 'service_sup',
+      franchiseId: booking.franchiseId || null,
+      title: `Membership QC Pending (${booking.bookingId})`,
+      body: `${booking.serviceName} completion submitted for supervisor approval.`,
+      category: 'approval',
+      subCategory: 'membership_qc_pending',
+      priority: 'high',
+      eventKey: 'membership.qc_pending',
+      link: '/admin-portal/memberships',
+      mobileScreen: 'Approvals',
+      entityType: 'membership_booking',
+      entityId: booking._id,
+    }).catch(() => {});
     return ok(res, 'Completion submitted for supervisor approval', booking);
   } catch (err) {
     return fail(res, err.message || 'Failed to submit completion', 500);
@@ -498,6 +576,36 @@ router.post('/membership-bookings/:id/approve', verifyJWT, authorizeRoles('servi
       franchiseIds: [booking.franchiseId],
       roles: ['admin', 'service_sup'],
     });
+    notify({
+      userId: booking.customerId,
+      franchiseId: booking.franchiseId || null,
+      title: `Membership Service Approved (${booking.bookingId})`,
+      body: `${booking.serviceName} is completed and 1 credit was redeemed. Remaining balance updated.`,
+      category: 'membership',
+      subCategory: 'membership_redeemed',
+      priority: 'high',
+      eventKey: 'membership.approved',
+      link: '/account/memberships',
+      mobileScreen: 'Memberships',
+      entityType: 'membership_booking',
+      entityId: booking._id,
+    }).catch(() => {});
+    if (booking.technicianId) {
+      notify({
+        userId: booking.technicianId,
+        franchiseId: booking.franchiseId || null,
+        title: `Membership Job Approved (${booking.bookingId})`,
+        body: `Supervisor approved your completion for ${booking.serviceName}.`,
+        category: 'service',
+        subCategory: 'membership_job_approved',
+        priority: 'normal',
+        eventKey: 'membership.job_approved',
+        link: '/technician-portal/jobs',
+        mobileScreen: 'Jobs',
+        entityType: 'membership_booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Completion approved and 1 credit deducted', booking);
   } catch (err) {
     return fail(res, err.message || 'Failed to approve completion', 500);
@@ -550,6 +658,20 @@ router.patch('/admin/memberships/:id/status', verifyJWT, authorizeRoles('admin')
       userIds: [mem.customerId],
       roles: ['admin', 'service_sup'],
     });
+    notify({
+      userId: mem.customerId,
+      title: `Membership Status: ${mem.status}`,
+      body: `Your membership ${mem.membershipId} is now ${mem.status}.${mem.statusReason ? ` Note: ${mem.statusReason}` : ''}`,
+      category: 'membership',
+      subCategory: 'membership_status_changed',
+      priority: 'high',
+      isCritical: ['Suspended', 'Cancelled'].includes(mem.status),
+      eventKey: 'membership.status_changed',
+      link: '/account/memberships',
+      mobileScreen: 'Memberships',
+      entityType: 'membership',
+      entityId: mem._id,
+    }).catch(() => {});
     return ok(res, 'Membership status updated', mem);
   } catch (err) {
     return fail(res, err.message || 'Failed to update membership status', 500);

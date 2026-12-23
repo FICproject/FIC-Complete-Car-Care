@@ -16,6 +16,7 @@ import {
   validateUploadedPolicyDoc,
 } from '../utils/policyPdf.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import { notify } from '../services/notificationService.js';
 
 const router = express.Router();
 
@@ -122,6 +123,20 @@ router.post('/public/insurance-apply', async (req, res) => {
       status: 'new',
     });
 
+    notify({
+      targetRole: 'insurance_sup',
+      title: `New Insurance Request (${lead.leadCode})`,
+      body: `${lead.customerName || 'Customer'} applied for insurance (${lead.vehicleRegNo || 'vehicle'}).`,
+      category: 'insurance',
+      subCategory: 'lead_created',
+      priority: 'high',
+      eventKey: 'insurance.public_applied',
+      link: '/admin-portal/insurance',
+      mobileScreen: 'Leads',
+      entityType: 'insurance',
+      entityId: lead._id,
+    }).catch(() => {});
+
     return ok(res, 'Insurance application submitted', lead, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -172,6 +187,20 @@ router.post('/public/insurance-applications', async (req, res) => {
       referralCode: referralCode || '',
       status: 'new',
     });
+
+    notify({
+      targetRole: 'insurance_sup',
+      title: `New Policy Application (${application.applicationCode})`,
+      body: `${customerName} applied for ${policy.planName || policy.model || 'insurance'} (${vehicleRegNo}).`,
+      category: 'insurance',
+      subCategory: 'application_created',
+      priority: 'high',
+      eventKey: 'insurance.application_created',
+      link: '/admin-portal/insurance',
+      mobileScreen: 'Leads',
+      entityType: 'insurance_application',
+      entityId: application._id,
+    }).catch(() => {});
 
     return ok(res, 'Insurance application submitted successfully', application, 201);
   } catch (err) {
@@ -371,6 +400,49 @@ router.post('/insurance/leads', async (req, res) => {
       userIds: [lead.customerId, lead.referredBy].filter(Boolean),
       roles: ['admin', 'insurance_sup'],
     });
+    if (lead.customerId) {
+      notify({
+        userId: lead.customerId,
+        title: `Insurance Request Submitted (${lead.leadCode})`,
+        body: `Your insurance request for ${lead.vehicleRegNo || 'your vehicle'} is assigned to our Insurance Desk.`,
+        category: 'insurance',
+        subCategory: 'lead_submitted',
+        priority: 'normal',
+        eventKey: 'insurance.lead_created_customer',
+        link: '/account/insurance',
+        mobileScreen: 'Insurance',
+        entityType: 'insurance',
+        entityId: lead._id,
+      }).catch(() => {});
+    }
+    notify({
+      targetRole: 'insurance_sup',
+      title: `New Insurance Lead (${lead.leadCode})`,
+      body: `${lead.customerName || 'Customer'} · ${lead.vehicleRegNo || ''} (${lead.policyType || 'Inquiry'}).`,
+      category: 'insurance',
+      subCategory: 'lead_created',
+      priority: 'high',
+      eventKey: 'insurance.lead_created',
+      link: '/admin-portal/insurance',
+      mobileScreen: 'Leads',
+      entityType: 'insurance',
+      entityId: lead._id,
+    }).catch(() => {});
+    if (lead.referredBy && lead.referrerRole === 'technician') {
+      notify({
+        userId: lead.referredBy,
+        title: `Referral Logged (${lead.leadCode})`,
+        body: `Your insurance referral for ${lead.vehicleRegNo || 'a vehicle'} is locked at ₹${lockedRewardAmount || 0} upon policy issuance.`,
+        category: 'referral',
+        subCategory: 'referral_created',
+        priority: 'normal',
+        eventKey: 'referral.lead_created',
+        link: '/technician-portal/referrals',
+        mobileScreen: 'Referrals',
+        entityType: 'insurance',
+        entityId: lead._id,
+      }).catch(() => {});
+    }
     return ok(
       res,
       req.user.role === 'technician'
@@ -499,6 +571,82 @@ router.put('/insurance/leads/:id', authorizeRoles('insurance_sup', 'admin'), asy
       userIds: [lead.customerId, lead.referredBy?._id || lead.referredBy].filter(Boolean),
       roles: ['admin', 'insurance_sup'],
     });
+    if (lead.customerId) {
+      if (lead.status === 'policy_issued' && prevStatus !== 'policy_issued') {
+        notify({
+          userId: lead.customerId,
+          title: `Policy Issued (${lead.leadCode})`,
+          body: `Your insurance policy for ${lead.vehicleRegNo || 'your vehicle'} has been issued.`,
+          category: 'insurance',
+          subCategory: 'policy_issued',
+          priority: 'high',
+          eventKey: 'insurance.policy_issued',
+          link: '/account/insurance',
+          mobileScreen: 'Insurance',
+          entityType: 'insurance',
+          entityId: lead._id,
+        }).catch(() => {});
+      } else if (lead.status === 'quote_shared' || (lead.quotedPremium > 0 && prevStatus !== lead.status)) {
+        notify({
+          userId: lead.customerId,
+          title: `Insurance Quote Ready (${lead.leadCode})`,
+          body: `Your quote of ₹${Number(lead.quotedPremium || 0).toLocaleString('en-IN')} is ready for ${lead.vehicleRegNo || 'your vehicle'}.`,
+          category: 'insurance',
+          subCategory: 'quote_shared',
+          priority: 'high',
+          eventKey: 'insurance.quote_shared',
+          link: '/account/insurance',
+          mobileScreen: 'Insurance',
+          entityType: 'insurance',
+          entityId: lead._id,
+        }).catch(() => {});
+      } else if (lead.status === 'rejected' && prevStatus !== 'rejected') {
+        notify({
+          userId: lead.customerId,
+          title: `Insurance Request Update (${lead.leadCode})`,
+          body: `Your insurance request for ${lead.vehicleRegNo || 'your vehicle'} could not be approved.`,
+          category: 'insurance',
+          subCategory: 'lead_rejected',
+          priority: 'high',
+          eventKey: 'insurance.rejected',
+          link: '/account/insurance',
+          mobileScreen: 'Insurance',
+          entityType: 'insurance',
+          entityId: lead._id,
+        }).catch(() => {});
+      }
+    }
+    if (prevStatus !== 'policy_issued' && lead.status === 'policy_issued') {
+      if (lead.referrerRole === 'technician' && lead.referredBy?._id && lead.lockedRewardAmount > 0) {
+        notify({
+          userId: lead.referredBy._id,
+          franchiseId: lead.referredBy.franchiseId || null,
+          title: `Referral Reward Earned (${lead.leadCode})`,
+          body: `Policy issued! ₹${Number(lead.lockedRewardAmount).toLocaleString('en-IN')} is queued for payout.`,
+          category: 'referral',
+          subCategory: 'reward_earned',
+          priority: 'high',
+          eventKey: 'referral.reward_earned',
+          link: '/technician-portal/referrals',
+          mobileScreen: 'Referrals',
+          entityType: 'insurance',
+          entityId: lead._id,
+        }).catch(() => {});
+      }
+      notify({
+        targetRole: 'admin',
+        title: `Policy Issued (${lead.leadCode})`,
+        body: `Insurance policy issued for ${lead.vehicleRegNo || lead.customerName || 'customer'}.`,
+        category: 'insurance',
+        subCategory: 'policy_issued_admin',
+        priority: 'normal',
+        eventKey: 'insurance.policy_issued_admin',
+        link: '/admin-portal/insurance',
+        mobileScreen: 'Insurance',
+        entityType: 'insurance',
+        entityId: lead._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Insurance lead updated', serialized);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -586,6 +734,34 @@ router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, 
       userIds: [lead.customerId, lead.referredBy].filter(Boolean),
       roles: ['admin', 'insurance_sup'],
     });
+    if (lead.customerId) {
+      notify({
+        userId: lead.customerId,
+        title: `Insurance Payment Confirmed (${lead.leadCode})`,
+        body: `₹${payableAmount.toLocaleString('en-IN')} received (${txnId}). Your policy copy will be uploaded shortly.`,
+        category: 'payment',
+        subCategory: 'insurance_paid',
+        priority: 'high',
+        eventKey: 'insurance.payment_completed',
+        link: '/account/insurance',
+        mobileScreen: 'Insurance',
+        entityType: 'insurance',
+        entityId: lead._id,
+      }).catch(() => {});
+    }
+    notify({
+      targetRole: 'insurance_sup',
+      title: `Action Needed: Upload Policy (${lead.leadCode})`,
+      body: `Customer paid ₹${payableAmount.toLocaleString('en-IN')} for ${lead.vehicleRegNo || lead.customerName}. Upload the issued policy PDF.`,
+      category: 'insurance',
+      subCategory: 'upload_policy_needed',
+      priority: 'urgent',
+      eventKey: 'insurance.upload_policy_needed',
+      link: '/admin-portal/insurance',
+      mobileScreen: 'Leads',
+      entityType: 'insurance',
+      entityId: lead._id,
+    }).catch(() => {});
     return ok(
       res,
       `Payment of ₹${payableAmount.toLocaleString('en-IN')} completed. Your Insurance Supervisor will now upload your policy document.`,
@@ -668,6 +844,52 @@ router.post('/insurance/leads/:id/document', authorizeRoles('insurance_sup', 'ad
       userIds: [lead.customerId, lead.referredBy?._id || lead.referredBy].filter(Boolean),
       roles: ['admin', 'insurance_sup'],
     });
+    if (lead.customerId) {
+      notify({
+        userId: lead.customerId,
+        title: `Policy Document Ready (${lead.leadCode})`,
+        body: `Your car insurance policy PDF for ${lead.vehicleRegNo || 'your vehicle'} is ready to download.`,
+        category: 'insurance',
+        subCategory: 'policy_document_ready',
+        priority: 'high',
+        eventKey: 'insurance.document_ready',
+        link: '/account/insurance',
+        mobileScreen: 'Insurance',
+        entityType: 'insurance',
+        entityId: lead._id,
+      }).catch(() => {});
+    }
+    if (prevStatus !== 'policy_issued' && lead.status === 'policy_issued') {
+      if (lead.referrerRole === 'technician' && lead.referredBy?._id && lead.lockedRewardAmount > 0) {
+        notify({
+          userId: lead.referredBy._id,
+          franchiseId: lead.referredBy.franchiseId || null,
+          title: `Referral Reward Earned (${lead.leadCode})`,
+          body: `Policy issued! ₹${Number(lead.lockedRewardAmount).toLocaleString('en-IN')} is queued for payout.`,
+          category: 'referral',
+          subCategory: 'reward_earned',
+          priority: 'high',
+          eventKey: 'referral.reward_earned',
+          link: '/technician-portal/referrals',
+          mobileScreen: 'Referrals',
+          entityType: 'insurance',
+          entityId: lead._id,
+        }).catch(() => {});
+      }
+      notify({
+        targetRole: 'admin',
+        title: `Policy Issued (${lead.leadCode})`,
+        body: `Policy PDF uploaded for ${lead.vehicleRegNo || lead.customerName || 'customer'}.`,
+        category: 'insurance',
+        subCategory: 'policy_issued_admin',
+        priority: 'normal',
+        eventKey: 'insurance.policy_issued_admin',
+        link: '/admin-portal/insurance',
+        mobileScreen: 'Insurance',
+        entityType: 'insurance',
+        entityId: lead._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Policy document uploaded and available for customer download', serialized);
   } catch (err) {
     return fail(res, err.message, 500);

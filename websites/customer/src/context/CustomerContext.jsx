@@ -322,6 +322,28 @@ export function CustomerProvider({ children }) {
 
     const unsubEvents = realtimeClient.subscribe((msg) => {
       const ev = msg?.event;
+      if (ev === 'notification:created' && msg?.data?._id) {
+        const mapped = mapBackendNotification(msg.data);
+        setNotifications((prev) => (prev.some((n) => n.id === mapped.id) ? prev : [mapped, ...prev]));
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          document.visibilityState === 'hidden' &&
+          window.Notification.permission === 'granted'
+        ) {
+          try {
+            new window.Notification(mapped.title, { body: mapped.message || '', tag: String(mapped.id) });
+          } catch {
+            // ignore unsupported Notification constructor
+          }
+        }
+      } else if (ev === 'notification:updated' && msg?.data?._id) {
+        if (msg.data.dismissed) {
+          setNotifications((prev) => prev.filter((n) => n.id !== msg.data._id));
+        } else if (msg.data.isRead) {
+          setNotifications((prev) => prev.map((n) => (n.id === msg.data._id ? { ...n, read: true } : n)));
+        }
+      }
       if (EVENT_GROUPS.customerPublic.includes(ev)) {
         refreshPublicCatalog();
       } else if (EVENT_GROUPS.customerPrivate.includes(ev)) {

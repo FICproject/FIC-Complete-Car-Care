@@ -4247,12 +4247,188 @@ offlineHandler.patch('/store/orders/:id', authorizeRoles('admin', 'service_sup')
 });
 
 // ================= NOTIFICATIONS WORKFLOW (OFFLINE DEMO) =================
+const offlineNotificationPrefs = new Map();
+const offlineDeviceTokens = new Map();
+
+const OFFLINE_DEFAULT_PREFS = {
+  pushEnabled: true,
+  inAppEnabled: true,
+  soundEnabled: true,
+  quietHoursStart: '',
+  quietHoursEnd: '',
+  categories: {
+    booking: true,
+    service: true,
+    emergency: true,
+    payment: true,
+    payout: true,
+    insurance: true,
+    referral: true,
+    membership: true,
+    store: true,
+    approval: true,
+    kyc: true,
+    report: true,
+    security: true,
+    system: true,
+    notice: true,
+  },
+};
+
 function notifMatchesRole(targetRole, userRole) {
-  if (!targetRole || targetRole === 'all') return true;
+  if (!targetRole) return false;
+  if (targetRole === 'all') return true;
   if (targetRole === userRole) return true;
   if (targetRole === 'all_supervisors' && (userRole === 'service_sup' || userRole === 'insurance_sup')) return true;
   return false;
 }
+
+function getVisibleOfflineNotifications(userId, role) {
+  return (state.notifications || [])
+    .filter((n) => {
+      if ((n.dismissedBy || []).includes(userId)) return false;
+      if (n.userId) return String(n.userId) === userId;
+      return notifMatchesRole(n.targetRole, role);
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .map((n) => ({
+      ...n,
+      isRead: (n.readBy || []).includes(userId),
+    }));
+}
+
+function emitOfflineReadSync(userId) {
+  const unreadCount = getVisibleOfflineNotifications(userId, '').filter((n) => !n.isRead).length;
+  emitRealtimeEvent({
+    event: 'notification:updated',
+    data: { unreadCount, userId },
+    userIds: [userId],
+  });
+  return unreadCount;
+}
+
+offlineHandler.get(
+  '/notifications/unread-count',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = getOfflineUserId(req.user);
+    const items = getVisibleOfflineNotifications(userId, req.user.role);
+    const unreadCount = items.filter((n) => !n.isRead).length;
+    return ok(res, 'Unread notification count fetched', { unreadCount });
+  }
+);
+
+offlineHandler.get(
+  '/notifications/preferences',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = getOfflineUserId(req.user);
+    const prefs = offlineNotificationPrefs.get(userId) || OFFLINE_DEFAULT_PREFS;
+    return ok(res, 'Notification preferences fetched', prefs);
+  }
+);
+
+offlineHandler.put(
+  '/notifications/preferences',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = getOfflineUserId(req.user);
+    const current = offlineNotificationPrefs.get(userId) || { ...OFFLINE_DEFAULT_PREFS, categories: { ...OFFLINE_DEFAULT_PREFS.categories } };
+    const body = req.body || {};
+    const next = {
+      pushEnabled: body.pushEnabled !== undefined ? Boolean(body.pushEnabled) : current.pushEnabled,
+      inAppEnabled: body.inAppEnabled !== undefined ? Boolean(body.inAppEnabled) : current.inAppEnabled,
+      soundEnabled: body.soundEnabled !== undefined ? Boolean(body.soundEnabled) : current.soundEnabled,
+      quietHoursStart: typeof body.quietHoursStart === 'string' ? body.quietHoursStart.slice(0, 5) : current.quietHoursStart,
+      quietHoursEnd: typeof body.quietHoursEnd === 'string' ? body.quietHoursEnd.slice(0, 5) : current.quietHoursEnd,
+      categories: { ...current.categories },
+    };
+    if (body.categories && typeof body.categories === 'object') {
+      for (const [k, v] of Object.entries(body.categories)) {
+        if (k in next.categories) next.categories[k] = Boolean(v);
+      }
+    }
+    offlineNotificationPrefs.set(userId, next);
+    return ok(res, 'Notification preferences updated', next);
+  }
+);
+
+offlineHandler.post(
+  '/notifications/device-token',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = getOfflineUserId(req.user);
+    const token = String(req.body?.token || '').trim();
+    if (!token || token.length < 8) {
+      return fail(res, 'Valid device token is required', 400);
+    }
+    const existing = offlineDeviceTokens.get(userId) || [];
+    const filtered = existing.filter((d) => d.token !== token);
+    filtered.push({
+      token,
+      platform: String(req.body?.platform || 'android').slice(0, 20),
+      appId: String(req.body?.appId || '').slice(0, 80),
+      updatedAt: new Date().toISOString(),
+    });
+    offlineDeviceTokens.set(userId, filtered);
+    return ok(res, 'Device token registered', { count: filtered.length, registered: true });
+  }
+);
+
+offlineHandler.delete(
+  '/notifications/device-token',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = getOfflineUserId(req.user);
+    const token = String(req.body?.token || req.query?.token || '').trim();
+    if (token) {
+      const existing = offlineDeviceTokens.get(userId) || [];
+      offlineDeviceTokens.set(userId, existing.filter((d) => d.token !== token));
+    } else {
+      offlineDeviceTokens.delete(userId);
+    }
+    return ok(res, 'Device token removed', { removed: true });
+  }
+);
+
+offlineHandler.post(
+  '/notifications/test-push',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  (req, res) => {
+    const userId = getOfflineUserId(req.user);
+    const role = req.user.role;
+    const notif = {
+      _id: `notif-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+      userId,
+      targetRole: null,
+      senderName: 'FIC Notification Test',
+      senderRole: 'system',
+      category: 'system',
+      subCategory: 'test_push',
+      priority: 'high',
+      isCritical: false,
+      title: 'Notification Check Successful',
+      body: 'Live notifications are connected and delivering to your active session.',
+      actionPath: role === 'customer' ? '/account' : '/',
+      mobileScreen: 'Notifications',
+      eventKey: 'system.test_push',
+      readBy: [],
+      dismissedBy: [],
+      createdAt: new Date().toISOString(),
+    };
+    if (!Array.isArray(state.notifications)) state.notifications = [];
+    state.notifications.unshift(notif);
+    emitRealtimeEvent({
+      event: 'notification:created',
+      data: notif,
+      userIds: [userId],
+    });
+    return ok(res, 'Test notification dispatched', {
+      notification: { ...notif, isRead: false },
+      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+    });
+  }
+);
 
 offlineHandler.get(
   '/notifications',
@@ -4260,18 +4436,20 @@ offlineHandler.get(
   (req, res) => {
     const userId = getOfflineUserId(req.user);
     const role = req.user.role;
-    const items = (state.notifications || [])
+    const categoryFilter = String(req.query?.category || '').trim().toLowerCase();
+    const unreadOnly = String(req.query?.unreadOnly || '').toLowerCase() === 'true';
+    const limit = Math.max(1, Math.min(200, Number(req.query?.limit) || 100));
+    const allItems = getVisibleOfflineNotifications(userId, role);
+    const unreadCount = allItems.filter((n) => !n.isRead).length;
+    const items = allItems
       .filter((n) => {
-        if ((n.dismissedBy || []).includes(userId)) return false;
-        if (n.userId) return String(n.userId) === userId;
-        return notifMatchesRole(n.targetRole, role);
+        if (categoryFilter && categoryFilter !== 'all' && String(n.category || '').toLowerCase() !== categoryFilter) {
+          return false;
+        }
+        if (unreadOnly && n.isRead) return false;
+        return true;
       })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .map((n) => ({
-        ...n,
-        isRead: (n.readBy || []).includes(userId),
-      }));
-    const unreadCount = items.filter((n) => !n.isRead).length;
+      .slice(0, limit);
     return ok(res, 'Notifications fetched', { items, unreadCount });
   }
 );
@@ -4284,6 +4462,7 @@ offlineHandler.post(
       title = '',
       body = '',
       targetRole = 'all_supervisors',
+      userId = null,
       priority = 'normal',
       category = 'notice',
       actionPath = '',
@@ -4294,28 +4473,35 @@ offlineHandler.post(
       return fail(res, 'Please enter both a short title and a message.', 400);
     }
     const uid = getOfflineUserId(req.user);
+    const cleanUserId = userId ? String(userId).trim() : null;
     const created = {
-      _id: `notif-${Date.now()}`,
-      targetRole,
+      _id: `notif-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+      userId: cleanUserId,
+      targetRole: cleanUserId ? null : targetRole,
       senderName: req.user.name || 'Supervisor',
       senderRole: req.user.role,
       category,
       priority,
+      isCritical: priority === 'urgent',
       title: cleanTitle,
       body: cleanBody,
       actionPath: String(actionPath || '').trim().slice(0, 160),
-      readBy: [uid],
+      readBy: cleanUserId ? [] : [uid],
       dismissedBy: [],
       createdAt: new Date().toISOString(),
     };
     state.notifications.unshift(created);
-    const targetRoles =
-      targetRole === 'all'
-        ? ['admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer']
-        : targetRole === 'all_supervisors'
-        ? ['service_sup', 'insurance_sup']
-        : [targetRole];
-    emitRealtimeEvent({ event: 'notification:created', data: created, roles: targetRoles });
+    if (cleanUserId) {
+      emitRealtimeEvent({ event: 'notification:created', data: created, userIds: [cleanUserId] });
+    } else {
+      const targetRoles =
+        targetRole === 'all'
+          ? ['admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer']
+          : targetRole === 'all_supervisors'
+          ? ['service_sup', 'insurance_sup']
+          : [targetRole];
+      emitRealtimeEvent({ event: 'notification:created', data: created, roles: targetRoles });
+    }
     return ok(res, 'Notification sent successfully', created, 201);
   }
 );
@@ -4333,7 +4519,12 @@ offlineHandler.patch(
         if (!n.readBy.includes(userId)) n.readBy.push(userId);
       }
     }
-    return ok(res, 'All notifications marked as read', { updated: true });
+    emitRealtimeEvent({
+      event: 'notification:updated',
+      data: { unreadCount: 0, userId },
+      userIds: [userId],
+    });
+    return ok(res, 'All notifications marked as read', { updated: true, unreadCount: 0 });
   }
 );
 
@@ -4342,12 +4533,20 @@ offlineHandler.patch(
   authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
   (req, res) => {
     const userId = getOfflineUserId(req.user);
+    const role = req.user.role;
     const n = (state.notifications || []).find((x) => x._id === req.params.id);
-    if (!n) return ok(res, 'Notification acknowledged', { _id: req.params.id, isRead: true });
-    if (n.userId && String(n.userId) !== userId) return fail(res, 'Access denied', 403);
+    if (!n) return fail(res, 'Notification not found', 404);
+    const allowed = n.userId ? String(n.userId) === userId : notifMatchesRole(n.targetRole, role);
+    if (!allowed) return fail(res, 'Access denied', 403);
     if (!Array.isArray(n.readBy)) n.readBy = [];
     if (!n.readBy.includes(userId)) n.readBy.push(userId);
-    return ok(res, 'Notification marked as read', { _id: n._id, isRead: true });
+    const unreadCount = getVisibleOfflineNotifications(userId, role).filter((x) => !x.isRead).length;
+    emitRealtimeEvent({
+      event: 'notification:updated',
+      data: { _id: n._id, isRead: true, unreadCount, userId },
+      userIds: [userId],
+    });
+    return ok(res, 'Notification marked as read', { _id: n._id, isRead: true, unreadCount });
   }
 );
 
@@ -4356,13 +4555,20 @@ offlineHandler.delete(
   authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
   (req, res) => {
     const userId = getOfflineUserId(req.user);
+    const role = req.user.role;
     const n = (state.notifications || []).find((x) => x._id === req.params.id);
-    if (n) {
-      if (n.userId && String(n.userId) !== userId) return fail(res, 'Access denied', 403);
-      if (!Array.isArray(n.dismissedBy)) n.dismissedBy = [];
-      if (!n.dismissedBy.includes(userId)) n.dismissedBy.push(userId);
-    }
-    return ok(res, 'Notification dismissed', { _id: req.params.id, dismissed: true });
+    if (!n) return fail(res, 'Notification not found', 404);
+    const allowed = n.userId ? String(n.userId) === userId : notifMatchesRole(n.targetRole, role);
+    if (!allowed) return fail(res, 'Access denied', 403);
+    if (!Array.isArray(n.dismissedBy)) n.dismissedBy = [];
+    if (!n.dismissedBy.includes(userId)) n.dismissedBy.push(userId);
+    const unreadCount = getVisibleOfflineNotifications(userId, role).filter((x) => !x.isRead).length;
+    emitRealtimeEvent({
+      event: 'notification:updated',
+      data: { _id: n._id, dismissed: true, unreadCount, userId },
+      userIds: [userId],
+    });
+    return ok(res, 'Notification dismissed', { _id: req.params.id, dismissed: true, unreadCount });
   }
 );
 

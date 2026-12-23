@@ -13,11 +13,10 @@ import { DailySupervisorReport } from '../models/DailySupervisorReport.js';
 import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { PlatformSettings } from '../models/PlatformSettings.js';
 import { User } from '../models/User.js';
-import { Notification } from '../models/SupportAndAudit.js';
 import { ReferralRewardLedger } from '../models/ReferralRewardLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
-import { dispatchPushToTargets } from '../utils/pushService.js';
+import { notify } from '../services/notificationService.js';
 import { sanitizeCompletionLocation, sanitizeCompletionPhotos, sanitizeCompletionPhoto } from '../utils/completionUpload.js';
 
 const router = express.Router();
@@ -497,27 +496,49 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
     });
 
     if (fr?.ownerId) {
-      await Notification.create({
+      notify({
         userId: fr.ownerId,
-        targetRole: 'franchise_owner',
+        franchiseId: booking.franchiseId || null,
         title: `New Confirmed Booking (${booking.bookingCode})`,
         body: `${booking.serviceName || 'Car Service'} on ${booking.scheduledDate || 'scheduled date'}. Advance ₹${booking.advancePaid} verified.`,
-        type: 'booking_update',
-      }).catch(() => {});
-      dispatchPushToTargets({
-        userId: fr.ownerId,
-        title: `New Confirmed Booking (${booking.bookingCode})`,
-        body: `${booking.serviceName || 'Car Service'} on ${booking.scheduledDate || 'scheduled date'}. Advance ₹${booking.advancePaid} verified.`,
-        category: 'service',
+        category: 'booking',
+        subCategory: 'booking_confirmed_franchise',
         priority: 'high',
+        eventKey: 'booking.advance_paid_franchise',
+        link: '/franchise-portal/bookings',
+        mobileScreen: 'Bookings',
+        entityType: 'booking',
+        entityId: booking._id,
       }).catch(() => {});
-      emitRealtimeEvent({
-        event: 'notification:created',
-        data: { title: `New Confirmed Booking (${booking.bookingCode})`, bookingId: String(booking._id) },
-        userIds: [fr.ownerId],
-        franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
-      });
     }
+    notify({
+      userId: booking.customerId,
+      franchiseId: booking.franchiseId || null,
+      title: `Advance Paid (${booking.bookingCode})`,
+      body: `₹${payment.amount} received (Ref: ${payment.providerRef}). Your booking is confirmed.`,
+      category: 'payment',
+      subCategory: 'advance_paid',
+      priority: 'high',
+      eventKey: 'booking.advance_paid_customer',
+      link: '/account/bookings',
+      mobileScreen: 'BookingDetail',
+      entityType: 'booking',
+      entityId: booking._id,
+    }).catch(() => {});
+    notify({
+      targetRole: 'service_sup',
+      franchiseId: booking.franchiseId || null,
+      title: `Booking Confirmed (${booking.bookingCode})`,
+      body: `${booking.serviceName || 'Car Service'} confirmed with advance ₹${booking.advancePaid}.`,
+      category: 'booking',
+      subCategory: 'booking_confirmed_ops',
+      priority: 'normal',
+      eventKey: 'booking.advance_paid_ops',
+      link: '/admin-portal/bookings',
+      mobileScreen: 'Bookings',
+      entityType: 'booking',
+      entityId: booking._id,
+    }).catch(() => {});
 
     return ok(res, 'Advance payment verified and booking confirmed', {
       booking,
@@ -603,6 +624,36 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
       franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
       roles: ['admin', 'service_sup'],
     });
+    notify({
+      userId: booking.customerId,
+      franchiseId: booking.franchiseId || null,
+      title: `Final Payment Received (${booking.bookingCode})`,
+      body: `Balance payment of ₹${remaining.toLocaleString('en-IN')} verified. Thank you for choosing FIC CCCP.`,
+      category: 'payment',
+      subCategory: 'balance_paid',
+      priority: 'high',
+      eventKey: 'booking.balance_paid_customer',
+      link: '/account/bookings',
+      mobileScreen: 'BookingDetail',
+      entityType: 'booking',
+      entityId: booking._id,
+    }).catch(() => {});
+    if (fr?.ownerId) {
+      notify({
+        userId: fr.ownerId,
+        franchiseId: booking.franchiseId || null,
+        title: `Balance Paid (${booking.bookingCode})`,
+        body: `Customer settled remaining ₹${remaining.toLocaleString('en-IN')}. Ready for vehicle handover.`,
+        category: 'payment',
+        subCategory: 'balance_paid_franchise',
+        priority: 'high',
+        eventKey: 'booking.balance_paid_franchise',
+        link: '/franchise-portal/bookings',
+        mobileScreen: 'Bookings',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
 
     return ok(res, 'Final balance payment verified', {
       booking,
@@ -761,19 +812,19 @@ router.patch('/bookings/:id/franchise-accept', authorizeRoles('franchise_owner',
 
     const custId = booking.customerId?._id || booking.customerId;
     if (custId) {
-      await Notification.create({
+      notify({
         userId: custId,
-        targetRole: 'customer',
+        franchiseId: booking.franchiseId?._id || null,
         title: `Booking Confirmed (${booking.bookingCode})`,
         body: `${booking.franchiseId?.garageName || 'Your service center'} accepted your ${booking.serviceName || 'car service'} booking.`,
-        type: 'booking_update',
-      }).catch(() => {});
-      dispatchPushToTargets({
-        userId: custId,
-        title: `Booking Confirmed (${booking.bookingCode})`,
-        body: `${booking.franchiseId?.garageName || 'Your service center'} accepted your ${booking.serviceName || 'car service'} booking.`,
-        category: 'service',
+        category: 'booking',
+        subCategory: 'franchise_accepted',
         priority: 'high',
+        eventKey: 'booking.franchise_accepted',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
       }).catch(() => {});
     }
     const frIds = booking.franchiseId?._id ? [booking.franchiseId._id] : [];
@@ -829,19 +880,20 @@ router.patch('/bookings/:id/reject', authorizeRoles('franchise_owner', 'admin'),
 
     const custId = booking.customerId?._id || booking.customerId;
     if (custId) {
-      await Notification.create({
+      notify({
         userId: custId,
-        targetRole: 'customer',
+        franchiseId: booking.franchiseId?._id || null,
         title: `Booking Declined (${booking.bookingCode})`,
         body: `${booking.franchiseId?.garageName || 'Service center'} declined your booking. Reason: ${reason}`,
-        type: 'booking_update',
-      }).catch(() => {});
-      dispatchPushToTargets({
-        userId: custId,
-        title: `Booking Declined (${booking.bookingCode})`,
-        body: `${booking.franchiseId?.garageName || 'Service center'} declined your booking. Reason: ${reason}`,
-        category: 'alert',
-        priority: 'high',
+        category: 'booking',
+        subCategory: 'franchise_declined',
+        priority: 'urgent',
+        isCritical: true,
+        eventKey: 'booking.franchise_rejected',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
       }).catch(() => {});
     }
     const frIds = booking.franchiseId?._id ? [booking.franchiseId._id] : [];
@@ -907,31 +959,53 @@ router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', 'admin'),
       .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
       .populate('assignedTechId', 'name phone email employeeCode');
 
-    const notifDocs = [
-      {
-        userId: tech._id,
-        title: `${isReassignment ? 'Reassigned Job' : 'New Job Assigned'} (${booking.bookingCode})`,
-        body: `${booking.serviceName || 'Car Service'} scheduled for ${booking.scheduledDate || 'today'}.`,
-        type: 'booking_update',
-      },
-    ];
+    const frIdForNotif = booking.franchiseId?._id || existing.franchiseId || null;
+    notify({
+      userId: tech._id,
+      franchiseId: frIdForNotif,
+      title: `${isReassignment ? 'Reassigned Job' : 'New Job Assigned'} (${booking.bookingCode})`,
+      body: `${booking.serviceName || 'Car Service'} scheduled for ${booking.scheduledDate || 'today'}.`,
+      category: 'service',
+      subCategory: isReassignment ? 'job_reassigned' : 'job_assigned',
+      priority: 'urgent',
+      eventKey: isReassignment ? 'booking.tech_reassigned' : 'booking.tech_assigned',
+      link: '/technician-portal/jobs',
+      mobileScreen: 'Jobs',
+      entityType: 'booking',
+      entityId: booking._id,
+    }).catch(() => {});
     if (booking.customerId?._id || booking.customerId) {
-      notifDocs.push({
+      notify({
         userId: booking.customerId._id || booking.customerId,
+        franchiseId: frIdForNotif,
         title: `Technician Assigned (${booking.bookingCode})`,
         body: `${tech.name} has been assigned to your ${booking.serviceName || 'service'} booking.`,
-        type: 'booking_update',
-      });
+        category: 'booking',
+        subCategory: 'technician_assigned',
+        priority: 'high',
+        eventKey: 'booking.customer_tech_assigned',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
     }
     if (isReassignment && previousTechId) {
-      notifDocs.push({
+      notify({
         userId: previousTechId,
+        franchiseId: frIdForNotif,
         title: `Job Reassigned (${booking.bookingCode})`,
         body: `Booking ${booking.bookingCode} has been reassigned to another technician.`,
-        type: 'booking_update',
-      });
+        category: 'service',
+        subCategory: 'job_unassigned',
+        priority: 'high',
+        eventKey: 'booking.tech_unassigned',
+        link: '/technician-portal/jobs',
+        mobileScreen: 'Jobs',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
     }
-    await Notification.insertMany(notifDocs).catch(() => {});
 
     const baseRecipients = [
       booking.customerId?._id || booking.customerId,
@@ -1006,19 +1080,21 @@ router.patch('/bookings/:id/accept', authorizeRoles('technician'), async (req, r
       franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
       roles: ['admin', 'service_sup'],
     });
-    await Notification.create({
-      userId: booking.customerId?._id || booking.customerId,
-      title: `Job Accepted (${booking.bookingCode})`,
-      body: `${req.user.name || 'Your technician'} accepted your service booking.`,
-      type: 'booking_update',
-    }).catch(() => {});
-    if (booking.customerId) {
-      dispatchPushToTargets({
-        userId: booking.customerId?._id || booking.customerId,
+    const acceptedCustId = booking.customerId?._id || booking.customerId;
+    if (acceptedCustId) {
+      notify({
+        userId: acceptedCustId,
+        franchiseId: booking.franchiseId?._id || null,
         title: `Job Accepted (${booking.bookingCode})`,
         body: `${req.user.name || 'Your technician'} accepted your service booking.`,
-        category: 'service',
+        category: 'booking',
+        subCategory: 'tech_accepted',
         priority: 'high',
+        eventKey: 'booking.tech_accepted',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
       }).catch(() => {});
     }
 
@@ -1066,6 +1142,23 @@ router.patch('/bookings/:id/start', authorizeRoles('technician'), async (req, re
       franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
       roles: ['admin', 'service_sup'],
     });
+    const startedCustId = booking.customerId?._id || booking.customerId;
+    if (startedCustId) {
+      notify({
+        userId: startedCustId,
+        franchiseId: booking.franchiseId?._id || null,
+        title: `Service In Progress (${booking.bookingCode})`,
+        body: `${req.user.name || 'Technician'} has started work on your ${booking.serviceName || 'vehicle service'}.`,
+        category: 'service',
+        subCategory: 'job_started',
+        priority: 'high',
+        eventKey: 'booking.started',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Job started', booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1129,15 +1222,37 @@ router.patch('/bookings/:id/complete', authorizeRoles('technician'), async (req,
       .populate('franchiseId', 'garageName franchiseCode pincode address city latitude longitude')
       .populate('assignedTechId', 'name phone email employeeCode');
 
-    const notifTargets = [booking.customerId?._id || booking.customerId].filter(Boolean);
-    await Notification.insertMany(
-      notifTargets.map((uid) => ({
-        userId: uid,
+    const doneCustId = booking.customerId?._id || booking.customerId;
+    if (doneCustId) {
+      notify({
+        userId: doneCustId,
+        franchiseId: booking.franchiseId?._id || null,
         title: `Service Completed (${booking.bookingCode})`,
-        body: `${req.user.name || 'Technician'} has completed your vehicle service.`,
-        type: 'booking_update',
-      }))
-    ).catch(() => {});
+        body: `${req.user.name || 'Technician'} has completed your vehicle service. Final QC review is underway.`,
+        category: 'service',
+        subCategory: 'job_completed',
+        priority: 'high',
+        eventKey: 'booking.completed',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
+    notify({
+      targetRole: 'service_sup',
+      franchiseId: booking.franchiseId?._id || null,
+      title: `QC Review Needed (${booking.bookingCode})`,
+      body: `${req.user.name || 'Technician'} completed ${booking.serviceName || 'service'} (${booking.bookingCode}).`,
+      category: 'approval',
+      subCategory: 'qc_pending',
+      priority: 'high',
+      eventKey: 'booking.qc_pending',
+      link: '/admin-portal/bookings',
+      mobileScreen: 'QCQueue',
+      entityType: 'booking',
+      entityId: booking._id,
+    }).catch(() => {});
 
     emitRealtimeEvent({
       event: 'booking:updated',
@@ -1203,6 +1318,22 @@ router.post('/bookings/:id/estimates', authorizeRoles('technician'), async (req,
       franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
       roles: ['admin', 'service_sup'],
     });
+    if (booking.customerId) {
+      notify({
+        userId: booking.customerId,
+        franchiseId: booking.franchiseId || null,
+        title: 'Extra Work Estimate Awaiting Approval',
+        body: `Your technician submitted an additional estimate of ₹${totalAmount.toLocaleString('en-IN')}. Tap to approve or decline.`,
+        category: 'approval',
+        subCategory: 'estimate_pending',
+        priority: 'urgent',
+        eventKey: 'estimate.created',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Extra work estimate submitted to customer', estimate, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1230,6 +1361,22 @@ router.patch('/bookings/:id/estimates/:estId/decision', authorizeRoles('customer
       franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
       roles: ['admin', 'service_sup'],
     });
+    if (booking.assignedTechId) {
+      notify({
+        userId: booking.assignedTechId,
+        franchiseId: booking.franchiseId || null,
+        title: `Estimate ${customerDecision === 'approved' ? 'Approved' : 'Declined'}`,
+        body: `Customer ${customerDecision} your extra work estimate of ₹${Number(estimate.totalAmount || 0).toLocaleString('en-IN')}.`,
+        category: 'approval',
+        subCategory: `estimate_${customerDecision}`,
+        priority: 'high',
+        eventKey: `estimate.${customerDecision}`,
+        link: '/technician-portal/jobs',
+        mobileScreen: 'Jobs',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
     return ok(res, `Estimate ${customerDecision}`, estimate);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1308,6 +1455,20 @@ router.patch('/bookings/:id/submit-qc', authorizeRoles('technician'), async (req
       franchiseIds: booking.franchiseId?._id ? [booking.franchiseId._id] : [],
       roles: ['admin'],
     });
+    notify({
+      targetRole: 'service_sup',
+      franchiseId: booking.franchiseId?._id || null,
+      title: `QC Submitted (${booking.bookingCode})`,
+      body: `${req.user.name || 'Technician'} submitted completion evidence for QC review.`,
+      category: 'approval',
+      subCategory: 'qc_pending',
+      priority: 'high',
+      eventKey: 'booking.qc_submitted',
+      link: '/admin-portal/bookings',
+      mobileScreen: 'QCQueue',
+      entityType: 'booking',
+      entityId: booking._id,
+    }).catch(() => {});
     return ok(res, 'Submitted for Service Supervisor QC', booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1353,18 +1514,19 @@ router.patch('/bookings/:id/payout-status', authorizeRoles('franchise_owner', 'a
       roles: ['admin'],
     });
     if (status === 'paid') {
-      await Notification.create({
+      notify({
         userId: booking.assignedTechId,
-        title: `Payout Credited (${booking.bookingCode})`,
-        body: `₹${booking.techPayoutAmount.toLocaleString('en-IN')} has been paid for job ${booking.bookingCode}.`,
-        type: 'payout',
-      }).catch(() => {});
-      dispatchPushToTargets({
-        userId: booking.assignedTechId,
+        franchiseId: booking.franchiseId || null,
         title: `Payout Credited (${booking.bookingCode})`,
         body: `₹${booking.techPayoutAmount.toLocaleString('en-IN')} has been paid for job ${booking.bookingCode}.`,
         category: 'payout',
+        subCategory: 'tech_payout_paid',
         priority: 'high',
+        eventKey: 'payout.paid',
+        link: '/technician-portal/earnings',
+        mobileScreen: 'Earnings',
+        entityType: 'booking',
+        entityId: booking._id,
       }).catch(() => {});
     }
     return ok(res, `Technician payout marked as ${status}`, booking);
@@ -1469,6 +1631,59 @@ router.patch('/bookings/:id/qc-review', authorizeRoles('service_sup'), async (re
       franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
       roles: ['admin', 'service_sup'],
     });
+    if (decision === 'reject') {
+      if (booking.assignedTechId) {
+        notify({
+          userId: booking.assignedTechId,
+          franchiseId: booking.franchiseId || null,
+          title: `Rework Required (${booking.bookingCode})`,
+          body: `QC feedback: ${booking.serviceSupRemarks}`,
+          category: 'service',
+          subCategory: 'qc_rework',
+          priority: 'urgent',
+          isCritical: true,
+          eventKey: 'booking.qc_rejected',
+          link: '/technician-portal/jobs',
+          mobileScreen: 'Jobs',
+          entityType: 'booking',
+          entityId: booking._id,
+        }).catch(() => {});
+      }
+      if (booking.franchiseId) {
+        const fr = await Franchise.findById(booking.franchiseId).select('ownerId').lean().catch(() => null);
+        if (fr?.ownerId) {
+          notify({
+            userId: fr.ownerId,
+            franchiseId: booking.franchiseId,
+            title: `QC Rework Flagged (${booking.bookingCode})`,
+            body: `Supervisor requested rework: ${booking.serviceSupRemarks}`,
+            category: 'service',
+            subCategory: 'qc_rework',
+            priority: 'high',
+            eventKey: 'booking.qc_rejected_franchise',
+            link: '/franchise-portal/bookings',
+            mobileScreen: 'Bookings',
+            entityType: 'booking',
+            entityId: booking._id,
+          }).catch(() => {});
+        }
+      }
+    } else if (booking.customerId) {
+      notify({
+        userId: booking.customerId,
+        franchiseId: booking.franchiseId || null,
+        title: `Quality Check Passed (${booking.bookingCode})`,
+        body: `Your vehicle passed final QC inspection and is ready for handover.`,
+        category: 'service',
+        subCategory: 'qc_approved',
+        priority: 'high',
+        eventKey: 'booking.qc_approved',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
     return ok(res, `QC ${decision === 'reject' ? 'rejected for rework' : 'approved'}`, booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1523,6 +1738,22 @@ router.patch('/bookings/:id/deliver', authorizeRoles('franchise_owner'), async (
       franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
       roles: ['admin', 'service_sup'],
     });
+    if (booking.customerId) {
+      notify({
+        userId: booking.customerId,
+        franchiseId: booking.franchiseId || null,
+        title: `Vehicle Delivered (${booking.bookingCode})`,
+        body: `Your serviced vehicle has been handed over. Thank you for choosing FIC CCCP.`,
+        category: 'booking',
+        subCategory: 'delivered',
+        priority: 'high',
+        eventKey: 'booking.delivered',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Vehicle handed over & queued in 2-3 day holding window', booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1559,6 +1790,21 @@ router.post('/reports', authorizeRoles('service_sup'), async (req, res) => {
       data: { action: 'created', report },
       roles: ['admin', 'service_sup'],
     });
+    notify({
+      targetRole: 'admin',
+      franchiseId: report.franchiseId || null,
+      title: `Escalation Reported (${report.reportCode})`,
+      body: `${report.severity.toUpperCase()}: ${report.summary || report.category}`,
+      category: 'report',
+      subCategory: 'escalation_created',
+      priority: report.severity === 'critical' ? 'urgent' : 'high',
+      isCritical: report.severity === 'critical',
+      eventKey: 'report.escalation_created',
+      link: '/admin-portal/reports',
+      mobileScreen: 'Reports',
+      entityType: 'report',
+      entityId: report._id,
+    }).catch(() => {});
     return ok(res, 'Escalation reported to Main Admin', report, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1578,6 +1824,22 @@ router.patch('/reports/:id', authorizeRoles('admin'), async (req, res) => {
       data: { action: 'resolved', report: updated },
       roles: ['admin', 'service_sup'],
     });
+    if (updated?.submittedBy) {
+      notify({
+        userId: updated.submittedBy,
+        franchiseId: updated.franchiseId || null,
+        title: `Escalation ${updated.status || 'resolved'} (${updated.reportCode || ''})`,
+        body: adminDirective || 'Main Admin reviewed your escalation report.',
+        category: 'report',
+        subCategory: 'escalation_resolved',
+        priority: 'normal',
+        eventKey: 'report.escalation_resolved',
+        link: '/admin-portal/reports',
+        mobileScreen: 'Reports',
+        entityType: 'report',
+        entityId: updated._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Escalation resolved', updated);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1610,6 +1872,22 @@ router.patch('/bookings/:id/delay-update', authorizeRoles('service_sup'), async 
       franchiseIds: [booking.franchiseId].filter(Boolean),
       roles: ['admin', 'service_sup'],
     });
+    if (booking.customerId) {
+      notify({
+        userId: booking.customerId,
+        franchiseId: booking.franchiseId || null,
+        title: `Update on Booking ${booking.bookingCode}`,
+        body: supervisorReply || delayRemarks || `Delay reason updated: ${delayReasonCode || 'Service update'}.`,
+        category: 'booking',
+        subCategory: 'delay_update',
+        priority: 'high',
+        eventKey: 'booking.delay_updated',
+        link: '/account/bookings',
+        mobileScreen: 'BookingDetail',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Delay reason and customer update saved', booking);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1703,6 +1981,19 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
       data: { action: 'daily_report_created', report },
       roles: ['admin', 'service_sup'],
     });
+    notify({
+      targetRole: 'admin',
+      title: `Daily Service Report (${report.reportCode})`,
+      body: `Health: ${safeHealth.replace(/_/g, ' ')} · ${report.reportDate}${urgentAdminReview ? ' (Urgent review requested)' : ''}.`,
+      category: 'report',
+      subCategory: 'service_daily_report',
+      priority: urgentAdminReview ? 'urgent' : 'normal',
+      eventKey: 'report.service_daily_submitted',
+      link: '/admin-portal/reports',
+      mobileScreen: 'Reports',
+      entityType: 'report',
+      entityId: report._id,
+    }).catch(() => {});
     return ok(res, 'Daily work & revenue report submitted to Main Admin', report, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -1740,20 +2031,54 @@ router.patch('/bookings/:id/cancel', authorizeRoles('customer'), async (req, res
       roles: ['admin', 'service_sup'],
     });
     if (booking.assignedTechId) {
-      await Notification.create({
+      notify({
         userId: booking.assignedTechId,
+        franchiseId: booking.franchiseId || null,
         title: `Job Cancelled (${booking.bookingCode})`,
         body: `Booking ${booking.bookingCode} has been cancelled by the customer.`,
-        type: 'booking_update',
-      }).catch(() => {});
-      dispatchPushToTargets({
-        userId: booking.assignedTechId,
-        title: `Job Cancelled (${booking.bookingCode})`,
-        body: `Booking ${booking.bookingCode} has been cancelled by the customer.`,
-        category: 'alert',
+        category: 'booking',
+        subCategory: 'booking_cancelled',
         priority: 'high',
+        eventKey: 'booking.cancelled_tech',
+        link: '/technician-portal/jobs',
+        mobileScreen: 'Jobs',
+        entityType: 'booking',
+        entityId: booking._id,
       }).catch(() => {});
     }
+    if (booking.franchiseId) {
+      const fr = await Franchise.findById(booking.franchiseId).select('ownerId').lean().catch(() => null);
+      if (fr?.ownerId) {
+        notify({
+          userId: fr.ownerId,
+          franchiseId: booking.franchiseId,
+          title: `Booking Cancelled (${booking.bookingCode})`,
+          body: `Customer cancelled booking ${booking.bookingCode}. Reason: ${booking.cancellationReason}`,
+          category: 'booking',
+          subCategory: 'booking_cancelled',
+          priority: 'high',
+          eventKey: 'booking.cancelled_franchise',
+          link: '/franchise-portal/bookings',
+          mobileScreen: 'Bookings',
+          entityType: 'booking',
+          entityId: booking._id,
+        }).catch(() => {});
+      }
+    }
+    notify({
+      targetRole: 'service_sup',
+      franchiseId: booking.franchiseId || null,
+      title: `Booking Cancelled (${booking.bookingCode})`,
+      body: `Customer cancelled ${booking.bookingCode}: ${booking.cancellationReason}`,
+      category: 'booking',
+      subCategory: 'booking_cancelled_ops',
+      priority: 'normal',
+      eventKey: 'booking.cancelled_ops',
+      link: '/admin-portal/bookings',
+      mobileScreen: 'Bookings',
+      entityType: 'booking',
+      entityId: booking._id,
+    }).catch(() => {});
     return ok(res, 'Booking cancelled', booking);
   } catch (err) {
     return fail(res, err.message || 'Failed to cancel booking', 500);
@@ -1793,6 +2118,41 @@ router.patch('/bookings/:id/reschedule', authorizeRoles('customer'), async (req,
       franchiseIds: booking.franchiseId ? [booking.franchiseId] : [],
       roles: ['admin', 'service_sup'],
     });
+    if (booking.assignedTechId) {
+      notify({
+        userId: booking.assignedTechId,
+        franchiseId: booking.franchiseId || null,
+        title: `Booking Rescheduled (${booking.bookingCode})`,
+        body: `New slot: ${scheduledDate} at ${timeSlot}.`,
+        category: 'booking',
+        subCategory: 'booking_rescheduled',
+        priority: 'high',
+        eventKey: 'booking.rescheduled_tech',
+        link: '/technician-portal/jobs',
+        mobileScreen: 'Jobs',
+        entityType: 'booking',
+        entityId: booking._id,
+      }).catch(() => {});
+    }
+    if (booking.franchiseId) {
+      const fr = await Franchise.findById(booking.franchiseId).select('ownerId').lean().catch(() => null);
+      if (fr?.ownerId) {
+        notify({
+          userId: fr.ownerId,
+          franchiseId: booking.franchiseId,
+          title: `Booking Rescheduled (${booking.bookingCode})`,
+          body: `${booking.bookingCode} moved to ${scheduledDate} (${timeSlot}).`,
+          category: 'booking',
+          subCategory: 'booking_rescheduled',
+          priority: 'high',
+          eventKey: 'booking.rescheduled_franchise',
+          link: '/franchise-portal/bookings',
+          mobileScreen: 'Bookings',
+          entityType: 'booking',
+          entityId: booking._id,
+        }).catch(() => {});
+      }
+    }
     return ok(res, 'Booking rescheduled successfully', booking);
   } catch (err) {
     return fail(res, err.message || 'Failed to reschedule booking', 500);

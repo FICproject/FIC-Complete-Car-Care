@@ -10,6 +10,7 @@ import Inventory from '../models/Inventory.js';
 import PurchaseOrder from '../models/PurchaseOrder.js';
 import { InsuranceLead } from '../models/InsuranceLead.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import { notify } from '../services/notificationService.js';
 
 const router = express.Router();
 
@@ -330,6 +331,28 @@ router.patch('/inventory/:id', async (req, res) => {
       franchiseIds: [item.franchiseId],
       roles: ['admin', 'service_sup'],
     });
+    if (Number(item.minStock || 0) > 0 && Number(item.quantity || 0) <= Number(item.minStock || 0)) {
+      const fr = await Franchise.findById(item.franchiseId).select('ownerId').lean().catch(() => null);
+      if (fr?.ownerId) {
+        const dayKey = new Date().toISOString().slice(0, 10);
+        notify({
+          userId: fr.ownerId,
+          franchiseId: item.franchiseId,
+          title: `Low Stock Alert: ${item.productName}`,
+          body: `Only ${item.quantity} unit(s) remaining (reorder threshold: ${item.minStock}).`,
+          category: 'store',
+          subCategory: 'low_stock',
+          priority: 'high',
+          eventKey: 'inventory.low_stock',
+          link: '/franchise-portal/inventory',
+          mobileScreen: 'Inventory',
+          entityType: 'inventory',
+          entityId: item._id,
+          dedupeKey: `low_stock:${item._id}:${dayKey}`,
+          dedupeWindowMs: 24 * 60 * 60 * 1000,
+        }).catch(() => {});
+      }
+    }
     return ok(res, 'Inventory stock updated', item);
   } catch (err) {
     return fail(res, err.message, 400);

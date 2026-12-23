@@ -21,6 +21,7 @@ import notificationsRoutes from './routes/notifications.js';
 import servicesRoutes from './routes/services.js';
 import { offlineDemoMiddleware } from './offlineDemoRouter.js';
 import { attachRealtimeServer } from './services/realtime.js';
+import { startNotificationScheduler } from './services/notificationScheduler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -267,7 +268,10 @@ function start() {
     ensurePortalsBuilt();
     connectDB()
       .then((connected) => {
-        if (connected) return seedDatabaseIfEmpty();
+        if (connected) {
+          startNotificationScheduler();
+          return seedDatabaseIfEmpty();
+        }
       })
       .catch((err) => {
         console.warn('[DB] Startup connection check error:', err.message);

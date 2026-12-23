@@ -2,11 +2,11 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { Franchise } from '../models/Franchise.js';
-import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, signToken } from '../middleware/auth.js';
 import { addOfflineFranchise, getOfflineFranchiseById, addOfflineCustomer, getOfflineUserAccountStatus, getOfflineStaffByIdentifier } from '../offlineDemoRouter.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
+import { notify } from '../services/notificationService.js';
 
 const DEMO_USERS = [
   {
@@ -410,39 +410,19 @@ router.post('/register/customer', async (req, res) => {
       referredByCode: cleanRefCode,
     });
 
-    // Notify Admin & Service Supervisor of new customer registration (non-blocking)
-    try {
-      const regBody = `${cleanName} (${cleanPhone}) registered from ${cleanCity || cleanPincode || 'FIC Portal'}${cleanRegNo ? ` • Vehicle ${cleanRegNo}` : ''}.`;
-      await Promise.all([
-        Notification.create({
-          targetRole: 'admin',
-          title: 'New Customer Registered',
-          body: regBody,
-          category: 'customer',
-          priority: 'normal',
-          senderName: cleanName,
-          senderRole: 'customer',
-          actionPath: '/admin/customers',
-        }),
-        Notification.create({
-          targetRole: 'service_sup',
-          title: 'New Customer Registered',
-          body: regBody,
-          category: 'customer',
-          priority: 'normal',
-          senderName: cleanName,
-          senderRole: 'customer',
-          actionPath: '/supervisor/customers',
-        }),
-      ]);
-      emitRealtimeEvent({
-        event: 'notification:new',
-        data: { title: 'New Customer Registered', body: regBody, category: 'customer' },
-        roles: ['admin', 'service_sup'],
-      });
-    } catch {
-      // Non-blocking: never fail registration if notification dispatch fails
-    }
+    notify({
+      userId: user._id,
+      title: 'Welcome to FIC CCCP',
+      body: `Hi ${user.name}, your account is ready. Explore verified car care, roadside assistance, and insurance in one place.`,
+      category: 'system',
+      subCategory: 'welcome',
+      priority: 'normal',
+      eventKey: 'auth.customer_registered',
+      link: '/services',
+      mobileScreen: 'Home',
+      entityType: 'user',
+      entityId: user._id,
+    }).catch(() => {});
 
     const token = signToken(user, 'verified');
     return ok(res, 'Customer registered successfully', { token, user: { ...user.toObject(), passwordHash: undefined } }, 201);
@@ -619,6 +599,35 @@ router.post('/register/franchise', async (req, res) => {
 
     owner.franchiseId = franchise._id;
     await owner.save();
+
+    notify({
+      userId: owner._id,
+      franchiseId: franchise._id,
+      title: 'Franchise Application Received',
+      body: `Your application for ${franchise.garageName} (${appCode}) is under Admin review.`,
+      category: 'kyc',
+      subCategory: 'kyc_submitted',
+      priority: 'high',
+      eventKey: 'franchise.application_submitted',
+      link: '/franchise-portal',
+      mobileScreen: 'Dashboard',
+      entityType: 'franchise',
+      entityId: franchise._id,
+    }).catch(() => {});
+    notify({
+      roles: ['admin', 'service_sup'],
+      franchiseId: franchise._id,
+      title: 'New Franchise KYC Application',
+      body: `${franchise.garageName} (${franchise.city}, ${franchise.pincode}) submitted KYC for review (${appCode}).`,
+      category: 'kyc',
+      subCategory: 'kyc_review_needed',
+      priority: 'high',
+      eventKey: 'franchise.kyc_pending',
+      link: '/admin-portal/franchises',
+      mobileScreen: 'Franchises',
+      entityType: 'franchise',
+      entityId: franchise._id,
+    }).catch(() => {});
 
     return ok(
       res,
@@ -954,6 +963,20 @@ router.put('/me/password', verifyJWT, async (req, res) => {
     user.passwordHash = await hashPassword(newPassword);
     user.passwordUpdatedAt = new Date();
     await user.save();
+    notify({
+      userId: user._id,
+      title: 'Password Changed',
+      body: 'Your FIC CCCP account password was updated. Contact support immediately if this was not you.',
+      category: 'security',
+      subCategory: 'password_changed',
+      priority: 'urgent',
+      isCritical: true,
+      eventKey: 'auth.password_changed',
+      link: user.role === 'customer' ? '/account' : '/',
+      mobileScreen: 'Profile',
+      entityType: 'user',
+      entityId: user._id,
+    }).catch(() => {});
     return ok(res, 'Password updated successfully.');
   } catch (err) {
     return fail(res, err.message, 500);

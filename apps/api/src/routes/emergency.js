@@ -3,10 +3,9 @@ import { EmergencyBooking } from '../models/EmergencyBooking.js';
 import { Pincode } from '../models/Pincode.js';
 import { Franchise } from '../models/Franchise.js';
 import { User } from '../models/User.js';
-import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
-import { dispatchPushToTargets } from '../utils/pushService.js';
+import { notify } from '../services/notificationService.js';
 import { sanitizeCompletionLocation, sanitizeCompletionPhotos } from '../utils/completionUpload.js';
 
 const router = express.Router();
@@ -117,6 +116,59 @@ router.post('/emergency-bookings', async (req, res) => {
       roles: ['admin', 'service_sup'],
     });
 
+    if (populated.customerId) {
+      notify({
+        userId: populated.customerId,
+        franchiseId,
+        title: `SOS Received (${populated.ticketCode})`,
+        body: `Your emergency request for ${populated.issueType} has been logged. Help is being dispatched.`,
+        category: 'emergency',
+        subCategory: 'sos_created',
+        priority: 'urgent',
+        isCritical: true,
+        eventKey: 'emergency.created',
+        link: '/account/bookings',
+        mobileScreen: 'EmergencyStatus',
+        entityType: 'emergency',
+        entityId: populated._id,
+      }).catch(() => {});
+    }
+    if (franchiseId) {
+      const fr = await Franchise.findById(franchiseId).select('ownerId').lean().catch(() => null);
+      if (fr?.ownerId) {
+        notify({
+          userId: fr.ownerId,
+          franchiseId,
+          title: `Urgent SOS (${populated.ticketCode})`,
+          body: `${populated.issueType} for ${populated.vehicleModel} at ${populated.locationText}.`,
+          category: 'emergency',
+          subCategory: 'sos_dispatch_needed',
+          priority: 'urgent',
+          isCritical: true,
+          eventKey: 'emergency.created_franchise',
+          link: '/franchise-portal/bookings',
+          mobileScreen: 'EmergencyDispatch',
+          entityType: 'emergency',
+          entityId: populated._id,
+        }).catch(() => {});
+      }
+    }
+    notify({
+      roles: ['admin', 'service_sup'],
+      franchiseId,
+      title: `SOS Alert (${populated.ticketCode})`,
+      body: `${populated.issueType} · ${populated.vehicleModel} · ${populated.locationText}`,
+      category: 'emergency',
+      subCategory: 'sos_alert',
+      priority: 'urgent',
+      isCritical: true,
+      eventKey: 'emergency.created_ops',
+      link: '/admin-portal/bookings',
+      mobileScreen: 'EmergencyAlerts',
+      entityType: 'emergency',
+      entityId: populated._id,
+    }).catch(() => {});
+
     return ok(res, 'Emergency roadside assistance ticket created', populated, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -221,19 +273,54 @@ router.patch(
           franchiseIds,
           roles: ['admin', 'service_sup'],
         });
-        await Notification.create({
+        notify({
           userId: newTechId,
+          franchiseId: populated.franchiseId?._id || ticket.franchiseId || null,
           title: `Emergency Dispatch (${populated.ticketCode})`,
           body: `${populated.issueType} for ${populated.vehicleModel} at ${populated.locationText}.`,
-          type: 'emergency',
-        }).catch(() => {});
-        dispatchPushToTargets({
-          userId: newTechId,
-          title: `Emergency Dispatch (${populated.ticketCode})`,
-          body: `${populated.issueType} for ${populated.vehicleModel} at ${populated.locationText}.`,
-          category: 'alert',
+          category: 'emergency',
+          subCategory: isReassigned ? 'sos_reassigned' : 'sos_assigned',
           priority: 'urgent',
+          isCritical: true,
+          eventKey: isReassigned ? 'emergency.reassigned' : 'emergency.assigned',
+          link: '/technician-portal/jobs',
+          mobileScreen: 'Jobs',
+          entityType: 'emergency',
+          entityId: populated._id,
         }).catch(() => {});
+        if (isReassigned && previousTechId) {
+          notify({
+            userId: previousTechId,
+            franchiseId: populated.franchiseId?._id || ticket.franchiseId || null,
+            title: `SOS Reassigned (${populated.ticketCode})`,
+            body: `Emergency ticket ${populated.ticketCode} has been reassigned to another technician.`,
+            category: 'emergency',
+            subCategory: 'sos_unassigned',
+            priority: 'high',
+            eventKey: 'emergency.unassigned',
+            link: '/technician-portal/jobs',
+            mobileScreen: 'Jobs',
+            entityType: 'emergency',
+            entityId: populated._id,
+          }).catch(() => {});
+        }
+        if (populated.customerId) {
+          notify({
+            userId: populated.customerId,
+            franchiseId: populated.franchiseId?._id || ticket.franchiseId || null,
+            title: `Technician Dispatched (${populated.ticketCode})`,
+            body: `${populated.assignedTechName || 'A roadside technician'} is assigned${populated.etaMinutes ? ` (ETA ~${populated.etaMinutes} mins)` : ''}.`,
+            category: 'emergency',
+            subCategory: 'sos_dispatched',
+            priority: 'urgent',
+            isCritical: true,
+            eventKey: 'emergency.dispatched',
+            link: '/account/bookings',
+            mobileScreen: 'EmergencyStatus',
+            entityType: 'emergency',
+            entityId: populated._id,
+          }).catch(() => {});
+        }
       }
 
       return ok(res, 'Emergency ticket updated', populated);
@@ -267,6 +354,23 @@ router.patch(
       const userIds = [populated.customerId, req.user._id].filter(Boolean);
       emitRealtimeEvent({ event: 'emergency:updated', data: populated, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
       emitRealtimeEvent({ event: 'job:accepted', data: populated, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+      if (populated.customerId) {
+        notify({
+          userId: populated.customerId,
+          franchiseId: populated.franchiseId?._id || null,
+          title: `Help On The Way (${populated.ticketCode})`,
+          body: `${req.user.name || 'Your technician'} accepted your emergency request.`,
+          category: 'emergency',
+          subCategory: 'sos_accepted',
+          priority: 'urgent',
+          isCritical: true,
+          eventKey: 'emergency.accepted',
+          link: '/account/bookings',
+          mobileScreen: 'EmergencyStatus',
+          entityType: 'emergency',
+          entityId: populated._id,
+        }).catch(() => {});
+      }
       return ok(res, 'Emergency job accepted', populated);
     } catch (err) {
       return fail(res, err.message, 500);
@@ -309,6 +413,36 @@ router.patch(
       const userIds = [populated.customerId, req.user._id].filter(Boolean);
       emitRealtimeEvent({ event: 'emergency:updated', data: populated, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
       emitRealtimeEvent({ event: 'job:completed', data: populated, userIds, franchiseIds, roles: ['admin', 'service_sup'] });
+      if (populated.customerId) {
+        notify({
+          userId: populated.customerId,
+          franchiseId: populated.franchiseId?._id || null,
+          title: `SOS Resolved (${populated.ticketCode})`,
+          body: `Your roadside assistance request for ${populated.vehicleModel} is marked resolved.`,
+          category: 'emergency',
+          subCategory: 'sos_resolved',
+          priority: 'high',
+          eventKey: 'emergency.resolved',
+          link: '/account/bookings',
+          mobileScreen: 'EmergencyStatus',
+          entityType: 'emergency',
+          entityId: populated._id,
+        }).catch(() => {});
+      }
+      notify({
+        targetRole: 'service_sup',
+        franchiseId: populated.franchiseId?._id || null,
+        title: `SOS Resolved (${populated.ticketCode})`,
+        body: `${req.user.name || 'Technician'} resolved ${populated.issueType} (${populated.ticketCode}).`,
+        category: 'emergency',
+        subCategory: 'sos_resolved_ops',
+        priority: 'normal',
+        eventKey: 'emergency.resolved_ops',
+        link: '/admin-portal/bookings',
+        mobileScreen: 'EmergencyAlerts',
+        entityType: 'emergency',
+        entityId: populated._id,
+      }).catch(() => {});
       return ok(res, 'Emergency job resolved', populated);
     } catch (err) {
       return fail(res, err.message, 500);

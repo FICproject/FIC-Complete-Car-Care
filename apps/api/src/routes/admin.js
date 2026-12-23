@@ -11,10 +11,11 @@ import { PlatformSettings } from '../models/PlatformSettings.js';
 import { ReferralRewardLedger } from '../models/ReferralRewardLedger.js';
 import { SupervisorReport } from '../models/SupervisorReport.js';
 import { StoreOrder } from '../models/StoreOrder.js';
-import { AuditLog, Notification } from '../models/SupportAndAudit.js';
+import { AuditLog } from '../models/SupportAndAudit.js';
 import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { sendFranchiseDecisionEmail } from '../utils/emailService.js';
+import { notify } from '../services/notificationService.js';
 
 const router = express.Router();
 router.use(verifyJWT);
@@ -95,19 +96,28 @@ router.patch('/franchises/:id/status', authorizeRoles('admin'), async (req, res)
         statusUpdatedBy: req.user._id,
       });
 
-      await Notification.create({
+      notify({
         userId: franchise.ownerId._id,
+        franchiseId: franchise._id,
         title:
           action === 'suspend'
             ? 'Franchise Access Suspended'
             : action === 'dismiss'
             ? 'Franchise Partnership Dismissed'
             : 'Franchise Access Restored',
-        message:
+        body:
           action === 'reactivate'
             ? `Your franchise hub ${franchise.garageName} has been reactivated by Main Admin.`
             : `Your franchise hub ${franchise.garageName} has been ${nextUserStatus}.${reason ? ` Reason: ${reason}` : ''}`,
-        type: 'kyc',
+        category: 'kyc',
+        subCategory: `franchise_${action}`,
+        priority: action === 'reactivate' ? 'high' : 'urgent',
+        isCritical: action !== 'reactivate',
+        eventKey: `franchise.${action}`,
+        link: '/franchise-portal',
+        mobileScreen: 'Dashboard',
+        entityType: 'franchise',
+        entityId: franchise._id,
       }).catch(() => {});
     }
 
@@ -179,14 +189,23 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), asyn
     await franchise.save();
 
     if (franchise.ownerId?._id && ['verified', 'rejected'].includes(franchise.kycStatus)) {
-      await Notification.create({
+      notify({
         userId: franchise.ownerId._id,
+        franchiseId: franchise._id,
         title: franchise.kycStatus === 'verified' ? 'Franchise Application Approved' : 'Franchise Application Update',
-        message:
+        body:
           franchise.kycStatus === 'verified'
             ? `Your hub ${franchise.garageName} (${franchise.franchiseCode}) is now approved for portal access.`
             : `Your application for ${franchise.garageName} was not approved. ${franchise.rejectionReason || ''}`.trim(),
-        type: 'kyc',
+        category: 'kyc',
+        subCategory: `kyc_${franchise.kycStatus}`,
+        priority: 'high',
+        isCritical: true,
+        eventKey: `franchise.kyc_${franchise.kycStatus}`,
+        link: '/franchise-portal',
+        mobileScreen: 'Dashboard',
+        entityType: 'franchise',
+        entityId: franchise._id,
       }).catch(() => {});
     }
 
@@ -391,6 +410,20 @@ router.post('/staff', authorizeRoles('admin', 'franchise_owner'), async (req, re
     });
 
     const populated = await User.findById(created._id).select('-passwordHash').populate('franchiseId', 'garageName franchiseCode');
+    notify({
+      userId: created._id,
+      franchiseId: targetFranchiseId || null,
+      title: 'Welcome to FIC CCCP',
+      body: `Your ${targetRole.replace(/_/g, ' ')} account (${employeeCode || email}) is ready. Sign in to view your workspace.`,
+      category: 'security',
+      subCategory: 'staff_onboarded',
+      priority: 'high',
+      eventKey: 'staff.created',
+      link: targetRole === 'technician' ? '/technician-portal' : '/admin-portal',
+      mobileScreen: 'Dashboard',
+      entityType: 'user',
+      entityId: created._id,
+    }).catch(() => {});
     return ok(res, 'Staff/Technician created', populated, 201);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -498,19 +531,28 @@ router.patch('/users/:id/status', authorizeRoles('admin', 'franchise_owner'), as
       }).catch(() => {});
     }
 
-    await Notification.create({
+    notify({
       userId: target._id,
+      franchiseId: target.franchiseId || null,
       title:
         action === 'suspend'
           ? 'Account Suspended'
           : action === 'dismiss'
           ? 'Account Dismissed'
           : 'Account Reactivated',
-      message:
+      body:
         action === 'reactivate'
           ? 'Your portal account access has been restored.'
           : `Your account has been ${nextStatus} by ${req.user.role === 'franchise_owner' ? 'your Franchise Owner' : 'Main Admin'}.${reason ? ` Reason: ${reason}` : ''}`,
-      type: 'system',
+      category: 'security',
+      subCategory: `account_${action}`,
+      priority: action === 'reactivate' ? 'high' : 'urgent',
+      isCritical: true,
+      eventKey: `account.${action}`,
+      link: target.role === 'technician' ? '/technician-portal' : target.role === 'franchise_owner' ? '/franchise-portal' : '/account',
+      mobileScreen: 'Profile',
+      entityType: 'user',
+      entityId: target._id,
     }).catch(() => {});
 
     await AuditLog.create({
@@ -584,6 +626,25 @@ router.patch('/settlements/:id', authorizeRoles('admin'), async (req, res) => {
       { settlementStatus, payoutRef: payoutRef || `UTR-${Date.now()}`, settledAt: settlementStatus === 'settled' ? new Date() : undefined },
       { new: true }
     );
+    if (updated?.franchiseId) {
+      const fr = await Franchise.findById(updated.franchiseId).select('ownerId garageName').lean().catch(() => null);
+      if (fr?.ownerId) {
+        notify({
+          userId: fr.ownerId,
+          franchiseId: fr._id,
+          title: `Settlement ${String(settlementStatus || 'updated').replace(/_/g, ' ')}`,
+          body: `Your payout settlement${updated.payoutRef ? ` (Ref: ${updated.payoutRef})` : ''} has been marked ${String(settlementStatus || 'updated').replace(/_/g, ' ')}.`,
+          category: 'payment',
+          subCategory: 'settlement_updated',
+          priority: 'high',
+          eventKey: 'settlement.updated',
+          link: '/franchise-portal/billing',
+          mobileScreen: 'Earnings',
+          entityType: 'settlement',
+          entityId: updated._id,
+        }).catch(() => {});
+      }
+    }
     return ok(res, 'Settlement updated', updated);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -620,6 +681,19 @@ router.put('/settings/referral-config', authorizeRoles('admin', 'insurance_sup')
       },
       { new: true, upsert: true }
     );
+    notify({
+      targetRole: 'insurance_sup',
+      title: 'Referral Reward Config Updated',
+      body: `Technician referral mode is now ${settings.techReferralConfig.rewardMode} (${settings.techReferralConfig.isEnabled ? 'enabled' : 'paused'}).`,
+      category: 'system',
+      subCategory: 'referral_config_updated',
+      priority: 'normal',
+      eventKey: 'settings.referral_config_updated',
+      link: '/admin-portal/insurance',
+      mobileScreen: 'Settings',
+      entityType: 'settings',
+      entityId: settings._id,
+    }).catch(() => {});
     return ok(res, 'Technician referral rate updated', settings.techReferralConfig);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -647,6 +721,22 @@ router.patch('/referral-payouts/:id/pay', authorizeRoles('admin'), async (req, r
       { payoutStatus: 'paid', payoutRef: payoutRef || `UPI-${Date.now()}`, paidAt: new Date() },
       { new: true }
     );
+    if (updated?.technicianId) {
+      notify({
+        userId: updated.technicianId,
+        franchiseId: updated.franchiseId || null,
+        title: 'Referral Reward Paid',
+        body: `Your referral reward of ₹${Number(updated.rewardAmount || 0).toLocaleString('en-IN')} has been paid (Ref: ${updated.payoutRef}).`,
+        category: 'referral',
+        subCategory: 'reward_paid',
+        priority: 'high',
+        eventKey: 'referral.paid',
+        link: '/technician-portal/referrals',
+        mobileScreen: 'Referrals',
+        entityType: 'referral',
+        entityId: updated._id,
+      }).catch(() => {});
+    }
     return ok(res, 'Technician referral reward paid', updated);
   } catch (err) {
     return fail(res, err.message, 500);
@@ -784,6 +874,25 @@ router.patch('/ledger/:id/dispatch', authorizeRoles('admin'), async (req, res) =
         { bookingId: entry.referenceId },
         { settlementStatus: 'settled', payoutRef: utr, settledAt: new Date() }
       );
+    }
+    if (entry.franchiseId) {
+      const fr = await Franchise.findById(entry.franchiseId).select('ownerId').lean().catch(() => null);
+      if (fr?.ownerId) {
+        notify({
+          userId: fr.ownerId,
+          franchiseId: fr._id,
+          title: `Payout Dispatched (${entry.referenceCode || 'Ledger'})`,
+          body: `₹${Number(entry.netAmount || 0).toLocaleString('en-IN')} has been dispatched to your bank account (UTR: ${utr}).`,
+          category: 'payment',
+          subCategory: 'payout_dispatched',
+          priority: 'high',
+          eventKey: 'ledger.dispatched',
+          link: '/franchise-portal/billing',
+          mobileScreen: 'Earnings',
+          entityType: 'ledger',
+          entityId: entry._id,
+        }).catch(() => {});
+      }
     }
 
     return ok(res, 'Franchise payout dispatched and logged', entry);
