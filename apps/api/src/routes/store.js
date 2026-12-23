@@ -5,6 +5,7 @@ import { MasterPaymentLedger } from '../models/MasterPaymentLedger.js';
 import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import { dispatchPushToTargets } from '../utils/pushService.js';
 
 const router = express.Router();
 router.use(verifyJWT);
@@ -174,6 +175,13 @@ router.post('/store/orders', authorizeRoles('franchise_owner', 'franchise', 'adm
       body: `Franchise procurement order worth ₹${totalAmount.toLocaleString('en-IN')} awaiting verification (Ref: ${cleanRef}).`,
       type: 'payment',
     }).catch(() => {});
+    dispatchPushToTargets({
+      targetRole: 'service_sup',
+      title: `New Store Order (${order.orderCode})`,
+      body: `Franchise order worth ₹${totalAmount.toLocaleString('en-IN')} awaiting verification.`,
+      category: 'approval',
+      priority: 'high',
+    }).catch(() => {});
 
     emitRealtimeEvent({
       event: 'order:created',
@@ -262,6 +270,15 @@ router.patch('/store/orders/:id', authorizeRoles('admin', 'service_sup'), async 
       body: `Your parts store order ${order.orderCode} status is now ${status.replace(/_/g, ' ')}.`,
       type: 'order_update',
     }).catch(() => {});
+    if (order.orderedBy) {
+      dispatchPushToTargets({
+        userId: order.orderedBy,
+        title: `Store Order ${order.orderCode} ${status.replace(/_/g, ' ')}`,
+        body: `Your parts store order ${order.orderCode} status is now ${status.replace(/_/g, ' ')}.`,
+        category: 'service',
+        priority: 'high',
+      }).catch(() => {});
+    }
 
     emitRealtimeEvent({
       event: 'order:updated',

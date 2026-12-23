@@ -120,10 +120,16 @@ async function getFcmAccessToken(serviceAccount) {
 
 async function sendSingleFcmMessage({ serviceAccount, accessToken, token, title, body, category, priority, data }) {
   const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}/messages:send`;
-  const androidPriority = priority === 'urgent' || priority === 'high' ? 'HIGH' : 'NORMAL';
+  const cleanTitle = String(title || 'FIC Notification').slice(0, 120);
+  const cleanBody = String(body || '').slice(0, 400);
+  const isUrgent = category === 'alert' || priority === 'urgent' || priority === 'high';
+  const channelId = isUrgent ? 'fic_urgent_alerts' : 'fic_operations';
   const stringData = {
+    title: cleanTitle,
+    body: cleanBody,
     category: String(category || 'notice'),
     priority: String(priority || 'normal'),
+    channelId,
     ...Object.fromEntries(
       Object.entries(data || {}).map(([k, v]) => [String(k), String(v ?? '')]),
     ),
@@ -139,14 +145,20 @@ async function sendSingleFcmMessage({ serviceAccount, accessToken, token, title,
       message: {
         token,
         notification: {
-          title: String(title || 'FIC Notification').slice(0, 120),
-          body: String(body || '').slice(0, 400),
+          title: cleanTitle,
+          body: cleanBody,
         },
         android: {
-          priority: androidPriority,
+          priority: 'HIGH',
+          ttl: '86400s',
           notification: {
-            channel_id: category === 'alert' ? 'fic_urgent_alerts' : 'fic_operations',
+            channel_id: channelId,
             sound: 'default',
+            default_sound: true,
+            default_vibrate_timings: true,
+            notification_priority: isUrgent ? 'PRIORITY_MAX' : 'PRIORITY_HIGH',
+            visibility: 'PUBLIC',
+            click_action: 'OPEN_APP',
           },
         },
         data: stringData,

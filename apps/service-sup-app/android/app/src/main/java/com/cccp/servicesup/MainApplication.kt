@@ -1,6 +1,9 @@
 package com.cccp.servicesup
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -31,9 +34,35 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    createNotificationChannels()
     SoLoader.init(this, false)
     if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
       load()
+    }
+  }
+
+  private fun createNotificationChannels() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val manager = getSystemService(NotificationManager::class.java) ?: return
+      val urgentChannel = NotificationChannel(
+        "fic_urgent_alerts",
+        "FIC Urgent Alerts",
+        NotificationManager.IMPORTANCE_HIGH
+      ).apply {
+        description = "High-priority escalations, emergencies, and SLA breaches"
+        enableVibration(true)
+        enableLights(true)
+      }
+      val operationsChannel = NotificationChannel(
+        "fic_operations",
+        "FIC Operations Updates",
+        NotificationManager.IMPORTANCE_HIGH
+      ).apply {
+        description = "Bookings, orders, service approvals, and supervisor alerts"
+        enableVibration(true)
+      }
+      manager.createNotificationChannel(urgentChannel)
+      manager.createNotificationChannel(operationsChannel)
     }
   }
 }

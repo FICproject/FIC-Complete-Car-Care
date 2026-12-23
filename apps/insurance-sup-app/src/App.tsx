@@ -68,16 +68,23 @@ import {
   loadPreferences,
   loadSession,
   markNotificationRead,
+  registerDeviceToken,
   resetSampleOperationsData,
   saveLocalCollection,
   savePreferences,
   submitDailyReport,
+  unregisterDeviceToken,
   updateLead,
   updateSupervisorPassword,
   updateSupervisorProfile,
   uploadPolicyDocument,
 } from './api/insuranceApi';
 import { insuranceRealtime } from './services/realtime';
+import {
+  getCurrentFcmToken,
+  initPushMessagingBridge,
+  requestNotificationPermission,
+} from './utils/pushNotifications';
 import { BrandGradientButton } from './components/BrandButton';
 import {
   DashboardHeroBanner,
@@ -546,6 +553,41 @@ export default function App() {
     };
   }, [token, booting, syncAll]);
 
+  // Register device FCM token for background/killed-app push notifications
+  useEffect(() => {
+    if (!token || booting) return;
+    let active = true;
+    let cleanup = () => {};
+    (async () => {
+      await requestNotificationPermission(
+        'Enable Insurance Alerts',
+        'Allow FIC Insurance to send lead, policy, and urgent supervisor alerts even when the app is closed.',
+      );
+      if (!active) return;
+      const bridge = await initPushMessagingBridge({
+        onToken: async fcmToken => {
+          await registerDeviceToken(fcmToken, 'com.cccp.insurancesup').catch(() => {});
+        },
+        onForegroundMessage: msg => {
+          showToast(msg.body ? `${msg.title}: ${msg.body}` : msg.title);
+          syncAll(true);
+        },
+        onNotificationOpened: () => {
+          syncAll(true);
+        },
+      });
+      if (active) {
+        cleanup = bridge.unsubscribe;
+      } else {
+        bridge.unsubscribe();
+      }
+    })();
+    return () => {
+      active = false;
+      cleanup();
+    };
+  }, [token, booting, showToast, syncAll]);
+
   // Refresh live report metrics whenever user opens Daily Reports or changes date
   useEffect(() => {
     if (!token || activeScreen !== 'reports') return;
@@ -663,6 +705,10 @@ export default function App() {
         text: 'Sign Out',
         style: 'destructive',
         onPress: async () => {
+          const fcmToken = await getCurrentFcmToken().catch(() => null);
+          if (fcmToken) {
+            await unregisterDeviceToken(fcmToken).catch(() => {});
+          }
           insuranceRealtime.disconnect();
           await clearSession();
           setToken(null);

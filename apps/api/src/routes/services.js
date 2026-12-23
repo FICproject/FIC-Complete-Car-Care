@@ -9,6 +9,7 @@ import { FranchiseService } from '../models/FranchiseService.js';
 import { Franchise } from '../models/Franchise.js';
 import { Notification } from '../models/SupportAndAudit.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import { dispatchPushToTargets } from '../utils/pushService.js';
 
 const router = express.Router();
 
@@ -494,6 +495,13 @@ router.patch('/admin/:id/approve', verifyJWT, authorizeRoles('admin', 'service_s
         type: 'system',
         link: '/franchise/services',
       }).catch(() => {});
+      dispatchPushToTargets({
+        userId: service.franchiseId.ownerId,
+        title: 'Service Approved',
+        body: `${service.serviceName} has been approved and published to customer platforms.`,
+        category: 'approval',
+        priority: 'high',
+      }).catch(() => {});
     }
 
     emitRealtimeEvent({
@@ -529,6 +537,13 @@ router.patch('/admin/:id/reject', verifyJWT, authorizeRoles('admin', 'service_su
         message: `${service.serviceName} was rejected: ${service.rejectionReason}`,
         type: 'system',
         link: '/franchise/services',
+      }).catch(() => {});
+      dispatchPushToTargets({
+        userId: service.franchiseId.ownerId,
+        title: 'Service Rejected',
+        body: `${service.serviceName} was rejected: ${service.rejectionReason}`,
+        category: 'approval',
+        priority: 'high',
       }).catch(() => {});
     }
 

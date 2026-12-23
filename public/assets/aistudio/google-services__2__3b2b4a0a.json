@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "213348649376",
+    "project_id": "cccp-3fb18",
+    "storage_bucket": "cccp-3fb18.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:213348649376:android:3732bf71775ed8d251bcc5",
+        "android_client_info": {
+          "package_name": "com.cccp.insurancesup"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyiK0_pzUaF409IpwHKmuqFLFzjU5rZtA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:213348649376:android:f0edf984e69bb4c451bcc5",
+        "android_client_info": {
+          "package_name": "com.cccp.servicesup"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyiK0_pzUaF409IpwHKmuqFLFzjU5rZtA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:213348649376:android:ab295b2d380e4ffc51bcc5",
+        "android_client_info": {
+          "package_name": "com.cccptech"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAyiK0_pzUaF409IpwHKmuqFLFzjU5rZtA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

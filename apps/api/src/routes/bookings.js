@@ -17,6 +17,7 @@ import { Notification } from '../models/SupportAndAudit.js';
 import { ReferralRewardLedger } from '../models/ReferralRewardLedger.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import { dispatchPushToTargets } from '../utils/pushService.js';
 import { sanitizeCompletionLocation, sanitizeCompletionPhotos, sanitizeCompletionPhoto } from '../utils/completionUpload.js';
 
 const router = express.Router();
@@ -503,6 +504,13 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
         body: `${booking.serviceName || 'Car Service'} on ${booking.scheduledDate || 'scheduled date'}. Advance ₹${booking.advancePaid} verified.`,
         type: 'booking_update',
       }).catch(() => {});
+      dispatchPushToTargets({
+        userId: fr.ownerId,
+        title: `New Confirmed Booking (${booking.bookingCode})`,
+        body: `${booking.serviceName || 'Car Service'} on ${booking.scheduledDate || 'scheduled date'}. Advance ₹${booking.advancePaid} verified.`,
+        category: 'service',
+        priority: 'high',
+      }).catch(() => {});
       emitRealtimeEvent({
         event: 'notification:created',
         data: { title: `New Confirmed Booking (${booking.bookingCode})`, bookingId: String(booking._id) },
@@ -760,6 +768,13 @@ router.patch('/bookings/:id/franchise-accept', authorizeRoles('franchise_owner',
         body: `${booking.franchiseId?.garageName || 'Your service center'} accepted your ${booking.serviceName || 'car service'} booking.`,
         type: 'booking_update',
       }).catch(() => {});
+      dispatchPushToTargets({
+        userId: custId,
+        title: `Booking Confirmed (${booking.bookingCode})`,
+        body: `${booking.franchiseId?.garageName || 'Your service center'} accepted your ${booking.serviceName || 'car service'} booking.`,
+        category: 'service',
+        priority: 'high',
+      }).catch(() => {});
     }
     const frIds = booking.franchiseId?._id ? [booking.franchiseId._id] : [];
     emitRealtimeEvent({
@@ -820,6 +835,13 @@ router.patch('/bookings/:id/reject', authorizeRoles('franchise_owner', 'admin'),
         title: `Booking Declined (${booking.bookingCode})`,
         body: `${booking.franchiseId?.garageName || 'Service center'} declined your booking. Reason: ${reason}`,
         type: 'booking_update',
+      }).catch(() => {});
+      dispatchPushToTargets({
+        userId: custId,
+        title: `Booking Declined (${booking.bookingCode})`,
+        body: `${booking.franchiseId?.garageName || 'Service center'} declined your booking. Reason: ${reason}`,
+        category: 'alert',
+        priority: 'high',
       }).catch(() => {});
     }
     const frIds = booking.franchiseId?._id ? [booking.franchiseId._id] : [];
@@ -990,6 +1012,15 @@ router.patch('/bookings/:id/accept', authorizeRoles('technician'), async (req, r
       body: `${req.user.name || 'Your technician'} accepted your service booking.`,
       type: 'booking_update',
     }).catch(() => {});
+    if (booking.customerId) {
+      dispatchPushToTargets({
+        userId: booking.customerId?._id || booking.customerId,
+        title: `Job Accepted (${booking.bookingCode})`,
+        body: `${req.user.name || 'Your technician'} accepted your service booking.`,
+        category: 'service',
+        priority: 'high',
+      }).catch(() => {});
+    }
 
     return ok(res, 'Job accepted', booking);
   } catch (err) {
@@ -1327,6 +1358,13 @@ router.patch('/bookings/:id/payout-status', authorizeRoles('franchise_owner', 'a
         title: `Payout Credited (${booking.bookingCode})`,
         body: `₹${booking.techPayoutAmount.toLocaleString('en-IN')} has been paid for job ${booking.bookingCode}.`,
         type: 'payout',
+      }).catch(() => {});
+      dispatchPushToTargets({
+        userId: booking.assignedTechId,
+        title: `Payout Credited (${booking.bookingCode})`,
+        body: `₹${booking.techPayoutAmount.toLocaleString('en-IN')} has been paid for job ${booking.bookingCode}.`,
+        category: 'payout',
+        priority: 'high',
       }).catch(() => {});
     }
     return ok(res, `Technician payout marked as ${status}`, booking);
@@ -1707,6 +1745,13 @@ router.patch('/bookings/:id/cancel', authorizeRoles('customer'), async (req, res
         title: `Job Cancelled (${booking.bookingCode})`,
         body: `Booking ${booking.bookingCode} has been cancelled by the customer.`,
         type: 'booking_update',
+      }).catch(() => {});
+      dispatchPushToTargets({
+        userId: booking.assignedTechId,
+        title: `Job Cancelled (${booking.bookingCode})`,
+        body: `Booking ${booking.bookingCode} has been cancelled by the customer.`,
+        category: 'alert',
+        priority: 'high',
       }).catch(() => {});
     }
     return ok(res, 'Booking cancelled', booking);

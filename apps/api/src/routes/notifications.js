@@ -6,7 +6,15 @@ import { ServiceBooking } from '../models/ServiceBooking.js';
 import { InsuranceLead } from '../models/InsuranceLead.js';
 import { EmergencyBooking } from '../models/EmergencyBooking.js';
 import { SupervisorReport } from '../models/SupervisorReport.js';
+import { User } from '../models/User.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import {
+  NOTIFICATION_CATEGORIES,
+  dispatchPushToTargets,
+  dispatchPushToUsers,
+  isPushConfigured,
+  normalizeNotificationPreferences,
+} from '../utils/pushService.js';
 
 const getAuthUserId = (user) => String(user?._id || user?.id || '');
 
@@ -164,9 +172,23 @@ router.get(
         }
       }
 
-      const items = [...persisted, ...liveAlerts];
+      const userDoc = await User.findById(req.user._id || req.user.id)
+        .select('notificationPreferences pushTokens')
+        .lean()
+        .catch(() => null);
+      const prefs = normalizeNotificationPreferences(userDoc?.notificationPreferences);
+      const items = [...persisted, ...liveAlerts].filter((item) => {
+        const cat = NOTIFICATION_CATEGORIES.includes(item.category) ? item.category : 'notice';
+        return prefs.categories[cat] !== false;
+      });
       const unreadCount = items.filter((item) => !item.isRead).length;
-      return ok(res, 'Notifications fetched', { items, unreadCount });
+      return ok(res, 'Notifications fetched', {
+        items,
+        unreadCount,
+        preferences: prefs,
+        pushConfigured: isPushConfigured(),
+        registeredDevices: Array.isArray(userDoc?.pushTokens) ? userDoc.pushTokens.length : 0,
+      });
     } catch (err) {
       return fail(res, err.message || 'Could not fetch notifications', 500);
     }
@@ -229,9 +251,164 @@ router.post(
         roles: targetRoles,
       });
 
+      dispatchPushToTargets({
+        targetRole: safeTarget,
+        title: cleanTitle,
+        body: cleanBody,
+        category: safeCategory,
+        priority: safePriority,
+        actionPath: String(actionPath || '').trim().slice(0, 160),
+        notificationId: String(created._id),
+      }).catch(() => {});
+
       return ok(res, 'Notification sent successfully', created, 201);
     } catch (err) {
       return fail(res, err.message || 'Failed to send notification', 500);
+    }
+  }
+);
+
+// GET /api/v1/notifications/preferences — Fetch current user's notification category settings
+router.get(
+  '/preferences',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  async (req, res) => {
+    try {
+      const userDoc = await User.findById(req.user._id || req.user.id)
+        .select('notificationPreferences pushTokens')
+        .lean();
+      return ok(res, 'Notification preferences fetched', {
+        preferences: normalizeNotificationPreferences(userDoc?.notificationPreferences),
+        pushConfigured: isPushConfigured(),
+        registeredDevices: Array.isArray(userDoc?.pushTokens) ? userDoc.pushTokens.length : 0,
+      });
+    } catch (err) {
+      return fail(res, err.message || 'Could not load preferences', 500);
+    }
+  }
+);
+
+// PUT /api/v1/notifications/preferences — Update pushEnabled & per-category switches
+router.put(
+  '/preferences',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  async (req, res) => {
+    try {
+      const nextPrefs = normalizeNotificationPreferences(req.body);
+      const updated = await User.findByIdAndUpdate(
+        req.user._id || req.user.id,
+        { $set: { notificationPreferences: nextPrefs } },
+        { new: true }
+      ).select('notificationPreferences pushTokens');
+      return ok(res, 'Notification preferences saved', {
+        preferences: normalizeNotificationPreferences(updated?.notificationPreferences),
+        pushConfigured: isPushConfigured(),
+        registeredDevices: Array.isArray(updated?.pushTokens) ? updated.pushTokens.length : 0,
+      });
+    } catch (err) {
+      return fail(res, err.message || 'Could not save preferences', 500);
+    }
+  }
+);
+
+// POST /api/v1/notifications/device-token — Register/refresh an Android/iOS/Web FCM token
+router.post(
+  '/device-token',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  async (req, res) => {
+    try {
+      const token = String(req.body?.token || '').trim();
+      const platform = ['android', 'ios', 'web'].includes(req.body?.platform) ? req.body.platform : 'android';
+      const appId = String(req.body?.appId || '').trim().slice(0, 80);
+      if (token.length < 16 || token.length > 4096) {
+        return fail(res, 'Invalid push device token', 400);
+      }
+      const userId = req.user._id || req.user.id;
+      await User.updateMany(
+        { _id: { $ne: userId }, 'pushTokens.token': token },
+        { $pull: { pushTokens: { token } } }
+      ).catch(() => {});
+      await User.updateOne({ _id: userId }, { $pull: { pushTokens: { token } } });
+      const updated = await User.findByIdAndUpdate(
+        userId,
+        {
+          $push: {
+            pushTokens: {
+              $each: [{ token, platform, appId, updatedAt: new Date() }],
+              $slice: -5,
+            },
+          },
+        },
+        { new: true }
+      ).select('pushTokens');
+      return ok(res, 'Device token registered', {
+        registeredDevices: Array.isArray(updated?.pushTokens) ? updated.pushTokens.length : 0,
+        pushConfigured: isPushConfigured(),
+      });
+    } catch (err) {
+      return fail(res, err.message || 'Failed to register device token', 500);
+    }
+  }
+);
+
+// DELETE /api/v1/notifications/device-token — Remove a device token on logout
+router.delete(
+  '/device-token',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  async (req, res) => {
+    try {
+      const token = String(req.body?.token || req.query?.token || '').trim();
+      if (!token) return ok(res, 'No token provided', { removed: false });
+      await User.updateOne(
+        { _id: req.user._id || req.user.id },
+        { $pull: { pushTokens: { token } } }
+      );
+      return ok(res, 'Device token removed', { removed: true });
+    } catch (err) {
+      return fail(res, err.message || 'Failed to remove device token', 500);
+    }
+  }
+);
+
+// POST /api/v1/notifications/test-push — Send a live test push notification to current user
+router.post(
+  '/test-push',
+  authorizeRoles('admin', 'service_sup', 'insurance_sup', 'franchise_owner', 'technician', 'customer'),
+  async (req, res) => {
+    try {
+      const userDoc = await User.findById(req.user._id || req.user.id)
+        .select('_id role notificationPreferences pushTokens')
+        .lean();
+      if (!userDoc) return fail(res, 'User not found', 404);
+      const created = await Notification.create({
+        userId: userDoc._id,
+        targetRole: req.user.role,
+        senderId: userDoc._id,
+        senderName: 'FIC Alert Test',
+        senderRole: 'system',
+        category: 'alert',
+        priority: 'high',
+        title: 'Push Alert Check',
+        body: 'Background notifications are connected for your device.',
+        isRead: false,
+        readBy: [],
+      });
+      emitRealtimeEvent({
+        event: 'notification:created',
+        data: created,
+        userIds: [userDoc._id],
+      });
+      const pushResult = await dispatchPushToUsers({
+        users: [userDoc],
+        title: created.title,
+        body: created.body,
+        category: 'alert',
+        priority: 'high',
+        notificationId: String(created._id),
+      });
+      return ok(res, 'Test notification dispatched', { notification: created, push: pushResult }, 201);
+    } catch (err) {
+      return fail(res, err.message || 'Failed to send test push', 500);
     }
   }
 );

@@ -6,6 +6,7 @@ import { User } from '../models/User.js';
 import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import { dispatchPushToTargets } from '../utils/pushService.js';
 import { sanitizeCompletionLocation, sanitizeCompletionPhotos } from '../utils/completionUpload.js';
 
 const router = express.Router();
@@ -225,6 +226,13 @@ router.patch(
           title: `Emergency Dispatch (${populated.ticketCode})`,
           body: `${populated.issueType} for ${populated.vehicleModel} at ${populated.locationText}.`,
           type: 'emergency',
+        }).catch(() => {});
+        dispatchPushToTargets({
+          userId: newTechId,
+          title: `Emergency Dispatch (${populated.ticketCode})`,
+          body: `${populated.issueType} for ${populated.vehicleModel} at ${populated.locationText}.`,
+          category: 'alert',
+          priority: 'urgent',
         }).catch(() => {});
       }
 

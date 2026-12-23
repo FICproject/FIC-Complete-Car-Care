@@ -144,22 +144,6 @@ export default function SettingsScreen({
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: textPrimary }]}>Settings</Text>
         <View style={{ width: 34 }} />
-        {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
@@ -170,40 +154,8 @@ export default function SettingsScreen({
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#FFF7ED' }]}>
                 <User size={16} color="#F97316" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>Personal Information</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <ChevronRight size={18} color={textSecondary} strokeWidth={1.75} />
           </TouchableOpacity>
@@ -211,59 +163,11 @@ export default function SettingsScreen({
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#EEF2FF' }]}>
                 <Lock size={16} color="#4F46E5" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>Change Password</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <ChevronRight size={18} color={textSecondary} strokeWidth={1.75} />
           </TouchableOpacity>
-          {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
 
         {/* 2. Notifications */}
@@ -273,40 +177,8 @@ export default function SettingsScreen({
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#F5F3FF' }]}>
                 <Bell size={16} color="#7C3AED" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>App Notifications</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <Switch
               value={appNotif}
@@ -314,61 +186,13 @@ export default function SettingsScreen({
               trackColor={{ false: '#CBD5E1', true: '#FDBA74' }}
               thumbColor={appNotif ? '#F97316' : '#F8FAFC'}
             />
-            {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
           <View style={[styles.row, styles.rowBorder, { borderBottomColor: borderCol }]}>
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#ECFDF5' }]}>
                 <CalendarCheck size={16} color="#059669" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>Booking Updates</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <Switch
               value={bookingUpdates}
@@ -376,61 +200,13 @@ export default function SettingsScreen({
               trackColor={{ false: '#CBD5E1', true: '#FDBA74' }}
               thumbColor={bookingUpdates ? '#F97316' : '#F8FAFC'}
             />
-            {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
           <View style={styles.row}>
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#FFFBEB' }]}>
                 <Gift size={16} color="#D97706" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>Promotional Notifications</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <Switch
               value={promoNotif}
@@ -438,57 +214,8 @@ export default function SettingsScreen({
               trackColor={{ false: '#CBD5E1', true: '#FDBA74' }}
               thumbColor={promoNotif ? '#F97316' : '#F8FAFC'}
             />
-            {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
-          {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
-
-          {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
         {/* 4. Privacy & Security */}
         <Text style={[styles.sectionLabel, { color: textSecondary }]}>Privacy &amp; Security</Text>
@@ -497,40 +224,8 @@ export default function SettingsScreen({
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#EEF2FF' }]}>
                 <Shield size={16} color="#4F46E5" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>Privacy Policy</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <ChevronRight size={18} color={textSecondary} strokeWidth={1.75} />
           </TouchableOpacity>
@@ -538,59 +233,11 @@ export default function SettingsScreen({
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#F1F5F9' }]}>
                 <FileText size={16} color="#475569" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>Terms &amp; Conditions</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <ChevronRight size={18} color={textSecondary} strokeWidth={1.75} />
           </TouchableOpacity>
-          {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
 
         {/* 5. Help & Support */}
@@ -600,40 +247,8 @@ export default function SettingsScreen({
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#FEF2F2' }]}>
                 <Headphones size={16} color="#EF4444" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>Contact Support</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <ChevronRight size={18} color={textSecondary} strokeWidth={1.75} />
           </TouchableOpacity>
@@ -641,40 +256,8 @@ export default function SettingsScreen({
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#F0F9FF' }]}>
                 <Info size={16} color="#0284C7" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>About CCCP</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <ChevronRight size={18} color={textSecondary} strokeWidth={1.75} />
           </TouchableOpacity>
@@ -682,75 +265,11 @@ export default function SettingsScreen({
             <View style={styles.rowLeft}>
               <View style={[styles.iconBox, { backgroundColor: '#F8FAFC' }]}>
                 <Info size={16} color="#64748B" strokeWidth={1.75} />
-                {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
               <Text style={[styles.rowText, { color: textPrimary }]}>App Version</Text>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <Text style={{ fontSize: 12, color: textSecondary, fontWeight: '700' }}>v1.0.0</Text>
-            {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
-          {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
 
         {/* 6. Logout */}
@@ -769,22 +288,6 @@ export default function SettingsScreen({
               <TouchableOpacity onPress={() => setActiveModal(null)}>
                 <X size={20} color={COLORS.textSecondary} strokeWidth={2} />
               </TouchableOpacity>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
 
             <Text style={styles.inputLabel}>Current Password</Text>
@@ -800,22 +303,6 @@ export default function SettingsScreen({
               <TouchableOpacity onPress={() => setShowCurrent((s) => !s)} style={styles.eyeBtn}>
                 {showCurrent ? <EyeOff size={18} color="#6B7280" /> : <Eye size={18} color="#6B7280" />}
               </TouchableOpacity>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
             <TouchableOpacity
               style={{ alignSelf: 'flex-end' }}
@@ -840,22 +327,6 @@ export default function SettingsScreen({
               <TouchableOpacity onPress={() => setShowNew((s) => !s)} style={styles.eyeBtn}>
                 {showNew ? <EyeOff size={18} color="#6B7280" /> : <Eye size={18} color="#6B7280" />}
               </TouchableOpacity>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
 
             <Text style={styles.inputLabel}>Confirm New Password</Text>
@@ -871,60 +342,12 @@ export default function SettingsScreen({
               <TouchableOpacity onPress={() => setShowConfirm((s) => !s)} style={styles.eyeBtn}>
                 {showConfirm ? <EyeOff size={18} color="#6B7280" /> : <Eye size={18} color="#6B7280" />}
               </TouchableOpacity>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
 
             <TouchableOpacity style={styles.primaryBtn} onPress={handleSavePassword}>
               <Text style={styles.primaryBtnText}>Update Password</Text>
             </TouchableOpacity>
-            {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
-          {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
       </Modal>
 
@@ -948,22 +371,6 @@ export default function SettingsScreen({
               <TouchableOpacity onPress={() => setActiveModal(null)}>
                 <X size={20} color={COLORS.textSecondary} strokeWidth={2} />
               </TouchableOpacity>
-              {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
 
             {forgotStep === 1 && (
@@ -1012,22 +419,6 @@ export default function SettingsScreen({
                       onChangeText={(val) => handleOtpChange(val, idx)}
                     />
                   ))}
-                  {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
                 <TouchableOpacity onPress={() => showFeedback('OTP Resent', 'A new 6-digit code has been sent.')}>
                   <Text style={{ fontSize: 13, fontWeight: '700', color: '#EA580C', textAlign: 'right' }}>Resend OTP</Text>
@@ -1053,22 +444,6 @@ export default function SettingsScreen({
                   <TouchableOpacity onPress={() => setShowResetPwd((s) => !s)} style={styles.eyeBtn}>
                     {showResetPwd ? <EyeOff size={18} color="#6B7280" /> : <Eye size={18} color="#6B7280" />}
                   </TouchableOpacity>
-                  {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
                 <Text style={styles.inputLabel}>Confirm New Password</Text>
                 <View style={styles.pwdWrap}>
@@ -1083,61 +458,13 @@ export default function SettingsScreen({
                   <TouchableOpacity onPress={() => setShowResetConfirm((s) => !s)} style={styles.eyeBtn}>
                     {showResetConfirm ? <EyeOff size={18} color="#6B7280" /> : <Eye size={18} color="#6B7280" />}
                   </TouchableOpacity>
-                  {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
                 <TouchableOpacity style={styles.primaryBtn} onPress={handleResetPassword}>
                   <Text style={styles.primaryBtnText}>Reset Password</Text>
                 </TouchableOpacity>
               </>
             )}
-            {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
-          {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
       </Modal>
 
@@ -1158,39 +485,7 @@ export default function SettingsScreen({
             <TouchableOpacity style={styles.primaryBtn} onPress={() => setActiveModal(null)}>
               <Text style={styles.primaryBtnText}>Close</Text>
             </TouchableOpacity>
-            {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
-          {/* Custom CCCP Feedback Modal */}
-      <Modal visible={Boolean(feedback)} transparent animationType="fade" onRequestClose={() => setFeedback(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 }]}>
-            <Text style={[styles.modalTitle, { color: feedback?.isError ? COLORS.emergency : COLORS.success }]}>
-              {feedback?.title}
-            </Text>
-            <Text style={{ fontSize: 14, color: textSecondary, lineHeight: 20 }}>
-              {feedback?.message}
-            </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setFeedback(null)}>
-              <Text style={styles.primaryBtnText}>OK</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
       </Modal>
       {/* Custom CCCP Feedback Modal */}

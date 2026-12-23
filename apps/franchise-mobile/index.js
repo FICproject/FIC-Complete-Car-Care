@@ -5,7 +5,11 @@ import { displayFranchiseNotification } from './src/services/pushNotificationSer
 
 try {
   messaging().setBackgroundMessageHandler(async (remoteMessage) => {
-    await displayFranchiseNotification(remoteMessage);
+    // Hybrid notification+data messages are displayed natively by Android OS
+    // even when killed; only render via Notifee for data-only messages.
+    if (!remoteMessage?.notification && (remoteMessage?.data?.title || remoteMessage?.data?.body)) {
+      await displayFranchiseNotification(remoteMessage);
+    }
   });
 } catch (e) {
   // Firebase not configured yet

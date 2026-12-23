@@ -17,7 +17,11 @@ import {
 import { Home, Wrench, Car, Calendar, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
-import { initPushNotifications } from './src/services/pushNotificationService';
+import {
+  initPushNotifications,
+  syncPushTokenWithBackend,
+  unregisterDeviceToken,
+} from './src/services/pushNotificationService';
 import {
   loadStoredSession,
   saveStoredSession,
@@ -176,6 +180,7 @@ function AppContent() {
   }, [refreshPublicData, refreshCustomerData]);
 
   const handleLogout = useCallback(async () => {
+    await unregisterDeviceToken();
     await clearStoredSession();
     realtimeClient.disconnect();
     setUser(null);
@@ -300,6 +305,12 @@ function AppContent() {
     });
     return () => cleanup();
   }, [navigate]);
+
+  useEffect(() => {
+    if (user) {
+      syncPushTokenWithBackend();
+    }
+  }, [user]);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {

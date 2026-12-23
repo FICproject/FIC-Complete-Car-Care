@@ -12,7 +12,11 @@ import {
 } from 'react-native';
 import { Home, Briefcase, Calendar, Wallet, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
-import { initPushNotifications } from './src/services/pushNotificationService';
+import {
+  initPushNotifications,
+  syncPushTokenWithBackend,
+  unregisterDeviceToken,
+} from './src/services/pushNotificationService';
 import {
   loadStoredSession,
   saveStoredSession,
@@ -237,6 +241,12 @@ export default function App() {
     });
     return () => cleanup();
   }, []);
+
+  useEffect(() => {
+    if (user) {
+      syncPushTokenWithBackend();
+    }
+  }, [user]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -506,6 +516,7 @@ export default function App() {
                 style={styles.modalConfirmBtn}
                 onPress={async () => {
                   setLogoutModalVisible(false);
+                  await unregisterDeviceToken();
                   realtimeClient.disconnect();
                   await clearStoredSession();
                   setUser(null);

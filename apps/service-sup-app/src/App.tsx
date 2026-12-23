@@ -57,6 +57,7 @@ import {
   loadPreferences,
   loadSession,
   markNotificationReadApi,
+  registerDeviceTokenApi,
   saveLocalCollection,
   savePreferences,
   saveProfileLocal,
@@ -65,9 +66,15 @@ import {
   submitDelayUpdateApi,
   submitEscalationApi,
   submitQcReviewApi,
+  unregisterDeviceTokenApi,
   updateSupervisorPassword,
   updateSupervisorProfile,
 } from './api/serviceApi';
+import {
+  getCurrentFcmToken,
+  initPushMessagingBridge,
+  requestNotificationPermission,
+} from './utils/pushNotifications';
 import { serviceRealtime } from './services/realtime';
 import {
   BookingInspectorModal,
@@ -475,6 +482,42 @@ export default function App() {
       appStateSub.remove();
     };
   }, [token, booting, syncAll]);
+
+  // Register device FCM token for background/killed-app push notifications
+  useEffect(() => {
+    if (!token || booting) return;
+    let active = true;
+    let cleanup = () => {};
+    (async () => {
+      await requestNotificationPermission(
+        'Enable Service Alerts',
+        'Allow FIC Service to send urgent escalations, bookings, and SLA notifications even when the app is closed.',
+      );
+      if (!active) return;
+      const bridge = await initPushMessagingBridge({
+        onToken: async fcmToken => {
+          await registerDeviceTokenApi(fcmToken, 'com.cccp.servicesup').catch(() => {});
+        },
+        onForegroundMessage: msg => {
+          showToast(msg.body ? `${msg.title}: ${msg.body}` : msg.title);
+          syncAll(true);
+        },
+        onNotificationOpened: () => {
+          setNotifOpen(true);
+          syncAll(true);
+        },
+      });
+      if (active) {
+        cleanup = bridge.unsubscribe;
+      } else {
+        bridge.unsubscribe();
+      }
+    })();
+    return () => {
+      active = false;
+      cleanup();
+    };
+  }, [token, booting, showToast, syncAll]);
 
   // Android hardware back button
   useEffect(() => {
@@ -1012,6 +1055,10 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    const fcmToken = await getCurrentFcmToken().catch(() => null);
+    if (fcmToken) {
+      await unregisterDeviceTokenApi(fcmToken).catch(() => {});
+    }
     serviceRealtime.disconnect();
     await clearSession();
     setToken(null);

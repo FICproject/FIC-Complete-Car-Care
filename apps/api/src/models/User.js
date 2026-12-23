@@ -59,6 +59,25 @@ const userSchema = new mongoose.Schema(
     statusReason: { type: String, default: '', trim: true },
     statusUpdatedAt: { type: Date, default: null },
     statusUpdatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    notificationPreferences: {
+      pushEnabled: { type: Boolean, default: true },
+      categories: {
+        alert: { type: Boolean, default: true },
+        approval: { type: Boolean, default: true },
+        service: { type: Boolean, default: true },
+        insurance: { type: Boolean, default: true },
+        payout: { type: Boolean, default: true },
+        notice: { type: Boolean, default: true },
+      },
+    },
+    pushTokens: [
+      {
+        token: { type: String, required: true, trim: true },
+        platform: { type: String, enum: ['android', 'ios', 'web'], default: 'android' },
+        appId: { type: String, default: '', trim: true },
+        updatedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

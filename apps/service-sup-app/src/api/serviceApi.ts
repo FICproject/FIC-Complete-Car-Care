@@ -898,4 +898,23 @@ export async function markNotificationReadApi(id: string): Promise<ApiResult<any
   return apiRequest(`/notifications/${id}/read`, { method: 'PATCH' });
 }
 
+export async function registerDeviceTokenApi(
+  deviceToken: string,
+  appId = 'com.cccp.servicesup',
+): Promise<ApiResult<any>> {
+  if (!deviceToken) return { success: false, message: 'Empty device token', data: null };
+  return apiRequest('/notifications/device-token', {
+    method: 'POST',
+    body: { token: deviceToken, platform: 'android', appId },
+  });
+}
+
+export async function unregisterDeviceTokenApi(deviceToken: string): Promise<ApiResult<any>> {
+  if (!deviceToken) return { success: true, message: 'No token to remove', data: null };
+  return apiRequest('/notifications/device-token', {
+    method: 'DELETE',
+    body: { token: deviceToken },
+  });
+}
+
 export type { FranchiseSLA, GarageService, CustomerQuery, Technician };

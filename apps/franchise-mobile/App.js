@@ -13,7 +13,11 @@ import {
 } from 'react-native';
 import { Home, Calendar, Users, Wallet, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
-import { initPushNotifications } from './src/services/pushNotificationService';
+import {
+  initPushNotifications,
+  syncPushTokenWithBackend,
+  unregisterDeviceToken,
+} from './src/services/pushNotificationService';
 import {
   setOnUnauthorized,
   loadStoredSession,
@@ -268,6 +272,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (user?.token) {
+      syncPushTokenWithBackend();
+    }
+  }, [user?.token]);
+
+  useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (drawerOpen) {
         setDrawerOpen(false);
@@ -450,6 +460,7 @@ export default function App() {
 
   const handleLogout = async () => {
     setLogoutModalVisible(false);
+    await unregisterDeviceToken();
     await logoutFranchiseApi().catch(() => {});
     clearSessionState();
     navigate('Login', true);

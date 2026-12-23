@@ -38,6 +38,8 @@ export async function requestNotificationPermission(
   }
 }
 
+let lastFcmToken: string | null = null;
+
 function getNativeMessagingModule(): any | null {
   try {
     const globalObj = globalThis as any;
@@ -45,6 +47,19 @@ function getNativeMessagingModule(): any | null {
       return globalObj.__FIC_FCM_MESSAGING__;
     }
     return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getCurrentFcmToken(): Promise<string | null> {
+  if (lastFcmToken) return lastFcmToken;
+  const messagingFn = getNativeMessagingModule();
+  if (!messagingFn) return null;
+  try {
+    const token: string | null = (await messagingFn().getToken?.()) || null;
+    if (token) lastFcmToken = token;
+    return token;
   } catch {
     return null;
   }
@@ -58,6 +73,7 @@ export async function initPushMessagingBridge(opts: {
     category?: string;
     priority?: string;
   }) => void;
+  onNotificationOpened?: (data: Record<string, any>) => void;
 }): Promise<{ available: boolean; token: string | null; unsubscribe: () => void }> {
   const messagingFn = getNativeMessagingModule();
   if (!messagingFn) {
@@ -65,12 +81,17 @@ export async function initPushMessagingBridge(opts: {
   }
   try {
     const messaging = messagingFn();
+    await messaging.requestPermission?.().catch(() => {});
     const token: string | null = (await messaging.getToken?.()) || null;
     if (token) {
+      lastFcmToken = token;
       await opts.onToken(token);
     }
     const unsubToken = messaging.onTokenRefresh?.((nextToken: string) => {
-      if (nextToken) opts.onToken(nextToken);
+      if (nextToken) {
+        lastFcmToken = nextToken;
+        opts.onToken(nextToken);
+      }
     });
     const unsubMsg = messaging.onMessage?.((remoteMessage: any) => {
       const title = String(remoteMessage?.notification?.title || remoteMessage?.data?.title || 'FIC Alert');
@@ -82,12 +103,28 @@ export async function initPushMessagingBridge(opts: {
         priority: remoteMessage?.data?.priority,
       });
     });
+    const unsubOpened = messaging.onNotificationOpenedApp?.((remoteMessage: any) => {
+      if (opts.onNotificationOpened && remoteMessage?.data) {
+        opts.onNotificationOpened(remoteMessage.data);
+      }
+    });
+    if (opts.onNotificationOpened) {
+      messaging
+        .getInitialNotification?.()
+        .then((initial: any) => {
+          if (initial?.data && opts.onNotificationOpened) {
+            opts.onNotificationOpened(initial.data);
+          }
+        })
+        .catch(() => {});
+    }
     return {
       available: true,
       token,
       unsubscribe: () => {
         if (typeof unsubToken === 'function') unsubToken();
         if (typeof unsubMsg === 'function') unsubMsg();
+        if (typeof unsubOpened === 'function') unsubOpened();
       },
     };
   } catch {

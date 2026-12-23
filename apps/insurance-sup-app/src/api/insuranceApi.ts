@@ -893,3 +893,22 @@ export async function markNotificationRead(id: string): Promise<ApiResult<null>>
     method: 'PATCH',
   });
 }
+
+export async function registerDeviceToken(
+  deviceToken: string,
+  appId = 'com.cccp.insurancesup',
+): Promise<ApiResult<any>> {
+  if (!deviceToken) return { success: false, message: 'Empty device token', data: null };
+  return requestJson('/notifications/device-token', {
+    method: 'POST',
+    body: JSON.stringify({ token: deviceToken, platform: 'android', appId }),
+  });
+}
+
+export async function unregisterDeviceToken(deviceToken: string): Promise<ApiResult<any>> {
+  if (!deviceToken) return { success: true, message: 'No token to remove', data: null };
+  return requestJson('/notifications/device-token', {
+    method: 'DELETE',
+    body: JSON.stringify({ token: deviceToken }),
+  });
+}
