@@ -7,6 +7,15 @@ node_modules/
 dist/
 build/
 .turbo/
+.gradle/
+.cxx/
+*.apk
+*.aab
+*.lock
+!package-lock.json
+!pnpm-lock.yaml
+!yarn.lock
+!bun.lock
 
 # Environment & secrets
 .env

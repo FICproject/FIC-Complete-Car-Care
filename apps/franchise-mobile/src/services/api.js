@@ -15,10 +15,7 @@ try {
   asyncStorageInstance = null;
 }
 
-const DEFAULT_API_BASE =
-  Platform.OS === 'android'
-    ? 'http://10.0.2.2:3000/api/v1'
-    : 'http://localhost:3000/api/v1';
+const DEFAULT_API_BASE = 'https://fic-complete-car-care.onrender.com/api/v1';
 
 export function getApiBaseUrl() {
   const override =
