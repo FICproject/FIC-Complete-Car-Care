@@ -40,6 +40,7 @@ import {
   markAllNotificationsReadApi,
 } from './src/services/api';
 import { realtimeClient } from './src/services/realtime';
+import { EVENT_GROUPS } from './src/shared';
 import {
   TechSplashScreen,
   TechLoginScreen,
@@ -174,20 +175,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return undefined;
-    const events = [
-      'job:assigned',
-      'job:reassigned',
-      'job:accepted',
-      'job:started',
-      'job:completed',
-      'job:cancelled',
-      'booking:updated',
-      'emergency:assigned',
-      'emergency:updated',
-      'payout:updated',
-      'notification:created',
-    ];
-    const unsubs = events.map((evt) => realtimeClient.subscribe(evt, () => syncAllData()));
+    const unsubs = EVENT_GROUPS.technician.map((evt) => realtimeClient.subscribe(evt, () => syncAllData()));
     unsubs.push(
       realtimeClient.subscribe('technician:updated', (payload) => {
         if (!payload) return;

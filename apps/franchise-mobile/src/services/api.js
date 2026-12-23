@@ -128,38 +128,71 @@ export async function clearStoredSession() {
 export async function apiRequest(endpoint, options = {}) {
   const url = `${getApiBaseUrl()}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
-  const headers = {
-    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-    ...(options.headers || {}),
-  };
-  const token = options.token !== undefined ? options.token : authToken;
-  if (token && !headers.Authorization) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  const maxRetries = options.retries ?? 1;
+  const timeoutMs = options.timeoutMs || 25000;
+  const isTransient = (s) => s === 502 || s === 503 || s === 504;
 
-  const res = await fetch(url, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body
-      ? isFormData
-        ? options.body
-        : typeof options.body === 'string'
-        ? options.body
-        : JSON.stringify(options.body)
-      : undefined,
-  });
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const headers = {
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(options.headers || {}),
+      };
+      const token = options.token !== undefined ? options.token : authToken;
+      if (token && !headers.Authorization) {
+        headers.Authorization = `Bearer ${token}`;
+      }
 
-  const json = await res.json().catch(() => null);
-  if (res.status === 401 && !options.skipAuthReset && onUnauthorizedHandler) {
-    onUnauthorizedHandler(json?.message || 'Session expired. Please sign in again.');
+      const res = await fetch(url, {
+        method: options.method || 'GET',
+        headers,
+        signal: controller.signal,
+        body: options.body
+          ? isFormData
+            ? options.body
+            : typeof options.body === 'string'
+            ? options.body
+            : JSON.stringify(options.body)
+          : undefined,
+      });
+
+      const json = await res.json().catch(() => null);
+      if (res.status === 401 && !options.skipAuthReset && onUnauthorizedHandler) {
+        onUnauthorizedHandler(json?.message || 'Session expired. Please sign in again.');
+      }
+      if (!res.ok || (json && json.success === false)) {
+        if (isTransient(res.status) && attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        const fallbackMsg = isTransient(res.status)
+          ? 'Server is waking up. Please wait a few seconds and try again.'
+          : `Request failed (${res.status})`;
+        const err = new Error(json?.message || fallbackMsg);
+        err.status = res.status;
+        err.payload = json;
+        throw err;
+      }
+      return json?.data !== undefined ? json.data : json;
+    } catch (err) {
+      const isAbort = err?.name === 'AbortError';
+      if ((isAbort || !err?.status) && attempt < maxRetries && !options.skipRetry) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      if (isAbort) {
+        throw new Error('Request timed out. Server may be waking up—please try again.');
+      }
+      if (!err?.status && /network request failed/i.test(String(err?.message || ''))) {
+        throw new Error('Unable to reach the server. Check your internet connection and try again.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
-  if (!res.ok || (json && json.success === false)) {
-    const err = new Error(json?.message || `Request failed (${res.status})`);
-    err.status = res.status;
-    err.payload = json;
-    throw err;
-  }
-  return json?.data !== undefined ? json.data : json;
 }
 
 function unwrapArray(raw, key) {

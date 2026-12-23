@@ -1,5 +1,4 @@
 import express from 'express';
-import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { Franchise } from '../models/Franchise.js';
@@ -7,6 +6,7 @@ import { Notification } from '../models/SupportAndAudit.js';
 import { ok, fail, verifyJWT, signToken } from '../middleware/auth.js';
 import { addOfflineFranchise, getOfflineFranchiseById, addOfflineCustomer, getOfflineUserAccountStatus, getOfflineStaffByIdentifier } from '../offlineDemoRouter.js';
 import { emitRealtimeEvent } from '../services/realtime.js';
+import { hashPassword, verifyPassword } from '../utils/password.js';
 
 const DEMO_USERS = [
   {
@@ -354,7 +354,7 @@ router.post('/register/customer', async (req, res) => {
       ? primaryVehicle.fuelType
       : '';
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await hashPassword(password);
     const myCode = `FIC-CUST-${Math.floor(1000 + Math.random() * 9000)}`;
 
     if (mongoose.connection.readyState !== 1) {
@@ -440,7 +440,7 @@ router.post('/register/franchise', async (req, res) => {
     const cleanEmail = email.trim().toLowerCase();
     const cleanPhone = phone.trim();
     const appCode = `FRN-APP-${String(Math.floor(10000 + Math.random() * 90000))}`;
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await hashPassword(password);
 
     if (mongoose.connection.readyState !== 1) {
       const existsOffline = [...DEMO_USERS, ...OFFLINE_REGISTERED_USERS].some(
@@ -613,8 +613,11 @@ router.post('/login', async (req, res) => {
         (u) => u.email === idLower || u.phone === cleanId
       );
       if (registered) {
-        const validPw = await bcrypt.compare(password, registered.passwordHash);
+        const { valid: validPw, needsUpgrade } = await verifyPassword(password, registered.passwordHash);
         if (!validPw) return fail(res, 'Invalid credentials', 401);
+        if (needsUpgrade) {
+          hashPassword(password).then((h) => { registered.passwordHash = h; }).catch(() => {});
+        }
 
         const liveAcc = getOfflineUserAccountStatus({
           id: registered._id,
@@ -664,9 +667,15 @@ router.post('/login', async (req, res) => {
       let validDemoPw = false;
       if (demo) {
         const customHash = DEMO_PASSWORD_HASHES.get(demo._id);
-        validDemoPw = customHash
-          ? await bcrypt.compare(password, customHash)
-          : password === 'Password@123';
+        if (customHash) {
+          const checked = await verifyPassword(password, customHash);
+          validDemoPw = checked.valid;
+          if (checked.needsUpgrade) {
+            hashPassword(password).then((h) => DEMO_PASSWORD_HASHES.set(demo._id, h)).catch(() => {});
+          }
+        } else {
+          validDemoPw = password === 'Password@123';
+        }
       }
       if (!demo || !validDemoPw) {
         return fail(res, 'Invalid credentials', 401);
@@ -720,11 +729,19 @@ router.post('/login', async (req, res) => {
     const userQuery = cleanId.includes('@')
       ? { email: idLower }
       : { $or: [{ phone: cleanId }, { email: idLower }] };
-    const user = await User.findOne(userQuery).lean();
+    const user = await User.findOne(userQuery).select('-pushTokens -__v').lean();
     if (!user) return fail(res, 'Invalid credentials', 401);
 
-    const valid = await bcrypt.compare(password, user.passwordHash);
+    const { valid, needsUpgrade } = await verifyPassword(password, user.passwordHash);
     if (!valid) return fail(res, 'Invalid credentials', 401);
+
+    if (needsUpgrade) {
+      setImmediate(() => {
+        hashPassword(password)
+          .then((upgradedHash) => User.updateOne({ _id: user._id }, { $set: { passwordHash: upgradedHash } }))
+          .catch(() => {});
+      });
+    }
 
     if (!user.isActive || user.accountStatus === 'suspended' || user.accountStatus === 'dismissed') {
       const msg =
@@ -736,8 +753,10 @@ router.post('/login', async (req, res) => {
 
     let kycStatus = 'verified';
     let franchise = null;
+    if (user.franchiseId) {
+      franchise = await Franchise.findById(user.franchiseId).select('-kycDocs -__v').lean();
+    }
     if (user.role === 'franchise_owner' && user.franchiseId) {
-      franchise = await Franchise.findById(user.franchiseId);
       kycStatus = franchise?.kycStatus || 'pending';
       if (kycStatus !== 'verified') {
         const msg =
@@ -754,12 +773,10 @@ router.post('/login', async (req, res) => {
           data: buildApplicationStatusPayload(user, franchise, kycStatus),
         });
       }
-    } else if (user.franchiseId) {
-      franchise = await Franchise.findById(user.franchiseId);
     }
 
     const token = signToken(user, kycStatus);
-    const safeUser = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+    const safeUser = { ...user };
     delete safeUser.passwordHash;
 
     return ok(res, 'Login successful', { portalAccessGranted: true, token, user: safeUser, kycStatus, franchise });
@@ -873,9 +890,9 @@ router.put('/me/password', verifyJWT, async (req, res) => {
     if (mongoose.connection.readyState !== 1) {
       const registered = OFFLINE_REGISTERED_USERS.find((u) => String(u._id) === String(req.user._id));
       if (registered) {
-        const valid = await bcrypt.compare(currentPassword, registered.passwordHash);
+        const { valid } = await verifyPassword(currentPassword, registered.passwordHash);
         if (!valid) return fail(res, 'Current password is incorrect.', 400);
-        registered.passwordHash = await bcrypt.hash(newPassword, 10);
+        registered.passwordHash = await hashPassword(newPassword);
         registered.passwordUpdatedAt = new Date().toISOString();
         return ok(res, 'Password updated successfully.');
       }
@@ -884,10 +901,10 @@ router.put('/me/password', verifyJWT, async (req, res) => {
       if (demo) {
         const existingHash = DEMO_PASSWORD_HASHES.get(demo._id);
         const valid = existingHash
-          ? await bcrypt.compare(currentPassword, existingHash)
+          ? (await verifyPassword(currentPassword, existingHash)).valid
           : currentPassword === 'Password@123';
         if (!valid) return fail(res, 'Current password is incorrect.', 400);
-        const hashed = await bcrypt.hash(newPassword, 10);
+        const hashed = await hashPassword(newPassword);
         DEMO_PASSWORD_HASHES.set(demo._id, hashed);
         demo.passwordUpdatedAt = new Date().toISOString();
         return ok(res, 'Password updated successfully.');
@@ -897,10 +914,10 @@ router.put('/me/password', verifyJWT, async (req, res) => {
 
     const user = await User.findById(req.user._id);
     if (!user) return fail(res, 'Account not found.', 404);
-    const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+    const { valid } = await verifyPassword(currentPassword, user.passwordHash);
     if (!valid) return fail(res, 'Current password is incorrect.', 400);
 
-    user.passwordHash = await bcrypt.hash(newPassword, 10);
+    user.passwordHash = await hashPassword(newPassword);
     user.passwordUpdatedAt = new Date();
     await user.save();
     return ok(res, 'Password updated successfully.');

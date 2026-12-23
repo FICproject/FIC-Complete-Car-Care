@@ -45,6 +45,13 @@ import { useCustomer } from '../context/CustomerContext';
 import InsuranceApplicationForm from '../components/InsuranceApplicationForm';
 import MyVehiclesPage from './MyVehiclesPage';
 import { SERVICES_CATALOG, SERVICE_CENTERS, TRACKING_STAGES, INITIAL_CUSTOMER_POLICIES, INSURANCE_CATALOG } from '../data/mockData';
+import {
+  CUSTOMER_FUEL_TYPES,
+  CUSTOMER_POLICY_TYPES,
+  CUSTOMER_PLAN_TYPES,
+  CUSTOMER_NCB_SLABS,
+  LEAD_STATUS_META,
+} from '../../../../packages/shared-core/index.js';
 
 export function LoginPage() {
   const { login } = useCustomer();
@@ -4261,24 +4268,7 @@ export function SettingsPage() {
   );
 }
 
-const CUSTOMER_FUEL_TYPES = ['Petrol', 'Diesel', 'CNG', 'Electric', 'Hybrid'];
-const CUSTOMER_POLICY_TYPES = ['Renewal', 'New Car', 'Expired'];
-const CUSTOMER_PLAN_TYPES = ['Zero-Dep', 'Comprehensive', 'Standalone OD', 'Third-Party'];
-const CUSTOMER_NCB_SLABS = [0, 20, 25, 35, 45, 50];
-
-const LEAD_STATUS_META = {
-  new: { label: 'Submitted to Supervisor', step: 1, tone: 'bg-slate-100 text-slate-700 border-slate-200' },
-  contacted: { label: 'Supervisor Reviewing', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
-  filling_in_app: { label: 'Supervisor Reviewing', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
-  details_collected: { label: 'Details Verified', step: 2, tone: 'bg-blue-50 text-blue-700 border-blue-200' },
-  otp_pending: { label: 'Supervisor Call in Progress', step: 2, tone: 'bg-amber-50 text-amber-800 border-amber-200' },
-  call_for_otp: { label: 'Supervisor Call in Progress', step: 2, tone: 'bg-amber-50 text-amber-800 border-amber-200' },
-  quoted: { label: 'Quote Updated — Ready to Pay', step: 3, tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  quote_sent: { label: 'Quote Updated — Ready to Pay', step: 3, tone: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
-  payment_completed: { label: 'Payment Done — Policy Uploading', step: 4, tone: 'bg-teal-50 text-teal-800 border-teal-200' },
-  policy_issued: { label: 'Policy Uploaded — Ready to Download', step: 5, tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-  rejected: { label: 'Closed / Declined', step: 0, tone: 'bg-red-50 text-red-700 border-red-200' },
-};
+// Shared insurance constants & status metadata imported from @cccp/shared-core above.
 
 const CUSTOMER_COVERAGE_GUIDES = [
   {

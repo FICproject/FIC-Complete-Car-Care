@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
-  Alert,
 } from 'react-native';
 import {
   ChevronLeft,
@@ -14,11 +13,11 @@ import {
   CreditCard,
   CheckCircle2,
   Clock,
-  XCircle,
   Download,
   X,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import CustomAlertModal from '../components/CustomAlertModal';
 
 const FILTERS = ['All', 'Successful', 'Pending', 'Failed'];
 
@@ -26,6 +25,7 @@ export default function PaymentHistoryScreen({ bookings = [], onBack }) {
   const [filter, setFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [selectedTxn, setSelectedTxn] = useState(null);
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
 
   const transactions = bookings.map((b, idx) => {
     const isPaid = b.paymentStatus === 'Fully Paid';
@@ -110,12 +110,19 @@ export default function PaymentHistoryScreen({ bookings = [], onBack }) {
 
           <TouchableOpacity
             style={styles.downloadBtn}
-            onPress={() => Alert.alert('Receipt Downloaded', `Receipt for ${selectedTxn.id} saved.`)}
+            onPress={() => setAlertState({ visible: true, title: 'Receipt Downloaded', message: `Receipt for ${selectedTxn.id} saved.` })}
           >
             <Download size={18} color={COLORS.white} strokeWidth={2} />
             <Text style={styles.downloadBtnText}>Download Receipt</Text>
           </TouchableOpacity>
         </ScrollView>
+
+        <CustomAlertModal
+          visible={alertState.visible}
+          title={alertState.title}
+          message={alertState.message}
+          onClose={() => setAlertState({ visible: false, title: '', message: '' })}
+        />
       </View>
     );
   }
@@ -206,13 +213,13 @@ export default function PaymentHistoryScreen({ bookings = [], onBack }) {
               t.status === 'Successful' ? '#ECFDF5' : t.status === 'Failed' ? '#FEF2F2' : '#FFF7ED';
             return (
               <TouchableOpacity key={t.id} style={styles.txnCard} onPress={() => setSelectedTxn(t)}>
-                <View style={styles.rowBetween}>
+                <View style={styles.rowBetweenTop}>
                   <Text style={styles.txnService}>{t.serviceName}</Text>
                   <Text style={styles.txnAmount}>₹{t.amount}</Text>
                 </View>
                 <View style={[styles.rowBetween, { marginTop: 6 }]}>
-                  <Text style={styles.txnMeta}>#{t.bookingId} • {t.date} • {t.method}</Text>
-                  <View style={[styles.badge, { backgroundColor: statusBg }]}>
+                  <Text style={[styles.txnMeta, { flex: 1, paddingRight: 8 }]}>#{t.bookingId} • {t.date} • {t.method}</Text>
+                  <View style={[styles.badge, { backgroundColor: statusBg, flexShrink: 0 }]}>
                     <Text style={[styles.badgeText, { color: statusColor }]}>{t.status}</Text>
                   </View>
                 </View>
@@ -292,8 +299,9 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
   },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  txnService: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
-  txnAmount: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
+  rowBetweenTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  txnService: { flex: 1, paddingRight: 12, fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
+  txnAmount: { flexShrink: 0, fontSize: 15, fontWeight: '800', color: COLORS.success },
   txnMeta: { fontSize: 12, color: COLORS.textSecondary },
   badge: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10 },
   badgeText: { fontSize: 11, fontWeight: '800' },

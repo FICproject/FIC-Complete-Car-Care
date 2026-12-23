@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { franchiseRealtime } from '../services/realtime.js';
+import { EVENT_GROUPS } from '../../../../packages/shared-core/index.js';
 
 const AUTH_KEY = 'cccp_franchise_auth';
 const SESSION_TOKEN_KEY = 'cccp_franchise_session_v2';
@@ -532,32 +533,7 @@ export function FranchiseProvider({ children }) {
       return;
     }
     franchiseRealtime.connect(authToken);
-    const events = [
-      'booking:created',
-      'booking:accepted',
-      'booking:rejected',
-      'booking:cancelled',
-      'booking:updated',
-      'job:assigned',
-      'job:reassigned',
-      'job:accepted',
-      'job:started',
-      'job:completed',
-      'emergency:created',
-      'emergency:assigned',
-      'emergency:updated',
-      'service:updated',
-      'inventory:updated',
-      'order:created',
-      'order:updated',
-      'payment:completed',
-      'payment:updated',
-      'payout:updated',
-      'franchise:updated',
-      'technician:updated',
-      'notification:created',
-    ];
-    const unsubs = events.map((ev) => franchiseRealtime.subscribe(ev, () => scheduleRefresh()));
+    const unsubs = EVENT_GROUPS.franchise_owner.map((ev) => franchiseRealtime.subscribe(ev, () => scheduleRefresh()));
     const unsubResync = franchiseRealtime.onResync(() => scheduleRefresh());
 
     return () => {

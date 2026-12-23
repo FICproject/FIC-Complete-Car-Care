@@ -52,7 +52,15 @@ export async function verifyJWT(req, res, next) {
       return next();
     }
 
-    const user = await User.findById(decoded.userId).select('-passwordHash');
+    const userPromise = User.findById(decoded.userId).select('-passwordHash -pushTokens -__v').lean();
+    const shouldPrefetchFranchise = decoded.role === 'franchise_owner' && Boolean(decoded.franchiseId);
+    const [user, prefetchedFr] = shouldPrefetchFranchise
+      ? await Promise.all([
+          userPromise,
+          Franchise.findById(decoded.franchiseId).select('kycStatus isActive').lean(),
+        ])
+      : [await userPromise, null];
+
     if (!user || !user.isActive || user.accountStatus === 'suspended' || user.accountStatus === 'dismissed') {
       const msg =
         user?.accountStatus === 'dismissed'
@@ -64,7 +72,10 @@ export async function verifyJWT(req, res, next) {
     }
 
     if (user.role === 'franchise_owner' && user.franchiseId) {
-      const fr = await Franchise.findById(user.franchiseId).select('kycStatus isActive').lean();
+      const fr =
+        shouldPrefetchFranchise && String(user.franchiseId) === String(decoded.franchiseId)
+          ? prefetchedFr
+          : await Franchise.findById(user.franchiseId).select('kycStatus isActive').lean();
       if (fr && (fr.isActive === false || fr.kycStatus === 'suspended' || fr.kycStatus === 'dismissed' || fr.kycStatus === 'rejected')) {
         const msg =
           fr.kycStatus === 'dismissed' || fr.kycStatus === 'rejected'

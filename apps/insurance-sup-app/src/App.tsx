@@ -80,6 +80,7 @@ import {
   uploadPolicyDocument,
 } from './api/insuranceApi';
 import { insuranceRealtime } from './services/realtime';
+import { EVENT_GROUPS } from './shared';
 import {
   getCurrentFcmToken,
   initPushMessagingBridge,
@@ -527,15 +528,7 @@ export default function App() {
         syncAll(true);
       }, 450);
     };
-    const events = [
-      'insurance:updated',
-      'booking:updated',
-      'payment:completed',
-      'payment:updated',
-      'payout:updated',
-      'notification:created',
-    ];
-    const unsubs = events.map(ev => insuranceRealtime.subscribe(ev, scheduleRefresh));
+    const unsubs = EVENT_GROUPS.insurance_sup.map(ev => insuranceRealtime.subscribe(ev, scheduleRefresh));
     const unsubResync = insuranceRealtime.onResync(scheduleRefresh);
     const appStateSub = AppState.addEventListener('change', state => {
       if (state === 'active') {

@@ -1,0 +1,16 @@
+{
+  "name": "@cccp/shared-core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared platform-agnostic domain constants, validation, pricing, insurance helpers, and realtime event contracts for FIC CCCP websites and mobile apps.",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./constants": "./constants.js",
+    "./validation": "./validation.js",
+    "./pricing": "./pricing.js",
+    "./insurance": "./insurance.js",
+    "./realtimeEvents": "./realtimeEvents.js"
+  }
+}

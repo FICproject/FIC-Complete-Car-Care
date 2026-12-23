@@ -12,7 +12,6 @@ import {
   PermissionsAndroid,
   Platform,
   AppState,
-  Alert,
 } from 'react-native';
 import { Home, Wrench, Car, Calendar, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
@@ -31,6 +30,7 @@ import {
   registerApi,
   getCurrentUserApi,
   updateProfileApi,
+  changePasswordApi,
   fetchServices,
   fetchServiceCenters,
   fetchVehiclesApi,
@@ -43,11 +43,17 @@ import {
   createEmergencyApi,
   fetchInsuranceLeadsApi,
   createInsuranceLeadApi,
+  payInsuranceLeadApi,
   fetchNotificationsApi,
   markNotificationReadApi,
   fetchMyMemberships,
 } from './src/services/api';
 import { realtimeClient } from './src/services/realtime';
+import {
+  EVENT_GROUPS,
+  REALTIME_EVENTS,
+  buildInsuranceLeadPayload,
+} from './src/shared';
 import {
   SplashScreen,
   LoginScreen,
@@ -69,6 +75,7 @@ import {
   getInsuranceStatusInfo,
 } from './src/screens/InsuranceScreens';
 import SidebarDrawer from './src/components/SidebarDrawer';
+import CustomAlertModal from './src/components/CustomAlertModal';
 import SettingsScreen from './src/screens/SettingsScreen';
 import PaymentHistoryScreen from './src/screens/PaymentHistoryScreen';
 import EmergencyAssistanceScreen from './src/screens/EmergencyAssistanceScreen';
@@ -115,6 +122,7 @@ function AppContent() {
   const [selectedCenterForBooking, setSelectedCenterForBooking] = useState(null);
   const [editingPolicy, setEditingPolicy] = useState(null);
   const [selectedPolicy, setSelectedPolicy] = useState(null);
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
 
   const [services, setServices] = useState([]);
   const [centers, setCenters] = useState([]);
@@ -232,48 +240,41 @@ function AppContent() {
     };
   }, [refreshPublicData, refreshCustomerData]);
 
-  // Real-time WebSocket event subscriptions
+  // Real-time WebSocket event subscriptions (synced with Customer Website via shared-core)
   useEffect(() => {
-    const unsubs = [
-      realtimeClient.subscribe('service:updated', () => {
+    const refreshForEvent = (ev) => {
+      if (ev === REALTIME_EVENTS.SERVICE_UPDATED) {
         fetchServices().then(setServices).catch(() => {});
-      }),
-      realtimeClient.subscribe('center:updated', () => {
+        return;
+      }
+      if (ev === REALTIME_EVENTS.CENTER_UPDATED) {
         fetchServiceCenters().then(setCenters).catch(() => {});
-      }),
-      realtimeClient.subscribe('vehicle:updated', () => {
-        if (userRef.current) fetchVehiclesApi().then(setVehicles).catch(() => {});
-      }),
-      realtimeClient.subscribe('booking:created', () => {
-        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
-      }),
-      realtimeClient.subscribe('booking:updated', () => {
-        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
-      }),
-      realtimeClient.subscribe('payment:updated', () => {
-        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
-      }),
-      realtimeClient.subscribe('estimate:created', () => {
-        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
-      }),
-      realtimeClient.subscribe('estimate:updated', () => {
-        if (userRef.current) fetchBookingsApi().then(setBookings).catch(() => {});
-      }),
-      realtimeClient.subscribe('emergency:created', () => {
-        if (userRef.current) fetchNotificationsApi().then(setNotifications).catch(() => {});
-      }),
-      realtimeClient.subscribe('emergency:updated', () => {
-        if (userRef.current) fetchNotificationsApi().then(setNotifications).catch(() => {});
-      }),
-      realtimeClient.subscribe('insurance:updated', () => {
-        if (userRef.current) fetchInsuranceLeadsApi().then(setInsurancePolicies).catch(() => {});
-      }),
-      realtimeClient.subscribe('membership:updated', () => {
-        if (userRef.current) fetchMyMemberships().then(setMyMemberships).catch(() => {});
-      }),
-      realtimeClient.subscribe('notification:created', () => {
-        if (userRef.current) fetchNotificationsApi().then(setNotifications).catch(() => {});
-      }),
+        return;
+      }
+      if (ev === REALTIME_EVENTS.MEMBERSHIP_PLAN_UPDATED) {
+        fetchMyMemberships().then(setMyMemberships).catch(() => {});
+        return;
+      }
+      if (!userRef.current) return;
+      if (ev === REALTIME_EVENTS.VEHICLE_UPDATED) {
+        fetchVehiclesApi().then(setVehicles).catch(() => {});
+      } else if (ev === REALTIME_EVENTS.INSURANCE_UPDATED) {
+        fetchInsuranceLeadsApi().then(setInsurancePolicies).catch(() => {});
+      } else if (ev === REALTIME_EVENTS.MEMBERSHIP_UPDATED) {
+        fetchMyMemberships().then(setMyMemberships).catch(() => {});
+      } else if (
+        ev === REALTIME_EVENTS.EMERGENCY_CREATED ||
+        ev === REALTIME_EVENTS.EMERGENCY_UPDATED ||
+        ev === REALTIME_EVENTS.NOTIFICATION_CREATED
+      ) {
+        fetchNotificationsApi().then(setNotifications).catch(() => {});
+      } else {
+        fetchBookingsApi().then(setBookings).catch(() => {});
+      }
+    };
+
+    const unsubs = [
+      ...EVENT_GROUPS.customer.map((ev) => realtimeClient.subscribe(ev, () => refreshForEvent(ev))),
       realtimeClient.onResync(() => {
         refreshAll();
       }),
@@ -389,7 +390,7 @@ function AppContent() {
       const updated = await fetchVehiclesApi();
       setVehicles(updated);
     } catch (err) {
-      Alert.alert('Delete Failed', err?.message || 'Unable to delete vehicle.');
+      setAlertState({ visible: true, title: 'Delete Failed', message: err?.message || 'Unable to delete vehicle.' });
     }
   };
 
@@ -399,7 +400,7 @@ function AppContent() {
       const updated = await fetchVehiclesApi();
       setVehicles(updated);
     } catch (err) {
-      Alert.alert('Update Failed', err?.message || 'Unable to set default vehicle.');
+      setAlertState({ visible: true, title: 'Update Failed', message: err?.message || 'Unable to set default vehicle.' });
     }
   };
 
@@ -435,27 +436,40 @@ function AppContent() {
     }
   };
 
+  const handleChangePassword = async (currentPassword, newPassword) => {
+    const res = await changePasswordApi(currentPassword, newPassword);
+    if (!res?.success) {
+      throw new Error(res?.message || 'Unable to update password.');
+    }
+  };
+
   const handleSaveInsurance = async (policyData) => {
-    const payload = {
-      customerName: user?.name || '',
-      customerPhone: user?.phone || user?.mobile || '',
-      customerEmail: user?.email || '',
-      vehicleId: policyData.vehicleId,
-      vehicleRegNo: policyData.vehicleReg,
-      vehicleModel: policyData.vehicleModel,
-      provider: policyData.provider,
-      policyNumber: policyData.policyNumber,
-      insuranceType: policyData.insuranceType,
-      startDate: policyData.startDate,
-      expiryDate: policyData.expiryDate,
-      quotedPremium: Number(policyData.premium || 0),
-    };
+    const payload = buildInsuranceLeadPayload({
+      ...policyData,
+      customerName: policyData.customerName || user?.name || '',
+      customerPhone: policyData.customerPhone || user?.phone || user?.mobile || '',
+      vehicleRegNo: policyData.vehicleRegNo || policyData.vehicleReg || '',
+      source: policyData.source || 'Customer Mobile App',
+    });
     const res = await createInsuranceLeadApi(payload);
     if (!res?.success) {
-      throw new Error(res?.message || 'Unable to save insurance policy.');
+      throw new Error(res?.message || 'Unable to submit insurance request.');
     }
     const updated = await fetchInsuranceLeadsApi();
     setInsurancePolicies(updated);
+  };
+
+  const handlePayInsurance = async (leadId, paymentMethod) => {
+    const res = await payInsuranceLeadApi(leadId, { paymentMethod });
+    if (!res?.success) {
+      throw new Error(res?.message || 'Unable to process insurance payment.');
+    }
+    const updated = await fetchInsuranceLeadsApi();
+    setInsurancePolicies(updated);
+    const refreshed = updated.find((item) => item.id === String(leadId) || item._id === String(leadId));
+    if (refreshed) {
+      setSelectedPolicy(refreshed);
+    }
   };
 
   const handleMarkNotificationRead = async (id) => {
@@ -634,6 +648,8 @@ function AppContent() {
         {screen === 'ServiceRequest' && (
           <ServiceRequestScreen
             vehicles={vehicles}
+            services={services}
+            centers={centers}
             initialService={selectedServiceForBooking}
             initialCenter={selectedCenterForBooking}
             onAddVehicle={handleSaveVehicle}
@@ -721,16 +737,24 @@ function AppContent() {
               setSelectedPolicy(p);
               navigate('InsuranceDetails');
             }}
+            onPayNow={handlePayInsurance}
+            onRefresh={refreshCustomerData}
           />
         )}
         {screen === 'AddInsurance' && (
           <AddInsuranceScreen
+            user={user}
             vehicles={vehicles}
             initialPolicy={editingPolicy}
             onBack={() => goBack() || navigate('Insurance')}
             onSave={async (saved) => {
               await handleSaveInsurance(saved);
               setEditingPolicy(null);
+              setAlertState({
+                visible: true,
+                title: 'Request Submitted',
+                message: 'Your car insurance request has been sent to our Insurance Supervisor.',
+              });
               goBack() || navigate('Insurance');
             }}
           />
@@ -739,14 +763,7 @@ function AppContent() {
           <InsuranceDetailsScreen
             policy={selectedPolicy}
             onBack={() => goBack() || navigate('Insurance')}
-            onEdit={(p) => {
-              setEditingPolicy(p);
-              navigate('AddInsurance');
-            }}
-            onDelete={(id) => {
-              setInsurancePolicies((prev) => prev.filter((item) => item.id !== id));
-              goBack() || navigate('Insurance');
-            }}
+            onPayNow={handlePayInsurance}
           />
         )}
         {screen === 'Profile' && (
@@ -757,6 +774,7 @@ function AppContent() {
             onBack={() => navigate('Home', true)}
             onNavigate={(next) => navigate(next)}
             onEditProfile={() => navigate('EditProfile')}
+            onChangePassword={handleChangePassword}
             onLogout={() => setLogoutModalVisible(true)}
           />
         )}
@@ -893,6 +911,12 @@ function AppContent() {
           }
         }}
         onLogout={() => setLogoutModalVisible(true)}
+      />
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onClose={() => setAlertState({ visible: false, title: '', message: '' })}
       />
     </SafeAreaView>
   );

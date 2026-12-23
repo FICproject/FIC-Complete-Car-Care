@@ -41,6 +41,7 @@ import {
   markAllNotificationsReadApi,
 } from './src/services/api';
 import { franchiseRealtime } from './src/services/realtime';
+import { EVENT_GROUPS } from './src/shared';
 import { FranchiseDialog } from './src/components/FranchiseDialog';
 import {
   FranchiseSplashScreen,
@@ -67,31 +68,7 @@ import {
 } from './src/screens/FranchiseOperationsScreens';
 import FranchiseProfileScreen from './src/screens/FranchiseProfileScreen';
 
-const LIVE_SYNC_EVENTS = [
-  'booking:created',
-  'booking:updated',
-  'booking:accepted',
-  'booking:rejected',
-  'booking:cancelled',
-  'job:assigned',
-  'job:accepted',
-  'job:started',
-  'job:updated',
-  'job:completed',
-  'job:status_changed',
-  'emergency:created',
-  'emergency:assigned',
-  'emergency:updated',
-  'service:updated',
-  'inventory:updated',
-  'order:created',
-  'order:updated',
-  'payment:completed',
-  'payout:updated',
-  'franchise:updated',
-  'technician:updated',
-  'notification:created',
-];
+const LIVE_SYNC_EVENTS = EVENT_GROUPS.franchise_owner;
 
 export default function App() {
   const [screen, setScreen] = useState('Splash');

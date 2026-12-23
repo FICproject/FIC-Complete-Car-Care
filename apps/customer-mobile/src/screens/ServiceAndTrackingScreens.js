@@ -1,19 +1,31 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Alert, TextInput, ActivityIndicator, Linking, Modal } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  ActivityIndicator,
+  Linking,
+  Modal,
+} from 'react-native';
 import {
   ChevronLeft,
   Truck,
   CheckCircle2,
-  MapPin,
   Phone,
   User,
-  Navigation,
   Car,
   CreditCard,
   Plus,
   Calendar as CalendarIcon,
+  Star,
+  MapPin,
+  Clock,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import CustomAlertModal from '../components/CustomAlertModal';
 import {
   fetchServices,
   fetchServiceCenters,
@@ -22,6 +34,12 @@ import {
   verifyAdvancePaymentApi,
   normalizeBooking,
 } from '../services/api';
+
+import {
+  DEFAULT_TIME_SLOTS,
+  mergeTimeSlots as mergeWithDefaultSlots,
+  computeBookingPricing,
+} from '../shared';
 
 function ScreenHeader({ title, onBack }) {
   return (
@@ -80,6 +98,7 @@ export function TowingServiceScreen({ onBack, onRequestTowing }) {
 }
 
 export function LiveTrackingScreen({ activeBooking = null, onBack }) {
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
   const stages = [
     'Service Accepted',
     'Technician Assigned',
@@ -107,7 +126,6 @@ export function LiveTrackingScreen({ activeBooking = null, onBack }) {
     <View style={styles.container}>
       <ScreenHeader title="Track Your Service" onBack={onBack} />
       <ScrollView contentContainerStyle={styles.scroll}>
-        {/* Assigned Technician Card with Call Option */}
         <View style={styles.techCard}>
           <View style={styles.techAvatar}>
             <User size={24} color={COLORS.navy} strokeWidth={1.75} />
@@ -123,7 +141,11 @@ export function LiveTrackingScreen({ activeBooking = null, onBack }) {
               if (techPhone) {
                 Linking.openURL(`tel:${techPhone}`);
               } else {
-                Alert.alert('Contact Unavailable', 'A technician contact number will appear once assigned.');
+                setAlertState({
+                  visible: true,
+                  title: 'Contact Unavailable',
+                  message: 'A technician contact number will appear once assigned.',
+                });
               }
             }}
           >
@@ -131,7 +153,6 @@ export function LiveTrackingScreen({ activeBooking = null, onBack }) {
           </TouchableOpacity>
         </View>
 
-        {/* Service Status & Progress */}
         <View style={styles.progressCard}>
           <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 4 }}>
             Service Status Updates
@@ -153,55 +174,44 @@ export function LiveTrackingScreen({ activeBooking = null, onBack }) {
           })}
         </View>
       </ScrollView>
+
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onClose={() => setAlertState({ visible: false, title: '', message: '' })}
+      />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background },
-  header: { height: 56, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  backBtn: { padding: 6 },
-  headerTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary },
-  scroll: { padding: 16, gap: 16, paddingBottom: 120 },
-  illustrationBox: { height: 150, backgroundColor: COLORS.white, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 22, fontWeight: '800', color: COLORS.textPrimary, lineHeight: 29 },
-  featureList: { gap: 10 },
-  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  featureText: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
-  primaryBtn: { backgroundColor: COLORS.primary, borderRadius: 28, paddingVertical: 15, alignItems: 'center' },
-  primaryBtnText: { color: COLORS.white, fontSize: 15, fontWeight: '800' },
-  subHeading: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 },
-  stepsCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: COLORS.border, gap: 12 },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stepBadge: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#FFF0DC', alignItems: 'center', justifyContent: 'center' },
-  stepNum: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
-  stepLabel: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
-  mapBox: { height: 220, backgroundColor: '#EFECE6', borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, padding: 20, justifyContent: 'space-between', alignItems: 'center' },
-  mapPinTop: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.white, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
-  mapPinMid: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.white, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
-  routeLine: { width: 3, height: 70, backgroundColor: COLORS.primary, borderRadius: 2 },
-  mapLabel: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
-  techCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: COLORS.border, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  techAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#FFF0DC', alignItems: 'center', justifyContent: 'center' },
-  techStatus: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
-  techEta: { fontSize: 12, fontWeight: '700', color: COLORS.primary, marginTop: 2 },
-  techReg: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary, marginTop: 2 },
-  callBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
-  progressCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: COLORS.border, gap: 12 },
-  progressItem: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  progressLabel: { fontSize: 13, color: COLORS.textSecondary },
-  progressLabelDone: { color: COLORS.textPrimary, fontWeight: '700' },
-});
-
-export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, initialService = null, onViewBookings, vehicles: propVehicles = [], onAddVehicle }) {
+export function ServiceRequestScreen({
+  onBack,
+  onConfirm,
+  initialCenter = null,
+  initialService = null,
+  onViewBookings,
+  vehicles: propVehicles = [],
+  services: propServices = [],
+  centers: propCenters = [],
+  onAddVehicle,
+}) {
   const [step, setStep] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(propServices.length === 0 || propCenters.length === 0);
   const [submitting, setSubmitting] = useState(false);
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
 
-  const [servicesList, setServicesList] = useState([]);
-  const [selectedServices, setSelectedServices] = useState([]);
-  const [centersList, setCentersList] = useState([]);
-  const [selectedCenter, setSelectedCenter] = useState(initialCenter);
+  const showAlert = (title, message) => setAlertState({ visible: true, title, message });
+
+  const [servicesList, setServicesList] = useState(propServices);
+  const [selectedServices, setSelectedServices] = useState(() => {
+    if (initialService) return [initialService];
+    return propServices.length > 0 ? [propServices[0]] : [];
+  });
+  const [centersList, setCentersList] = useState(propCenters);
+  const [selectedCenter, setSelectedCenter] = useState(
+    initialCenter || (propCenters.length > 0 ? propCenters[0] : null)
+  );
 
   const [localVehicles, setLocalVehicles] = useState(propVehicles);
   const vehicles = propVehicles.length > 0 ? propVehicles : localVehicles;
@@ -218,12 +228,14 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
   });
   const [selectedDate, setSelectedDate] = useState('Today');
   const [calendarModalVisible, setCalendarModalVisible] = useState(false);
-  const [slots, setSlots] = useState([]);
-  const [selectedSlot, setSelectedSlot] = useState('');
+  const [slots, setSlots] = useState(DEFAULT_TIME_SLOTS);
+  const [selectedSlot, setSelectedSlot] = useState(DEFAULT_TIME_SLOTS[0].time);
+  const [notes, setNotes] = useState('');
+  const [serviceMode, setServiceMode] = useState('workshop'); // 'workshop' | 'pickup'
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [confirmedBooking, setConfirmedBooking] = useState(null);
 
-  const toApiDate = (label) => {
+  const toApiDate = useCallback((label) => {
     const dt = new Date();
     if (label === 'Today') return dt.toISOString().slice(0, 10);
     if (label === 'Tomorrow') {
@@ -232,22 +244,37 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
     }
     const parsed = new Date(label);
     return Number.isNaN(parsed.getTime()) ? dt.toISOString().slice(0, 10) : parsed.toISOString().slice(0, 10);
-  };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([fetchServices(), fetchServiceCenters()])
-      .then(([srvs, ctrs]) => {
+    if (propServices.length > 0 && servicesList.length === 0) {
+      setServicesList(propServices);
+    }
+    if (propCenters.length > 0 && centersList.length === 0) {
+      setCentersList(propCenters);
+      if (!selectedCenter) setSelectedCenter(initialCenter || propCenters[0]);
+    }
+    Promise.allSettled([fetchServices(), fetchServiceCenters()])
+      .then(([srvsRes, ctrsRes]) => {
         if (!mounted) return;
+        const srvs = srvsRes.status === 'fulfilled' && srvsRes.value.length > 0 ? srvsRes.value : propServices;
+        const ctrs = ctrsRes.status === 'fulfilled' && ctrsRes.value.length > 0 ? ctrsRes.value : propCenters;
         setServicesList(srvs);
-        if (initialService) {
-          const matched = srvs.find((s) => s.id === initialService.id || s.name === initialService.name);
-          setSelectedServices([matched || initialService]);
-        } else if (srvs.length > 0) {
-          setSelectedServices([srvs[0]]);
-        }
+        setSelectedServices((prev) => {
+          if (initialService) {
+            const matched = srvs.find((s) => s.id === initialService.id || s.name === initialService.name);
+            return [matched || initialService];
+          }
+          if (prev.length > 0) return prev;
+          return srvs.length > 0 ? [srvs[0]] : [];
+        });
         setCentersList(ctrs);
-        if (!initialCenter && ctrs.length > 0) setSelectedCenter(ctrs[0]);
+        setSelectedCenter((prev) => {
+          if (initialCenter) return initialCenter;
+          if (prev && ctrs.some((c) => c.id === prev.id)) return prev;
+          return ctrs.length > 0 ? ctrs[0] : prev;
+        });
         setLoading(false);
       })
       .catch(() => {
@@ -256,7 +283,7 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
     return () => {
       mounted = false;
     };
-  }, [initialCenter, initialService]);
+  }, [initialCenter, initialService, propServices, propCenters]);
 
   useEffect(() => {
     if (propVehicles.length > 0 && !selectedVehicle) {
@@ -266,25 +293,32 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
 
   useEffect(() => {
     let mounted = true;
+    const applySlots = (raw) => {
+      const merged = mergeWithDefaultSlots(raw);
+      setSlots(merged);
+      setSelectedSlot((prev) => {
+        const stillValid = merged.some((item) => item.time === prev && item.available);
+        if (stillValid) return prev;
+        const firstAvail = merged.find((item) => item.available);
+        return firstAvail ? firstAvail.time : DEFAULT_TIME_SLOTS[0].time;
+      });
+    };
+
     if (selectedCenter?.id) {
       fetchAvailableSlots(selectedCenter.id, toApiDate(selectedDate))
         .then((s) => {
-          if (!mounted) return;
-          setSlots(s);
-          const firstAvail = s.find((item) => item.available);
-          setSelectedSlot(firstAvail ? firstAvail.time : '');
+          if (mounted) applySlots(s);
         })
         .catch(() => {
-          if (mounted) {
-            setSlots([]);
-            setSelectedSlot('');
-          }
+          if (mounted) applySlots([]);
         });
+    } else {
+      applySlots([]);
     }
     return () => {
       mounted = false;
     };
-  }, [selectedCenter, selectedDate]);
+  }, [selectedCenter, selectedDate, toApiDate]);
 
   const toggleService = (srv) => {
     setSelectedServices((prev) => {
@@ -296,15 +330,17 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
     });
   };
 
-  const subtotal = selectedServices.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
-  const gst = Math.round(subtotal * 0.18);
-  const totalAmount = subtotal + gst;
-  const advanceAmount = Math.round(totalAmount * 0.3);
-  const remainingAmount = totalAmount - advanceAmount;
+  const {
+    subtotal,
+    taxes: gst,
+    total: totalAmount,
+    advanceAmount,
+    balanceDue: remainingAmount,
+  } = computeBookingPricing(selectedServices, { includeGst: true });
 
   const handleAddVehicle = async () => {
     if (!newReg.trim() || !newModel.trim()) {
-      Alert.alert('Validation', 'Please enter vehicle registration and model.');
+      showAlert('Validation', 'Please enter vehicle registration and model.');
       return;
     }
     const vPayload = {
@@ -328,25 +364,29 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
       setNewModel('');
       setAddingVehicle(false);
     } catch (err) {
-      Alert.alert('Error', err?.message || 'Unable to save vehicle.');
+      showAlert('Error', err?.message || 'Unable to save vehicle.');
     }
   };
 
   const handlePaymentAndConfirm = async () => {
-    if (!selectedCenter?.id) {
-      Alert.alert('Validation', 'Please select a service center.');
+    if (!selectedVehicle?.id) {
+      showAlert('Validation', 'Please select or add a vehicle.');
+      setStep(1);
       return;
     }
-    if (!selectedVehicle?.id) {
-      Alert.alert('Validation', 'Please select or add a vehicle.');
+    if (!selectedCenter?.id) {
+      showAlert('Validation', 'Please select a service center.');
+      setStep(2);
       return;
     }
     if (!selectedServices[0]?.id) {
-      Alert.alert('Validation', 'Please select at least one service.');
+      showAlert('Validation', 'Please select at least one service.');
+      setStep(3);
       return;
     }
     if (!selectedSlot) {
-      Alert.alert('Validation', 'Please select an available time slot.');
+      showAlert('Validation', 'Please select an available time slot.');
+      setStep(4);
       return;
     }
     setSubmitting(true);
@@ -366,7 +406,9 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
         timeSlot: selectedSlot,
         servicePincode: selectedCenter.pincode || '',
         serviceAddress: selectedCenter.address || '',
-        serviceMode: 'workshop',
+        serviceMode,
+        notes: notes.trim(),
+        customerNotes: notes.trim(),
         idempotencyKey,
       });
 
@@ -398,6 +440,7 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
         paymentStatus: 'PARTIAL',
         paymentMethod,
         advanceTxnId,
+        notes: notes.trim(),
         serviceName: selectedServices.map((s) => s.name).join(', '),
         centerName: selectedCenter.name,
       });
@@ -414,10 +457,10 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
       });
       setStep(7);
       if (onConfirm) {
-        onConfirm(normalized);
+        await onConfirm(normalized);
       }
     } catch (e) {
-      Alert.alert('Booking Not Confirmed', e?.message || 'Advance payment failed. Please try again.');
+      showAlert('Booking Not Confirmed', e?.message || 'Advance payment failed. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -441,108 +484,12 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
         title={step === 7 ? 'Booking Confirmed' : `Book Service (Step ${step}/6)`}
         onBack={() => (step > 1 && step < 7 ? setStep(step - 1) : onBack())}
       />
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {/* Step 1/6: Select Vehicle */}
         {step === 1 && (
           <>
-            <Text style={styles.subHeading}>1. Select Services (Multi-select)</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 }}>
-              {servicesList.map((srv) => {
-                const active = selectedServices.some((s) => s.id === srv.id);
-                return (
-                  <TouchableOpacity
-                    key={srv.id}
-                    onPress={() => toggleService(srv)}
-                    style={{
-                      width: '48.2%',
-                      borderRadius: 16,
-                      padding: 12,
-                      borderWidth: 1.5,
-                      borderColor: active ? '#F97316' : '#E5E7EB',
-                      backgroundColor: active ? '#FFF9F2' : COLORS.white,
-                      justifyContent: 'space-between',
-                      minHeight: 132,
-                    }}
-                  >
-                    <View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
-                        <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary, flex: 1 }} numberOfLines={2}>
-                          {srv.name}
-                        </Text>
-                        <View
-                          style={{
-                            width: 18,
-                            height: 18,
-                            borderRadius: 9,
-                            borderWidth: 1.5,
-                            borderColor: active ? '#F97316' : '#D1D5DB',
-                            backgroundColor: active ? '#F97316' : 'transparent',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {active && <CheckCircle2 size={12} color={COLORS.white} strokeWidth={2.5} />}
-                        </View>
-                      </View>
-                      <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 4, lineHeight: 15 }} numberOfLines={2}>
-                        {srv.description}
-                      </Text>
-                    </View>
-                    <View style={{ marginTop: 8 }}>
-                      <Text style={{ fontSize: 15, fontWeight: '900', color: '#F97316' }}>
-                        {srv.price > 0 ? `₹${srv.price}` : 'Free'}
-                      </Text>
-                      <Text style={{ fontSize: 10, color: COLORS.navy, fontWeight: '700', marginTop: 2 }} numberOfLines={1}>
-                        {srv.category} • {srv.duration}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-            <TouchableOpacity style={[styles.primaryBtn, { marginTop: 14 }]} onPress={() => setStep(2)}>
-              <Text style={styles.primaryBtnText}>
-                Next: Select Service Center ({selectedServices.length} selected • ₹{subtotal})
-              </Text>
-            </TouchableOpacity>
-          </>
-        )}
-
-        {step === 2 && (
-          <>
-            <Text style={styles.subHeading}>2. Select Service Center</Text>
-            {centersList.map((c) => {
-              const active = selectedCenter?.id === c.id;
-              return (
-                <TouchableOpacity
-                  key={c.id}
-                  onPress={() => setSelectedCenter(c)}
-                  style={[
-                    styles.stepsCard,
-                    {
-                      borderColor: active ? COLORS.primary : COLORS.border,
-                      backgroundColor: active ? '#FFF5E8' : COLORS.white,
-                      marginBottom: 8,
-                    },
-                  ]}
-                >
-                  <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary }}>{c.name}</Text>
-                  <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{c.address}</Text>
-                  <Text style={{ fontSize: 11, color: COLORS.primary, fontWeight: '700' }}>
-                    {c.distance || 'Nearby'} • {c.hours || 'Open 24/7'}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setStep(3)}>
-              <Text style={styles.primaryBtnText}>Next: Select Vehicle</Text>
-            </TouchableOpacity>
-          </>
-        )}
-
-        {step === 3 && (
-          <>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={styles.subHeading}>3. Select Vehicle</Text>
+            <View style={styles.rowBetween}>
+              <Text style={styles.subHeading}>1. Select Vehicle</Text>
               <TouchableOpacity
                 onPress={() => setAddingVehicle((v) => !v)}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
@@ -552,19 +499,20 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
               </TouchableOpacity>
             </View>
             {addingVehicle && (
-              <View style={[styles.stepsCard, { gap: 8, marginBottom: 8 }]}>
+              <View style={[styles.stepsCard, { gap: 8 }]}>
                 <TextInput
                   placeholder="Registration (e.g. KA 01 XY 4321)"
                   value={newReg}
                   onChangeText={setNewReg}
-                  style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 10, color: COLORS.textPrimary }}
+                  autoCapitalize="characters"
+                  style={styles.textInput}
                   placeholderTextColor={COLORS.textSecondary}
                 />
                 <TextInput
                   placeholder="Car Model (e.g. Honda City)"
                   value={newModel}
                   onChangeText={setNewModel}
-                  style={{ borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, padding: 10, color: COLORS.textPrimary }}
+                  style={styles.textInput}
                   placeholderTextColor={COLORS.textSecondary}
                 />
                 <TouchableOpacity style={styles.primaryBtn} onPress={handleAddVehicle}>
@@ -572,78 +520,202 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
                 </TouchableOpacity>
               </View>
             )}
-            {vehicles.map((v) => {
-              const active = selectedVehicle?.id === v.id;
-              return (
-                <TouchableOpacity
-                  key={v.id}
-                  onPress={() => setSelectedVehicle(v)}
-                  style={[
-                    styles.stepsCard,
-                    {
-                      borderColor: active ? COLORS.primary : COLORS.border,
-                      backgroundColor: active ? '#FFF5E8' : COLORS.white,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 12,
-                      marginBottom: 8,
-                    },
-                  ]}
-                >
-                  <Car size={24} color={COLORS.navy} strokeWidth={1.75} />
-                  <View>
-                    <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary }}>{v.reg}</Text>
-                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{v.model} • {v.fuel}</Text>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setStep(4)}>
-              <Text style={styles.primaryBtnText}>Next: Date &amp; Time</Text>
+            {vehicles.length === 0 ? (
+              <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 24 }]}>
+                <Car size={34} color="#F5820D" strokeWidth={1.6} />
+                <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>No Saved Vehicles</Text>
+                <Text style={{ fontSize: 12, color: COLORS.textSecondary, textAlign: 'center' }}>
+                  Tap + Add Vehicle above to register your car before booking.
+                </Text>
+              </View>
+            ) : (
+              vehicles.map((v) => {
+                const active = selectedVehicle?.id === v.id;
+                const vReg = v.regNumber || v.reg || '';
+                const vLabel = [v.brand || v.make, v.model].filter(Boolean).join(' ') || v.model || 'Vehicle';
+                return (
+                  <TouchableOpacity
+                    key={v.id}
+                    onPress={() => setSelectedVehicle(v)}
+                    style={[
+                      styles.stepsCard,
+                      styles.selectCard,
+                      active && styles.selectCardActive,
+                    ]}
+                  >
+                    <Car size={24} color={COLORS.navy} strokeWidth={1.75} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary }}>{vReg}</Text>
+                      <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
+                        {vLabel} • {v.fuelType || v.fuel || 'Petrol'}
+                      </Text>
+                    </View>
+                    {active ? <CheckCircle2 size={20} color="#F5820D" strokeWidth={2.2} /> : null}
+                  </TouchableOpacity>
+                );
+              })
+            )}
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 6 }]}
+              onPress={() => {
+                if (!selectedVehicle?.id) {
+                  showAlert('Validation', 'Please select or add a vehicle to continue.');
+                  return;
+                }
+                setStep(2);
+              }}
+            >
+              <Text style={styles.primaryBtnText}>Next: Select Service Center</Text>
             </TouchableOpacity>
           </>
         )}
 
+        {/* Step 2/6: Select Service Center */}
+        {step === 2 && (
+          <>
+            <Text style={styles.subHeading}>2. Select Service Center</Text>
+            {centersList.length === 0 ? (
+              <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 24 }]}>
+                <MapPin size={34} color="#F5820D" strokeWidth={1.6} />
+                <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>No Service Centers Available</Text>
+                <Text style={{ fontSize: 12, color: COLORS.textSecondary, textAlign: 'center' }}>
+                  Unable to load nearby workshops right now. Please try again.
+                </Text>
+              </View>
+            ) : (
+              centersList.map((c) => {
+                const active = selectedCenter?.id === c.id;
+                return (
+                  <TouchableOpacity
+                    key={c.id}
+                    onPress={() => setSelectedCenter(c)}
+                    style={[
+                      styles.stepsCard,
+                      active && styles.selectCardActive,
+                    ]}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary, flex: 1, paddingRight: 8 }}>
+                        {c.name}
+                      </Text>
+                      <View style={styles.ratingPill}>
+                        <Star size={12} color="#F59E0B" fill="#F59E0B" strokeWidth={1.75} />
+                        <Text style={styles.ratingText}>{c.rating || '4.8'}</Text>
+                      </View>
+                    </View>
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>{c.address || c.city || 'Authorized CCCP Hub'}</Text>
+                    <Text style={{ fontSize: 11, color: '#EA580C', fontWeight: '700' }}>
+                      {c.distance || 'Nearby'} • {c.hours || 'Open 8:00 AM - 8:00 PM'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })
+            )}
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 6 }]}
+              onPress={() => {
+                if (!selectedCenter?.id) {
+                  showAlert('Validation', 'Please select a service center to continue.');
+                  return;
+                }
+                setStep(3);
+              }}
+            >
+              <Text style={styles.primaryBtnText}>Next: Select Services</Text>
+            </TouchableOpacity>
+          </>
+        )}
+
+        {/* Step 3/6: Select Services (Multi-select) */}
+        {step === 3 && (
+          <>
+            <Text style={styles.subHeading}>3. Select Services (Multi-select)</Text>
+            {servicesList.length === 0 ? (
+              <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 24 }]}>
+                <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>No Services Available</Text>
+                <Text style={{ fontSize: 12, color: COLORS.textSecondary, textAlign: 'center' }}>
+                  Service catalog is still loading. Please go back and retry.
+                </Text>
+              </View>
+            ) : (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 }}>
+                {servicesList.map((srv) => {
+                  const active = selectedServices.some((s) => s.id === srv.id);
+                  return (
+                    <TouchableOpacity
+                      key={srv.id}
+                      onPress={() => toggleService(srv)}
+                      style={[
+                        styles.serviceCard,
+                        active && styles.serviceCardActive,
+                      ]}
+                    >
+                      <View>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                          <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary, flex: 1 }} numberOfLines={2}>
+                            {srv.name}
+                          </Text>
+                          <View style={[styles.checkCircle, active && styles.checkCircleActive]}>
+                            {active && <CheckCircle2 size={12} color={COLORS.white} strokeWidth={2.5} />}
+                          </View>
+                        </View>
+                        <Text style={{ fontSize: 11, color: COLORS.textSecondary, marginTop: 4, lineHeight: 15 }} numberOfLines={2}>
+                          {srv.description}
+                        </Text>
+                      </View>
+                      <View style={{ marginTop: 8 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '900', color: '#F5820D' }}>
+                          {srv.price > 0 ? `₹${srv.price}` : 'Free'}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: COLORS.navy, fontWeight: '700', marginTop: 2 }} numberOfLines={1}>
+                          {srv.category} • {srv.duration}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 10 }]}
+              onPress={() => {
+                if (selectedServices.length === 0) {
+                  showAlert('Validation', 'Please select at least one service.');
+                  return;
+                }
+                setStep(4);
+              }}
+            >
+              <Text style={styles.primaryBtnText}>
+                Next: Date &amp; Time ({selectedServices.length} selected • ₹{subtotal})
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
+
+        {/* Step 4/6: Select Date & Time Slot */}
         {step === 4 && (
           <>
             <Text style={styles.subHeading}>4. Select Date &amp; Time Slot</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12, alignItems: 'center' }}>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
               {['Today', 'Tomorrow'].map((d) => {
                 const active = selectedDate === d;
                 return (
                   <TouchableOpacity
                     key={d}
                     onPress={() => setSelectedDate(d)}
-                    style={{
-                      flex: 1,
-                      height: 44,
-                      borderRadius: 12,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderWidth: active ? 1.5 : 1,
-                      borderColor: active ? '#F97316' : '#E5E7EB',
-                      backgroundColor: active ? '#FFF7ED' : '#FFFFFF',
-                    }}
+                    style={[styles.datePill, active && styles.datePillActive]}
                   >
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: active ? '#EA580C' : COLORS.textPrimary }}>{d}</Text>
+                    <Text style={[styles.datePillText, active && styles.datePillTextActive]}>{d}</Text>
                   </TouchableOpacity>
                 );
               })}
               <TouchableOpacity
                 onPress={() => setCalendarModalVisible(true)}
-                style={{
-                  minWidth: 48,
-                  paddingHorizontal: !['Today', 'Tomorrow'].includes(selectedDate) ? 12 : 0,
-                  height: 44,
-                  borderRadius: 12,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  borderWidth: !['Today', 'Tomorrow'].includes(selectedDate) ? 1.5 : 1,
-                  borderColor: !['Today', 'Tomorrow'].includes(selectedDate) ? '#F97316' : '#E5E7EB',
-                  backgroundColor: !['Today', 'Tomorrow'].includes(selectedDate) ? '#FFF7ED' : '#FFFFFF',
-                }}
+                style={[
+                  styles.calendarTrigger,
+                  !['Today', 'Tomorrow'].includes(selectedDate) && styles.datePillActive,
+                ]}
               >
                 <CalendarIcon
                   size={18}
@@ -651,10 +723,47 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
                   strokeWidth={2}
                 />
                 {!['Today', 'Tomorrow'].includes(selectedDate) && (
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#EA580C' }}>{selectedDate}</Text>
+                  <Text style={styles.datePillTextActive}>{selectedDate}</Text>
                 )}
               </TouchableOpacity>
             </View>
+
+            <View style={styles.slotsSection}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                <Clock size={15} color={COLORS.navy} strokeWidth={2} />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.navy }}>
+                  Available Time Slots ({selectedDate})
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {slots.map((slot) => {
+                  const active = selectedSlot === slot.time;
+                  return (
+                    <TouchableOpacity
+                      key={slot.time}
+                      disabled={!slot.available}
+                      onPress={() => setSelectedSlot(slot.time)}
+                      style={[
+                        styles.slotPill,
+                        !slot.available && styles.slotPillDisabled,
+                        active && slot.available && styles.slotPillActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.slotPillText,
+                          !slot.available && styles.slotPillTextDisabled,
+                          active && slot.available && styles.slotPillTextActive,
+                        ]}
+                      >
+                        {slot.time}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
             <Modal visible={calendarModalVisible} transparent animationType="fade" onRequestClose={() => setCalendarModalVisible(false)}>
               <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'center', padding: 24 }}>
                 <View style={{ maxHeight: '65%', backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, gap: 12 }}>
@@ -673,7 +782,7 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
                           borderRadius: 10,
                           alignItems: 'center',
                           borderWidth: 1,
-                          borderColor: selectedDate === d ? '#F97316' : '#E5E7EB',
+                          borderColor: selectedDate === d ? '#F5820D' : '#E5E7EB',
                           backgroundColor: selectedDate === d ? '#FFF7ED' : '#F8FAFC',
                         }}
                       >
@@ -690,97 +799,125 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
                 </View>
               </View>
             </Modal>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {slots.map((slot) => {
-                const active = selectedSlot === slot.time;
-                return (
-                  <TouchableOpacity
-                    key={slot.time}
-                    disabled={!slot.available}
-                    onPress={() => setSelectedSlot(slot.time)}
-                    style={{
-                      width: '31%',
-                      paddingVertical: 10,
-                      borderRadius: 12,
-                      alignItems: 'center',
-                      borderWidth: 1,
-                      borderColor: !slot.available ? '#E5E7EB' : active ? COLORS.primary : COLORS.border,
-                      backgroundColor: !slot.available ? '#F3F4F6' : active ? COLORS.primary : COLORS.white,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: !slot.available ? '#9CA3AF' : active ? COLORS.white : COLORS.textPrimary,
-                      }}
-                    >
-                      {slot.time}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+
             <TouchableOpacity
-              style={[styles.primaryBtn, { marginTop: 14 }]}
+              style={[styles.primaryBtn, { marginTop: 10 }]}
               onPress={() => {
                 if (!selectedSlot) {
-                  Alert.alert('Validation', 'Please select an available time slot.');
+                  showAlert('Validation', 'Please select an available time slot.');
                   return;
                 }
                 setStep(5);
               }}
             >
+              <Text style={styles.primaryBtnText}>Next: Notes</Text>
+            </TouchableOpacity>
+          </>
+        )}
+
+        {/* Step 5/6: Additional Notes */}
+        {step === 5 && (
+          <>
+            <Text style={styles.subHeading}>5. Additional Notes</Text>
+            <View style={styles.stepsCard}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary }}>
+                Service Preference
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                {[
+                  { id: 'workshop', label: 'Workshop Drop-off' },
+                  { id: 'pickup', label: 'Pickup & Drop' },
+                ].map((opt) => {
+                  const active = serviceMode === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      onPress={() => setServiceMode(opt.id)}
+                      style={[styles.modePill, active && styles.modePillActive]}
+                    >
+                      <Text style={[styles.modePillText, active && styles.modePillTextActive]}>
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 10 }}>
+                Customer Instructions / Notes (Optional)
+              </Text>
+              <TextInput
+                style={styles.notesInput}
+                multiline
+                numberOfLines={4}
+                textAlignVertical="top"
+                maxLength={500}
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="Any specific car issue, noise, preferred drop time, or instructions for the technician..."
+                placeholderTextColor="#94A3B8"
+              />
+            </View>
+            <TouchableOpacity style={[styles.primaryBtn, { marginTop: 6 }]} onPress={() => setStep(6)}>
               <Text style={styles.primaryBtnText}>Next: Booking Summary</Text>
             </TouchableOpacity>
           </>
         )}
 
-        {step === 5 && (
+        {/* Step 6/6: Booking Summary & 25% Advance Payment */}
+        {step === 6 && (
           <>
-            <Text style={styles.subHeading}>5. Booking Summary</Text>
+            <Text style={styles.subHeading}>6. Booking Summary &amp; 25% Payment</Text>
             <View style={[styles.stepsCard, { gap: 8 }]}>
-              <Text style={{ fontWeight: '800', color: COLORS.textPrimary }}>Services: {selectedServices.map((s) => s.name).join(', ')}</Text>
-              <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Center: {selectedCenter?.name}</Text>
-              <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Vehicle: {selectedVehicle?.reg} ({selectedVehicle?.model})</Text>
-              <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>Schedule: {selectedDate} at {selectedSlot}</Text>
-              <View style={{ height: 1, backgroundColor: COLORS.border, marginVertical: 6 }} />
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={styles.summaryTitle}>
+                Services: {selectedServices.map((s) => s.name).join(', ')}
+              </Text>
+              <Text style={styles.summaryMeta}>
+                Vehicle: {selectedVehicle?.regNumber || selectedVehicle?.reg} ({selectedVehicle?.model})
+              </Text>
+              <Text style={styles.summaryMeta}>Center: {selectedCenter?.name}</Text>
+              <Text style={styles.summaryMeta}>
+                Schedule: {selectedDate} • {selectedSlot} ({serviceMode === 'pickup' ? 'Pickup & Drop' : 'Workshop Drop-off'})
+              </Text>
+              {notes.trim() ? (
+                <Text style={styles.summaryMeta}>Notes: {notes.trim()}</Text>
+              ) : null}
+
+              <View style={styles.divider} />
+
+              <View style={styles.rowBetween}>
                 <Text style={{ color: COLORS.textSecondary }}>Service Subtotal</Text>
                 <Text style={{ fontWeight: '700', color: COLORS.textPrimary }}>₹{subtotal}</Text>
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <View style={styles.rowBetween}>
                 <Text style={{ color: COLORS.textSecondary }}>GST (18%)</Text>
                 <Text style={{ fontWeight: '700', color: COLORS.textPrimary }}>₹{gst}</Text>
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+              <View style={styles.rowBetween}>
                 <Text style={{ fontWeight: '800', fontSize: 15, color: COLORS.textPrimary }}>Total Amount</Text>
-                <Text style={{ fontWeight: '800', fontSize: 15, color: COLORS.primary }}>₹{totalAmount}</Text>
+                <Text style={{ fontWeight: '800', fontSize: 15, color: COLORS.textPrimary }}>₹{totalAmount}</Text>
               </View>
-            </View>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => setStep(6)}>
-              <Text style={styles.primaryBtnText}>Proceed to Advance Payment</Text>
-            </TouchableOpacity>
-          </>
-        )}
 
-        {step === 6 && (
-          <>
-            <Text style={styles.subHeading}>6. Partial Advance Payment</Text>
-            <View style={[styles.stepsCard, { gap: 10 }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <CreditCard size={24} color={COLORS.primary} strokeWidth={1.75} />
-                <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary }}>Pay 30% Advance to Confirm</Text>
+              <View style={styles.divider} />
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <CreditCard size={20} color="#F5820D" strokeWidth={1.75} />
+                <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>
+                  Pay 25% Advance to Confirm
+                </Text>
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={{ color: COLORS.textSecondary }}>Advance Payable Now (30%)</Text>
-                <Text style={{ fontWeight: '800', fontSize: 16, color: COLORS.primary }}>₹{advanceAmount}</Text>
+              <View style={styles.rowBetween}>
+                <Text style={{ color: COLORS.textSecondary }}>25% Advance Payable Now</Text>
+                <Text style={{ fontWeight: '900', fontSize: 17, color: '#F5820D' }}>₹{advanceAmount}</Text>
               </View>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={{ color: COLORS.textSecondary }}>Remaining Balance (Pay after service)</Text>
+              <View style={styles.rowBetween}>
+                <Text style={{ color: COLORS.textSecondary }}>Remaining Balance (After Service)</Text>
                 <Text style={{ fontWeight: '700', color: COLORS.textPrimary }}>₹{remainingAmount}</Text>
               </View>
-              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 6 }}>Select Payment Method</Text>
+
+              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 6 }}>
+                Select Payment Method
+              </Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 {['UPI', 'Card', 'Net Banking'].map((method) => {
                   const active = paymentMethod === method;
@@ -788,28 +925,24 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
                     <TouchableOpacity
                       key={method}
                       onPress={() => setPaymentMethod(method)}
-                      style={{
-                        flex: 1,
-                        paddingVertical: 9,
-                        borderRadius: 10,
-                        alignItems: 'center',
-                        borderWidth: 1,
-                        borderColor: active ? COLORS.primary : COLORS.border,
-                        backgroundColor: active ? '#FFF5E8' : COLORS.white,
-                      }}
+                      style={[styles.methodPill, active && styles.methodPillActive]}
                     >
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? COLORS.primary : COLORS.textPrimary }}>{method}</Text>
+                      <Text style={[styles.methodPillText, active && styles.methodPillTextActive]}>{method}</Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
             </View>
+
             <TouchableOpacity style={styles.primaryBtn} disabled={submitting} onPress={handlePaymentAndConfirm}>
-              <Text style={styles.primaryBtnText}>{submitting ? 'Processing...' : `Pay ₹${advanceAmount} & Confirm Booking`}</Text>
+              <Text style={styles.primaryBtnText}>
+                {submitting ? 'Processing...' : `Pay ₹${advanceAmount} & Confirm Booking`}
+              </Text>
             </TouchableOpacity>
           </>
         )}
 
+        {/* Step 7: Confirmed */}
         {step === 7 && confirmedBooking && (
           <View style={[styles.stepsCard, { alignItems: 'center', gap: 10, paddingVertical: 24 }]}>
             <CheckCircle2 size={52} color={COLORS.success} strokeWidth={1.75} />
@@ -830,6 +963,78 @@ export function ServiceRequestScreen({ onBack, onConfirm, initialCenter = null, 
           </View>
         )}
       </ScrollView>
+
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onClose={() => setAlertState({ visible: false, title: '', message: '' })}
+      />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: COLORS.background },
+  header: { height: 56, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: COLORS.border, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  backBtn: { padding: 6 },
+  headerTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary },
+  scroll: { padding: 16, gap: 14, paddingBottom: 120 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  illustrationBox: { height: 150, backgroundColor: COLORS.white, borderRadius: 22, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 22, fontWeight: '800', color: COLORS.textPrimary, lineHeight: 29 },
+  featureList: { gap: 10 },
+  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  featureText: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
+  primaryBtn: { backgroundColor: '#F5820D', borderRadius: 28, paddingVertical: 15, alignItems: 'center' },
+  primaryBtnText: { color: COLORS.white, fontSize: 15, fontWeight: '800' },
+  subHeading: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary },
+  stepsCard: { backgroundColor: COLORS.white, borderRadius: 18, padding: 15, borderWidth: 1, borderColor: COLORS.border, gap: 8 },
+  selectCard: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  selectCardActive: { borderColor: '#F5820D', backgroundColor: '#FFF7ED', borderWidth: 1.5 },
+  ratingPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FFFBEB', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1, borderColor: '#FDE68A' },
+  ratingText: { fontSize: 11, fontWeight: '800', color: '#92400E' },
+  textInput: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 12, height: 42, color: COLORS.textPrimary, backgroundColor: '#F8FAFC' },
+  serviceCard: { width: '48.2%', borderRadius: 16, padding: 12, borderWidth: 1.5, borderColor: '#E5E7EB', backgroundColor: COLORS.white, justifyContent: 'space-between', minHeight: 132 },
+  serviceCardActive: { borderColor: '#F5820D', backgroundColor: '#FFF9F2' },
+  checkCircle: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: '#D1D5DB', alignItems: 'center', justifyContent: 'center' },
+  checkCircleActive: { borderColor: '#F5820D', backgroundColor: '#F5820D' },
+  datePill: { flex: 1, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF' },
+  datePillActive: { borderWidth: 1.5, borderColor: '#F5820D', backgroundColor: '#FFF7ED' },
+  datePillText: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
+  datePillTextActive: { fontSize: 13, fontWeight: '700', color: '#EA580C' },
+  calendarTrigger: { minWidth: 48, paddingHorizontal: 10, height: 44, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF' },
+  slotsSection: { backgroundColor: COLORS.white, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: COLORS.border },
+  slotPill: { width: '48.2%', paddingVertical: 12, paddingHorizontal: 8, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#CBD5E1', backgroundColor: '#F8FAFC' },
+  slotPillActive: { borderColor: '#F5820D', backgroundColor: '#F5820D' },
+  slotPillDisabled: { borderColor: '#E5E7EB', backgroundColor: '#F1F5F9' },
+  slotPillText: { fontSize: 12, fontWeight: '700', color: '#1E293B', textAlign: 'center' },
+  slotPillTextActive: { color: '#FFFFFF' },
+  slotPillTextDisabled: { color: '#94A3B8' },
+  modePill: { flex: 1, paddingVertical: 11, borderRadius: 12, alignItems: 'center', borderWidth: 1, borderColor: '#CBD5E1', backgroundColor: '#F8FAFC' },
+  modePillActive: { borderColor: '#F5820D', backgroundColor: '#FFF7ED' },
+  modePillText: { fontSize: 13, fontWeight: '700', color: '#1E293B' },
+  modePillTextActive: { color: '#EA580C' },
+  notesInput: { borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 12, padding: 12, minHeight: 110, fontSize: 14, color: '#1E293B', backgroundColor: '#F8FAFC' },
+  summaryTitle: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
+  summaryMeta: { fontSize: 12, color: COLORS.textSecondary, lineHeight: 18 },
+  divider: { height: 1, backgroundColor: COLORS.border, marginVertical: 4 },
+  methodPill: { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white },
+  methodPillActive: { borderColor: '#F5820D', backgroundColor: '#FFF5E8' },
+  methodPillText: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
+  methodPillTextActive: { color: '#EA580C' },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stepBadge: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#FFF0DC', alignItems: 'center', justifyContent: 'center' },
+  stepNum: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
+  stepLabel: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
+  techCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: COLORS.border, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  techAvatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#FFF0DC', alignItems: 'center', justifyContent: 'center' },
+  techStatus: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
+  techEta: { fontSize: 12, fontWeight: '700', color: COLORS.primary, marginTop: 2 },
+  techReg: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary, marginTop: 2 },
+  callBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+  progressCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: COLORS.border, gap: 12 },
+  progressItem: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  progressLabel: { fontSize: 13, color: COLORS.textSecondary },
+  progressLabelDone: { color: COLORS.textPrimary, fontWeight: '700' },
+});

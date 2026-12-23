@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { techRealtime } from '../services/realtime';
+import { EVENT_GROUPS } from '../../../../packages/shared-core/index.js';
 
 const SESSION_TOKEN_KEY = 'cccp_tech_session_v2';
 
@@ -531,21 +532,7 @@ export function TechProvider({ children }) {
         if (!cancelled) logout();
       });
 
-    const events = [
-      'job:assigned',
-      'job:reassigned',
-      'job:accepted',
-      'job:started',
-      'job:completed',
-      'job:cancelled',
-      'booking:updated',
-      'emergency:assigned',
-      'emergency:updated',
-      'payout:updated',
-      'estimate:updated',
-      'notification:created',
-    ];
-    const unsubs = events.map((ev) =>
+    const unsubs = EVENT_GROUPS.technician.map((ev) =>
       techRealtime.subscribe(ev, () => {
         if (!cancelled) refreshLiveData(authToken).catch(() => {});
       })
@@ -582,7 +569,7 @@ export function TechProvider({ children }) {
   const login = async (identifier, password) => {
     setAuthError('');
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
     let res;
     try {
       res = await fetch('/api/v1/auth/login', {

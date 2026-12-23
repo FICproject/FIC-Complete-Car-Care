@@ -76,6 +76,7 @@ import {
   requestNotificationPermission,
 } from './utils/pushNotifications';
 import { serviceRealtime } from './services/realtime';
+import { EVENT_GROUPS } from './shared';
 import {
   BookingInspectorModal,
   DailyReportModal,
@@ -440,32 +441,7 @@ export default function App() {
         syncAll(true);
       }, 450);
     };
-    const events = [
-      'booking:created',
-      'booking:updated',
-      'booking:accepted',
-      'booking:rejected',
-      'job:accepted',
-      'job:started',
-      'job:completed',
-      'job:cancelled',
-      'estimate:created',
-      'estimate:updated',
-      'emergency:created',
-      'emergency:updated',
-      'service:updated',
-      'franchise:updated',
-      'center:updated',
-      'technician:updated',
-      'inventory:updated',
-      'order:created',
-      'order:updated',
-      'payment:updated',
-      'payment:completed',
-      'report:updated',
-      'notification:created',
-    ];
-    const unsubs = events.map(ev => serviceRealtime.subscribe(ev, scheduleRefresh));
+    const unsubs = EVENT_GROUPS.service_sup.map(ev => serviceRealtime.subscribe(ev, scheduleRefresh));
     const unsubResync = serviceRealtime.onResync(scheduleRefresh);
     const appStateSub = AppState.addEventListener('change', state => {
       if (state === 'active') {

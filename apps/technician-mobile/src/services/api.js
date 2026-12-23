@@ -115,37 +115,63 @@ export function getAuthToken() {
 }
 
 async function request(path, options = {}) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || 15000);
-  try {
-    const headers = {
-      'Content-Type': 'application/json',
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      ...(options.headers || {}),
-    };
-    const res = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...options,
-      headers,
-      signal: controller.signal,
-    });
-    const json = await res.json().catch(() => ({}));
-    const msg = String(json?.message || '');
-    const accountRestricted =
-      res.status === 403 && /suspend|deactivat|dismiss|inactive|restricted/i.test(msg);
+  const maxRetries = options.retries ?? 1;
+  const timeoutMs = options.timeoutMs || 25000;
+  const isTransient = (s) => s === 502 || s === 503 || s === 504;
 
-    if ((res.status === 401 || accountRestricted) && !options.skipAuthReset && onUnauthorizedHandler) {
-      onUnauthorizedHandler(msg || 'Your session has expired. Please sign in again.');
-    }
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        ...(options.headers || {}),
+      };
+      const res = await fetch(`${getApiBaseUrl()}${path}`, {
+        ...options,
+        headers,
+        signal: controller.signal,
+      });
+      const json = await res.json().catch(() => ({}));
+      const msg = String(json?.message || '');
+      const accountRestricted =
+        res.status === 403 && /suspend|deactivat|dismiss|inactive|restricted/i.test(msg);
 
-    if (!res.ok || json?.success === false) {
-      const err = new Error(json?.message || `Request failed (${res.status})`);
-      err.status = res.status;
-      err.payload = json;
+      if ((res.status === 401 || accountRestricted) && !options.skipAuthReset && onUnauthorizedHandler) {
+        onUnauthorizedHandler(msg || 'Your session has expired. Please sign in again.');
+      }
+
+      if (!res.ok || json?.success === false) {
+        if (isTransient(res.status) && attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        const fallbackMsg = isTransient(res.status)
+          ? 'Server is waking up. Please wait a few seconds and try again.'
+          : `Request failed (${res.status})`;
+        const err = new Error(json?.message || fallbackMsg);
+        err.status = res.status;
+        err.payload = json;
+        throw err;
+      }
+      return json;
+    } catch (err) {
+      const isAbort = err?.name === 'AbortError';
+      if ((isAbort || !err?.status) && attempt < maxRetries && !options.skipRetry) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      if (isAbort) {
+        throw new Error('Request timed out. Server may be waking up—please try again.');
+      }
+      if (!err?.status && /network request failed/i.test(String(err?.message || ''))) {
+        throw new Error('Unable to reach the server. Check your internet connection and try again.');
+      }
       throw err;
+    } finally {
+      clearTimeout(timeoutId);
     }
-    return json;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 

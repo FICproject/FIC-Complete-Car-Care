@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { normalizeInsuranceLead as sharedNormalizeInsuranceLead } from '../shared/insurance';
 
 const TOKEN_STORAGE_KEY = 'cccp_customer_token';
 const USER_STORAGE_KEY = 'cccp_customer_user';
@@ -117,33 +118,59 @@ export function getAuthToken() {
 }
 
 async function request(path, options = {}) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || 12000);
-  try {
-    const token = authToken;
-    const headers = {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {}),
-    };
-    const res = await fetch(`${getApiBaseUrl()}${path}`, {
-      ...options,
-      headers,
-      signal: controller.signal,
-    });
-    const json = await res.json().catch(() => ({}));
-    if (res.status === 401 && !options.skipAuthReset && onUnauthorizedHandler) {
-      onUnauthorizedHandler();
-    }
-    if (!res.ok || json?.success === false) {
-      const err = new Error(json?.message || `Request failed (${res.status})`);
-      err.status = res.status;
-      err.payload = json;
+  const maxRetries = options.retries ?? 1;
+  const timeoutMs = options.timeoutMs || 25000;
+  const isTransient = (s) => s === 502 || s === 503 || s === 504;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const token = authToken;
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {}),
+      };
+      const res = await fetch(`${getApiBaseUrl()}${path}`, {
+        ...options,
+        headers,
+        signal: controller.signal,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.status === 401 && !options.skipAuthReset && onUnauthorizedHandler) {
+        onUnauthorizedHandler();
+      }
+      if (!res.ok || json?.success === false) {
+        if (isTransient(res.status) && attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        const fallbackMsg = isTransient(res.status)
+          ? 'Server is waking up. Please wait a few seconds and try again.'
+          : `Request failed (${res.status})`;
+        const err = new Error(json?.message || fallbackMsg);
+        err.status = res.status;
+        err.payload = json;
+        throw err;
+      }
+      return json;
+    } catch (err) {
+      const isAbort = err?.name === 'AbortError';
+      if ((isAbort || !err?.status) && attempt < maxRetries && !options.skipRetry) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      if (isAbort) {
+        throw new Error('Request timed out. Server may be waking up—please try again.');
+      }
+      if (!err?.status && /network request failed/i.test(String(err?.message || ''))) {
+        throw new Error('Unable to reach the server. Check your internet connection and try again.');
+      }
       throw err;
+    } finally {
+      clearTimeout(timeoutId);
     }
-    return json;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 
@@ -330,25 +357,7 @@ export function normalizeNotification(n) {
   };
 }
 
-export function normalizeInsuranceLead(lead) {
-  if (!lead) return null;
-  const id = String(lead._id || lead.id || '');
-  return {
-    ...lead,
-    id,
-    _id: id,
-    vehicleId: String(lead.vehicleId?._id || lead.vehicleId || ''),
-    vehicleReg: lead.vehicleRegNo || lead.registrationNumber || lead.vehicleReg || '',
-    vehicleModel: lead.vehicleModel || [lead.make || lead.brand, lead.model].filter(Boolean).join(' ') || 'Vehicle',
-    provider: lead.provider || lead.insurerName || 'CCCP Insurance Desk',
-    policyNumber: lead.policyNumber || lead.leadCode || id,
-    insuranceType: lead.insuranceType || lead.policyType || 'Comprehensive',
-    startDate: lead.startDate || (lead.createdAt ? String(lead.createdAt).slice(0, 10) : ''),
-    expiryDate: lead.expiryDate || lead.policyExpiryDate || '',
-    premium: String(lead.quotedPremium ?? lead.premium ?? lead.amount ?? 0),
-    status: lead.status || 'new',
-  };
-}
+export const normalizeInsuranceLead = sharedNormalizeInsuranceLead;
 
 // --- Auth ---
 export async function loginApi(emailOrPhone, password) {
@@ -407,6 +416,16 @@ export async function updateProfileApi(payload) {
       pincode: payload.pinCode || payload.pincode,
       dob: payload.dob,
       gender: payload.gender,
+    }),
+  });
+}
+
+export async function changePasswordApi(currentPassword, newPassword) {
+  return request('/auth/me/password', {
+    method: 'PUT',
+    body: JSON.stringify({
+      currentPassword,
+      newPassword,
     }),
   });
 }
@@ -575,6 +594,10 @@ export async function payInsuranceLeadApi(id, payload) {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function getInsuranceDocumentUrl(leadId) {
+  return `${getApiBaseUrl()}/insurance/leads/${encodeURIComponent(leadId)}/document`;
 }
 
 // --- Memberships ---

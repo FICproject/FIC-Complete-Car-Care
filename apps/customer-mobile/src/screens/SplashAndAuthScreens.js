@@ -6,17 +6,17 @@ import {
   TouchableOpacity,
   StyleSheet,
   SafeAreaView,
-  Alert,
   ImageBackground,
   Image,
   Animated,
   ScrollView,
-  PermissionsAndroid,
-  Platform,
   ActivityIndicator,
 } from 'react-native';
-import { Car, Phone, Lock, Eye, EyeOff, CheckSquare, Square, User, Mail, KeyRound, ArrowLeft, MapPin, Check, Home as HomeIcon, Navigation } from 'lucide-react-native';
+import { Lock, Eye, EyeOff, CheckSquare, Square, User, Mail, KeyRound, ArrowLeft, MapPin, Check, Home as HomeIcon, Navigation, Phone } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import CustomAlertModal from '../components/CustomAlertModal';
+import { detectCurrentAddress, openDeviceLocationSettings } from '../utils/location';
+import { validateLoginIdentifier } from '../shared';
 
 export function SplashScreen({ onContinue }) {
   const progress = useRef(new Animated.Value(0)).current;
@@ -86,23 +86,35 @@ export function SplashScreen({ onContinue }) {
 }
 
 export function LoginScreen({ onLogin, onRegisterPress, onForgotPasswordPress }) {
-  const [mobile, setMobile] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [remember, setRemember] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
+
+  const showAlert = (title, message) => {
+    setAlertState({ visible: true, title, message });
+  };
 
   const handleLogin = async () => {
     if (submitting) return;
-    if (!mobile.trim() || !password.trim()) {
-      Alert.alert('Validation', 'Please enter Mobile Number / Email and Password.');
+    const rawId = identifier.trim();
+    const rawPass = password.trim();
+    if (!rawId || !rawPass) {
+      showAlert('Validation', 'Please enter Mobile Number or Email ID and Password.');
+      return;
+    }
+    const idCheck = validateLoginIdentifier(rawId);
+    if (!idCheck.valid) {
+      showAlert('Validation', idCheck.message);
       return;
     }
     setSubmitting(true);
     try {
-      await onLogin({ identifier: mobile.trim(), mobile: mobile.trim(), password: password.trim(), remember });
+      await onLogin({ identifier: idCheck.value, mobile: idCheck.value, password: rawPass, remember });
     } catch (err) {
-      Alert.alert('Login Failed', err?.message || 'Invalid credentials. Please try again.');
+      showAlert('Login Failed', err?.message || 'Invalid credentials. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -117,65 +129,74 @@ export function LoginScreen({ onLogin, onRegisterPress, onForgotPasswordPress })
           <Text style={styles.brandTagSmall}>Care • Connect • Assist</Text>
         </View>
         <View style={styles.authCard}>
-        <Text style={styles.welcomeTitle}>Welcome Back!</Text>
-        <Text style={styles.welcomeSub}>Login to continue with CCCP</Text>
+          <Text style={styles.welcomeTitle}>Welcome Back!</Text>
+          <Text style={styles.welcomeSub}>Login to continue with CCCP</Text>
 
-        <View style={styles.inputRow}>
-          <Phone size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
-          <TextInput
-            style={styles.inputField}
-            value={mobile}
-            onChangeText={setMobile}
-            placeholder="Mobile Number"
-            keyboardType="phone-pad"
-            placeholderTextColor={COLORS.textSecondary}
-          />
-        </View>
+          <View style={styles.inputRow}>
+            <User size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
+            <TextInput
+              style={styles.inputField}
+              value={identifier}
+              onChangeText={setIdentifier}
+              placeholder="Mobile Number or Email ID"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholderTextColor={COLORS.textSecondary}
+            />
+          </View>
 
-        <View style={styles.inputRow}>
-          <Lock size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
-          <TextInput
-            style={styles.inputField}
-            value={password}
-            onChangeText={setPassword}
-            placeholder="Password"
-            secureTextEntry={!showPass}
-            placeholderTextColor={COLORS.textSecondary}
-          />
-          <TouchableOpacity onPress={() => setShowPass((s) => !s)}>
-            {showPass ? (
-              <EyeOff size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
-            ) : (
-              <Eye size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
-            )}
+          <View style={styles.inputRow}>
+            <Lock size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
+            <TextInput
+              style={styles.inputField}
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Password"
+              secureTextEntry={!showPass}
+              placeholderTextColor={COLORS.textSecondary}
+            />
+            <TouchableOpacity onPress={() => setShowPass((s) => !s)}>
+              {showPass ? (
+                <EyeOff size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
+              ) : (
+                <Eye size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
+              )}
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.rowBetween}>
+            <TouchableOpacity style={styles.row} onPress={() => setRemember((r) => !r)}>
+              {remember ? (
+                <CheckSquare size={16} color={COLORS.primary} strokeWidth={1.75} />
+              ) : (
+                <Square size={16} color={COLORS.textSecondary} strokeWidth={1.75} />
+              )}
+              <Text style={styles.rememberText}>Remember Me</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={onForgotPasswordPress}>
+              <Text style={styles.forgotText}>Forgot Password?</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin} disabled={submitting}>
+            <Text style={styles.primaryBtnText}>{submitting ? 'Logging in...' : 'Login'}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={onRegisterPress} style={styles.registerRow}>
+            <Text style={styles.registerLabel}>
+              Don&apos;t have an account? <Text style={styles.registerLink}>Register Here</Text>
+            </Text>
           </TouchableOpacity>
         </View>
-
-        <View style={styles.rowBetween}>
-          <TouchableOpacity style={styles.row} onPress={() => setRemember((r) => !r)}>
-            {remember ? (
-              <CheckSquare size={16} color={COLORS.primary} strokeWidth={1.75} />
-            ) : (
-              <Square size={16} color={COLORS.textSecondary} strokeWidth={1.75} />
-            )}
-            <Text style={styles.rememberText}>Remember Me</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={onForgotPasswordPress}>
-            <Text style={styles.forgotText}>Forgot Password?</Text>
-          </TouchableOpacity>
-        </View>
-
-        <TouchableOpacity style={styles.primaryBtn} onPress={handleLogin}>
-          <Text style={styles.primaryBtnText}>Login</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity onPress={onRegisterPress} style={styles.registerRow}>
-          <Text style={styles.registerLabel}>
-            Don&apos;t have an account? <Text style={styles.registerLink}>Register Here</Text>
-          </Text>
-        </TouchableOpacity>
-      </View>
       </SafeAreaView>
+
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onClose={() => setAlertState({ visible: false, title: '', message: '' })}
+      />
     </ImageBackground>
   );
 }
@@ -200,6 +221,29 @@ export function RegisterScreen({ onRegisterSuccess, onLoginPress }) {
   const [landmark, setLandmark] = useState('');
   const [detectingLoc, setDetectingLoc] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [alertState, setAlertState] = useState({
+    visible: false,
+    title: '',
+    message: '',
+    confirmText: 'OK',
+    cancelText: '',
+    onConfirm: null,
+  });
+
+  const showAlert = (title, message, options = {}) => {
+    setAlertState({
+      visible: true,
+      title,
+      message,
+      confirmText: options.confirmText || 'OK',
+      cancelText: options.cancelText || '',
+      onConfirm: options.onConfirm || null,
+    });
+  };
+
+  const closeAlert = () => {
+    setAlertState((prev) => ({ ...prev, visible: false, onConfirm: null }));
+  };
 
   const handleNext = () => {
     const nextErrors = {};
@@ -216,61 +260,43 @@ export function RegisterScreen({ onRegisterSuccess, onLoginPress }) {
   };
 
   const handleDetectLocation = async () => {
+    if (detectingLoc) return;
     setDetectingLoc(true);
     try {
-      if (Platform.OS === 'android') {
-        const granted = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      const addr = await detectCurrentAddress();
+      if (addr.houseNo && !houseNo.trim()) setHouseNo(addr.houseNo);
+      if (addr.street) setStreet(addr.street);
+      if (addr.area) setArea(addr.area);
+      if (addr.city) setCity(addr.city);
+      if (addr.state) setStateName(addr.state);
+      if (addr.pinCode) setPinCode(addr.pinCode);
+      if (addr.landmark) setLandmark(addr.landmark);
+      setErrors({});
+      showAlert(
+        'Location Detected',
+        'Your address fields have been populated. You can review or edit them before completing registration.'
+      );
+    } catch (err) {
+      if (err?.code === 'GPS_DISABLED') {
+        showAlert(
+          'Enable GPS Location',
+          err?.message || 'Location/GPS is turned off. Please turn on Location to auto-detect your address.',
           {
-            title: 'Location Permission',
-            message: 'CCCP needs your location to auto-fill your address.',
-            buttonPositive: 'Allow',
-            buttonNegative: 'Deny',
+            confirmText: 'Open Settings',
+            cancelText: 'Cancel',
+            onConfirm: () => {
+              closeAlert();
+              openDeviceLocationSettings();
+            },
           }
         );
-        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-          Alert.alert('Permission Denied', 'Please allow location permission or enter your address manually.');
-          setDetectingLoc(false);
-          return;
-        }
+      } else if (err?.code === 'PERMISSION_DENIED') {
+        showAlert('Permission Denied', err?.message || 'Please allow location permission or enter your address manually.');
+      } else {
+        showAlert('Location Error', err?.message || 'Could not detect your location. Please ensure GPS is on or enter your address manually.');
       }
-
-      if (!navigator?.geolocation) {
-        Alert.alert('GPS Unavailable', 'Location services are unavailable on this device.');
-        setDetectingLoc(false);
-        return;
-      }
-
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          try {
-            const { latitude, longitude } = pos.coords;
-            const res = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`,
-              { headers: { 'User-Agent': 'CCCPCustomerApp/1.0' } }
-            );
-            const data = await res.json();
-            const addr = data?.address || {};
-            setArea(addr.suburb || addr.neighbourhood || addr.road || area);
-            setCity(addr.city || addr.town || addr.village || addr.state_district || city);
-            setStateName(addr.state || stateName);
-            setPinCode(addr.postcode || pinCode);
-            Alert.alert('Location Detected', 'Your address fields have been populated. You can edit them if needed.');
-          } catch {
-            Alert.alert('Geocoding Error', 'Could not resolve address from GPS. Please enter it manually.');
-          } finally {
-            setDetectingLoc(false);
-          }
-        },
-        (err) => {
-          setDetectingLoc(false);
-          Alert.alert('GPS Error', err?.message || 'Unable to detect location. Ensure GPS is enabled and retry.');
-        },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
-      );
-    } catch {
+    } finally {
       setDetectingLoc(false);
-      Alert.alert('Location Error', 'Failed to access device location.');
     }
   };
 
@@ -300,9 +326,8 @@ export function RegisterScreen({ onRegisterSuccess, onLoginPress }) {
         pinCode: pinCode.trim(),
         landmark: landmark.trim(),
       });
-      Alert.alert('Registration Successful', 'Your CCCP account has been created.');
     } catch (err) {
-      Alert.alert('Registration Failed', err?.message || 'Unable to create account. Please try again.');
+      showAlert('Registration Failed', err?.message || 'Unable to create account. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -555,21 +580,40 @@ export function RegisterScreen({ onRegisterSuccess, onLoginPress }) {
         </View>
       </ScrollView>
       </SafeAreaView>
+
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        confirmText={alertState.confirmText}
+        cancelText={alertState.cancelText}
+        onConfirm={alertState.onConfirm || closeAlert}
+        onCancel={closeAlert}
+        onClose={closeAlert}
+      />
     </ImageBackground>
   );
 }
 
 export function ForgotPasswordScreen({ onSendOtp, onBackToLogin }) {
   const [contact, setContact] = useState('');
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '', onConfirm: null });
 
   const handleSendOtp = () => {
     if (!contact.trim()) {
-      Alert.alert('Validation', 'Please enter your Mobile Number or Email Address.');
+      setAlertState({ visible: true, title: 'Validation', message: 'Please enter your Mobile Number or Email Address.', onConfirm: null });
       return;
     }
-    Alert.alert('OTP Sent', `A verification OTP has been sent to ${contact.trim()}.`, [
-      { text: 'OK', onPress: () => onSendOtp(contact.trim()) },
-    ]);
+    const target = contact.trim();
+    setAlertState({
+      visible: true,
+      title: 'OTP Sent',
+      message: `A verification OTP has been sent to ${target}.`,
+      onConfirm: () => {
+        setAlertState({ visible: false, title: '', message: '', onConfirm: null });
+        onSendOtp(target);
+      },
+    });
   };
 
   return (
@@ -586,13 +630,15 @@ export function ForgotPasswordScreen({ onSendOtp, onBackToLogin }) {
         <Text style={styles.welcomeSub}>Enter your registered mobile number or email address</Text>
 
         <View style={styles.inputRow}>
-          <Phone size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
+          <User size={18} color={COLORS.textSecondary} strokeWidth={1.75} />
           <TextInput
             style={styles.inputField}
             value={contact}
             onChangeText={setContact}
-            placeholder="Mobile Number or Email Address"
+            placeholder="Mobile Number or Email ID"
+            keyboardType="email-address"
             autoCapitalize="none"
+            autoCorrect={false}
             placeholderTextColor={COLORS.textSecondary}
           />
         </View>
@@ -607,16 +653,25 @@ export function ForgotPasswordScreen({ onSendOtp, onBackToLogin }) {
         </TouchableOpacity>
       </View>
       </SafeAreaView>
+
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onConfirm={alertState.onConfirm || (() => setAlertState({ visible: false, title: '', message: '', onConfirm: null }))}
+        onClose={() => setAlertState({ visible: false, title: '', message: '', onConfirm: null })}
+      />
     </ImageBackground>
   );
 }
 
 export function OtpVerificationScreen({ contact, onVerifyOtp, onBackToLogin }) {
   const [otp, setOtp] = useState('');
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
 
   const handleVerify = () => {
     if (otp.trim().length < 4) {
-      Alert.alert('Validation', 'Please enter the verification OTP.');
+      setAlertState({ visible: true, title: 'Validation', message: 'Please enter the verification OTP.' });
       return;
     }
     onVerifyOtp();
@@ -658,6 +713,13 @@ export function OtpVerificationScreen({ contact, onVerifyOtp, onBackToLogin }) {
         </TouchableOpacity>
       </View>
       </SafeAreaView>
+
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onClose={() => setAlertState({ visible: false, title: '', message: '' })}
+      />
     </ImageBackground>
   );
 }
@@ -667,19 +729,26 @@ export function ResetPasswordScreen({ onResetSuccess, onBackToLogin }) {
   const [confirmPass, setConfirmPass] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '', onConfirm: null });
 
   const handleReset = () => {
     if (newPass.length < 6) {
-      Alert.alert('Validation', 'New password must be at least 6 characters.');
+      setAlertState({ visible: true, title: 'Validation', message: 'New password must be at least 6 characters.', onConfirm: null });
       return;
     }
     if (newPass !== confirmPass) {
-      Alert.alert('Validation', 'Passwords do not match.');
+      setAlertState({ visible: true, title: 'Validation', message: 'Passwords do not match.', onConfirm: null });
       return;
     }
-    Alert.alert('Password Updated', 'Your password has been reset successfully.', [
-      { text: 'OK', onPress: onResetSuccess },
-    ]);
+    setAlertState({
+      visible: true,
+      title: 'Password Updated',
+      message: 'Your password has been reset successfully.',
+      onConfirm: () => {
+        setAlertState({ visible: false, title: '', message: '', onConfirm: null });
+        onResetSuccess();
+      },
+    });
   };
 
   return (
@@ -743,6 +812,14 @@ export function ResetPasswordScreen({ onResetSuccess, onBackToLogin }) {
         </TouchableOpacity>
       </View>
       </SafeAreaView>
+
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onConfirm={alertState.onConfirm || (() => setAlertState({ visible: false, title: '', message: '', onConfirm: null }))}
+        onClose={() => setAlertState({ visible: false, title: '', message: '', onConfirm: null })}
+      />
     </ImageBackground>
   );
 }

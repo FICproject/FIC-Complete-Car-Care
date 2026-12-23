@@ -1,36 +1,13 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { realtimeClient } from '../services/realtime';
+import {
+  BOOKING_STATUS_LABELS as STATUS_LABEL_MAP,
+  BOOKING_STAGE_INDEX as STATUS_STAGE_INDEX,
+  EVENT_GROUPS,
+} from '../../../../packages/shared-core/index.js';
 
 const CustomerContext = createContext(null);
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
-
-const STATUS_LABEL_MAP = {
-  awaiting_payment: 'Pending Payment',
-  pending: 'Pending',
-  booked: 'Confirmed',
-  confirmed: 'Confirmed',
-  assigned: 'Assigned',
-  in_progress: 'In Progress',
-  qc_pending: 'QC Inspection',
-  rework_required: 'In Progress',
-  completed: 'Completed',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
-};
-
-const STATUS_STAGE_INDEX = {
-  awaiting_payment: 0,
-  pending: 0,
-  booked: 1,
-  confirmed: 1,
-  assigned: 2,
-  in_progress: 4,
-  qc_pending: 5,
-  rework_required: 4,
-  completed: 6,
-  delivered: 8,
-  cancelled: 0,
-};
 
 function mapBackendBooking(b, allEstimates = []) {
   const rawStatus = String(b.status || 'confirmed').toLowerCase();
@@ -345,21 +322,9 @@ export function CustomerProvider({ children }) {
 
     const unsubEvents = realtimeClient.subscribe((msg) => {
       const ev = msg?.event;
-      if (ev === 'service:updated' || ev === 'center:updated' || ev === 'membership_plan:updated') {
+      if (EVENT_GROUPS.customerPublic.includes(ev)) {
         refreshPublicCatalog();
-      } else if (
-        ev === 'vehicle:updated' ||
-        ev === 'booking:created' ||
-        ev === 'booking:updated' ||
-        ev === 'payment:updated' ||
-        ev === 'estimate:created' ||
-        ev === 'estimate:updated' ||
-        ev === 'emergency:created' ||
-        ev === 'emergency:updated' ||
-        ev === 'insurance:updated' ||
-        ev === 'membership:updated' ||
-        ev === 'notification:created'
-      ) {
+      } else if (EVENT_GROUPS.customerPrivate.includes(ev)) {
         if (authTokenRef.current) {
           syncCustomerData(authTokenRef.current);
         }
@@ -579,7 +544,7 @@ export function CustomerProvider({ children }) {
       realtimeClient.updateToken(token);
       hydrateUserProfile(user, { email: emailOrMobile });
       setIsAuthenticated(true);
-      await syncCustomerData(token);
+      syncCustomerData(token).catch(() => {});
       return { success: true, user };
     } catch {
       return { success: false, message: 'Unable to reach the server. Please try again.' };

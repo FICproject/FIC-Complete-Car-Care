@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Modal, TextInput, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Modal, TextInput } from 'react-native';
 import {
   ChevronLeft,
   Siren,
@@ -11,14 +11,12 @@ import {
   Search,
   Calendar,
   Clock,
-  Car,
-  MapPin,
   Wrench,
-  User,
-  Phone,
   AlertTriangle,
+  Bell,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import CustomAlertModal from '../components/CustomAlertModal';
 
 const BOOKING_FILTERS = ['All Bookings', 'Upcoming', 'Pending', 'Confirmed', 'In Progress', 'Completed', 'Cancelled'];
 
@@ -38,6 +36,7 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
   const [payMethod, setPayMethod] = useState('UPI');
   const [paymentSuccessInfo, setPaymentSuccessInfo] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
 
   const normalizeStatus = (b) => {
     const raw = (b.bookingStatus || b.status || 'Active').toLowerCase();
@@ -372,7 +371,7 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
                           setSelectedBooking({ ...selectedBooking, paymentStatus: 'Fully Paid', remainingAmount: 0 });
                           setPaymentSuccessInfo({ amount: bal, method: payMethod, txnId });
                         } catch (err) {
-                          Alert.alert('Payment Failed', err?.message || 'Unable to process remaining balance payment.');
+                          setAlertState({ visible: true, title: 'Payment Failed', message: err?.message || 'Unable to process remaining balance payment.' });
                         }
                       }}
                     >
@@ -413,7 +412,7 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
                       await onCancelBooking(cancelTarget._id || cancelTarget.id);
                     }
                   } catch (err) {
-                    Alert.alert('Cancellation Failed', err?.message || 'Unable to cancel booking.');
+                    setAlertState({ visible: true, title: 'Cancellation Failed', message: err?.message || 'Unable to cancel booking.' });
                   } finally {
                     setCancelTarget(null);
                   }
@@ -449,11 +448,18 @@ export function MyBookingsScreen({ bookings = [], onBack, onTrack, onPayBalance,
           </View>
         </View>
       </Modal>
+
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onClose={() => setAlertState({ visible: false, title: '', message: '' })}
+      />
     </View>
   );
 }
 
-export function NotificationsScreen({ notifications, onBack, onMarkRead, onNotificationPress }) {
+export function NotificationsScreen({ notifications = [], onBack, onMarkRead, onNotificationPress }) {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -464,31 +470,43 @@ export function NotificationsScreen({ notifications, onBack, onMarkRead, onNotif
         <View style={{ width: 34 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll}>
-        {notifications.map((n) => (
-          <TouchableOpacity
-            key={n.id}
-            style={[styles.notifCard, !n.read && styles.notifUnread]}
-            onPress={() => (onNotificationPress ? onNotificationPress(n) : onMarkRead(n.id))}
-          >
-            <View style={styles.notifIcon}>
-              {n.type === 'emergency' ? (
-                <Siren size={18} color={COLORS.emergency} strokeWidth={1.75} />
-              ) : n.type === 'offer' ? (
-                <Gift size={18} color={COLORS.primary} strokeWidth={1.75} />
-              ) : (
-                <CheckCircle2 size={18} color={COLORS.success} strokeWidth={1.75} />
-              )}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.notifTitle}>{n.title}</Text>
-              <Text style={styles.notifMsg}>{n.message}</Text>
-              <Text style={styles.notifTime}>{n.time || 'Just now'}</Text>
-            </View>
-            <ChevronRight size={16} color={COLORS.textSecondary} strokeWidth={1.75} />
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      {notifications.length === 0 ? (
+        <View style={styles.emptyNotifWrap}>
+          <View style={styles.emptyNotifCircle}>
+            <Bell size={40} color="#F5820D" strokeWidth={1.6} />
+          </View>
+          <Text style={styles.emptyNotifTitle}>No Notifications Yet</Text>
+          <Text style={styles.emptyNotifSub}>
+            You&apos;re all caught up! Service updates and alerts will appear here.
+          </Text>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: 110 }]}>
+          {notifications.map((n) => (
+            <TouchableOpacity
+              key={n.id}
+              style={[styles.notifCard, !n.read && styles.notifUnread]}
+              onPress={() => (onNotificationPress ? onNotificationPress(n) : onMarkRead(n.id))}
+            >
+              <View style={styles.notifIcon}>
+                {n.type === 'emergency' ? (
+                  <Siren size={18} color={COLORS.emergency} strokeWidth={1.75} />
+                ) : n.type === 'offer' ? (
+                  <Gift size={18} color={COLORS.primary} strokeWidth={1.75} />
+                ) : (
+                  <CheckCircle2 size={18} color={COLORS.success} strokeWidth={1.75} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.notifTitle}>{n.title}</Text>
+                <Text style={styles.notifMsg}>{n.message}</Text>
+                <Text style={styles.notifTime}>{n.time || 'Just now'}</Text>
+              </View>
+              <ChevronRight size={16} color={COLORS.textSecondary} strokeWidth={1.75} />
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -525,4 +543,8 @@ const styles = StyleSheet.create({
   notifTitle: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
   notifMsg: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
   notifTime: { fontSize: 10, color: COLORS.textSecondary, marginTop: 4 },
+  emptyNotifWrap: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 32, paddingBottom: 90, gap: 10 },
+  emptyNotifCircle: { width: 82, height: 82, borderRadius: 41, backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#FED7AA', alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  emptyNotifTitle: { fontSize: 18, fontWeight: '800', color: '#1E293B', textAlign: 'center' },
+  emptyNotifSub: { fontSize: 13, color: '#64748B', textAlign: 'center', lineHeight: 20 },
 });
