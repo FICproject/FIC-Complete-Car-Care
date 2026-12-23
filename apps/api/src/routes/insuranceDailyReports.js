@@ -2,12 +2,13 @@ import express from 'express';
 import { InsuranceDailyReport } from '../models/InsuranceDailyReport.js';
 import { InsuranceLead } from '../models/InsuranceLead.js';
 import { ReferralReward } from '../models/ReferralReward.js';
-import { authorizeRoles } from '../middleware/auth.js';
+import { verifyJWT, authorizeRoles } from '../middleware/auth.js';
 import { notify } from '../services/notificationService.js';
 const ok = (res, message, data = null, status = 200) => res.status(status).json({ success: true, message, data });
 const fail = (res, message, status = 400) => res.status(status).json({ success: false, message });
 
 const router = express.Router();
+router.use(verifyJWT);
 
 function getLocalDayBounds(dateStr) {
   const [y, m, d] = String(dateStr || '').split('-').map(Number);

@@ -176,7 +176,7 @@ router.post('/emergency-bookings', async (req, res) => {
 });
 
 // Protected routes for listing and updating emergency tickets
-router.get('/emergency-bookings', verifyJWT, async (req, res) => {
+router.get('/emergency-bookings', verifyJWT, authorizeRoles('customer', 'franchise_owner', 'technician', 'service_sup', 'admin'), async (req, res) => {
   try {
     let filter = {};
     if (req.user.role === 'franchise_owner') {
@@ -185,9 +185,7 @@ router.get('/emergency-bookings', verifyJWT, async (req, res) => {
         const fr = await Franchise.findOne({ ownerId: req.user._id }).lean();
         frId = fr?._id || null;
       }
-      if (frId) {
-        filter = { $or: [{ franchiseId: frId }, { franchiseId: null }] };
-      }
+      filter = frId ? { $or: [{ franchiseId: frId }, { franchiseId: null }] } : { _id: null };
     } else if (req.user.role === 'customer') {
       filter = { $or: [{ customerId: req.user._id }, { customerPhone: req.user.phone }] };
     } else if (req.user.role === 'technician') {
@@ -232,6 +230,12 @@ router.patch(
         }
         if (!assignedTechDoc.isActive || assignedTechDoc.accountStatus === 'suspended' || assignedTechDoc.accountStatus === 'dismissed') {
           return fail(res, 'Cannot assign to an inactive or suspended technician', 400);
+        }
+        if (
+          req.user.role === 'franchise_owner' &&
+          (!assignedTechDoc.franchiseId || !ticket.franchiseId || String(assignedTechDoc.franchiseId) !== String(ticket.franchiseId))
+        ) {
+          return fail(res, 'Forbidden: Technician belongs to a different franchise', 403);
         }
         ticket.assignedTechId = assignedTechDoc._id;
         ticket.assignedTechName = assignedTechDoc.name;

@@ -24,8 +24,9 @@ function normalizeCategory(raw) {
   if (NOTIFICATION_CATEGORIES.includes(c)) return c;
   if (c === 'emergency' || c === 'security' || c === 'sla') return 'alert';
   if (c === 'kyc' || c === 'estimate' || c === 'qc') return 'approval';
-  if (c === 'booking' || c === 'booking_update' || c === 'order_update' || c === 'job') return 'service';
+  if (c === 'booking' || c === 'booking_update' || c === 'order_update' || c === 'job' || c === 'membership' || c === 'store') return 'service';
   if (c === 'payment' || c === 'reward' || c === 'settlement') return 'payout';
+  if (c === 'report' || c === 'system') return 'notice';
   return 'notice';
 }
 
@@ -238,26 +239,31 @@ export async function notify({
         }
       }
 
-      if (sendPush) {
+      if (sendPush && createdDocs.length > 0) {
+        const docIdByUserId = new Map(createdDocs.map((d) => [String(d.userId), String(d._id)]));
         User.find({ _id: { $in: uniqueUserIds }, isActive: { $ne: false } })
           .select('_id role notificationPreferences pushTokens')
           .lean()
           .then((users) =>
-            dispatchPushToUsers({
-              users,
-              title: cleanTitle,
-              body: cleanBody,
-              category: safeCategory,
-              subCategory: baseFields.subCategory,
-              priority: safePriority,
-              isCritical: baseFields.isCritical,
-              actionPath: baseFields.actionPath,
-              mobileScreen: baseFields.mobileScreen,
-              eventKey: baseFields.eventKey,
-              entityType: baseFields.entityType,
-              entityId: baseFields.entityId,
-              notificationId: createdDocs[0] ? String(createdDocs[0]._id) : '',
-            })
+            Promise.allSettled(
+              users.map((user) =>
+                dispatchPushToUsers({
+                  users: [user],
+                  title: cleanTitle,
+                  body: cleanBody,
+                  category: safeCategory,
+                  subCategory: baseFields.subCategory,
+                  priority: safePriority,
+                  isCritical: baseFields.isCritical,
+                  actionPath: baseFields.actionPath,
+                  mobileScreen: baseFields.mobileScreen,
+                  eventKey: baseFields.eventKey,
+                  entityType: baseFields.entityType,
+                  entityId: baseFields.entityId,
+                  notificationId: docIdByUserId.get(String(user._id)) || '',
+                })
+              )
+            )
           )
           .catch(() => {});
       }

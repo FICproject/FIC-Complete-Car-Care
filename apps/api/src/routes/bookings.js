@@ -200,8 +200,22 @@ router.delete('/vehicles/:id', async (req, res) => {
   }
 });
 
-router.delete('/bookings/:id', async (req, res) => {
+router.delete('/bookings/:id', authorizeRoles('customer'), async (req, res) => {
   try {
+    const existing = await ServiceBooking.findOne({
+      _id: req.params.id,
+      customerId: req.user._id,
+    }).select('status advancePaidFlag paymentStatus balancePaid');
+    if (!existing) return fail(res, 'Booking not found', 404);
+    const nonDeletableStatuses = new Set(['accepted', 'in_progress', 'qc_pending', 'rework_required', 'completed', 'delivered']);
+    if (
+      nonDeletableStatuses.has(existing.status) ||
+      existing.advancePaidFlag ||
+      existing.balancePaid ||
+      String(existing.paymentStatus || '').toLowerCase() === 'paid'
+    ) {
+      return fail(res, 'Active, completed, or paid bookings cannot be deleted. Please cancel or contact support.', 409);
+    }
     const deleted = await ServiceBooking.findOneAndDelete({
       _id: req.params.id,
       customerId: req.user._id,
@@ -221,7 +235,7 @@ router.delete('/bookings/:id', async (req, res) => {
 });
 
 // Bookings
-router.get('/bookings', async (req, res) => {
+router.get('/bookings', authorizeRoles('customer', 'franchise_owner', 'technician', 'service_sup', 'admin'), async (req, res) => {
   try {
     let filter = {};
     if (req.user.role === 'customer') filter = { customerId: req.user._id };
@@ -437,6 +451,8 @@ router.post('/bookings/:id/verify-advance-payment', authorizeRoles('customer'), 
       if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
         return fail(res, 'Invalid Razorpay payment signature', 400);
       }
+    } else if (process.env.NODE_ENV === 'production') {
+      return fail(res, 'Payment gateway verification is not configured on the server', 503);
     }
 
     if (paidAmount !== undefined && Number(paidAmount) < Number(payment.amount)) {
@@ -571,6 +587,8 @@ router.post('/bookings/:id/pay-remaining', authorizeRoles('customer'), async (re
       if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
         return fail(res, 'Invalid payment signature', 400);
       }
+    } else if (process.env.NODE_ENV === 'production') {
+      return fail(res, 'Payment gateway verification is not configured on the server', 503);
     }
 
     const payment = await PaymentAndRoyalty.findOne({ bookingId: booking._id });
@@ -939,9 +957,7 @@ router.patch('/bookings/:id/assign', authorizeRoles('franchise_owner', 'admin'),
     }
     if (
       req.user.role === 'franchise_owner' &&
-      tech.franchiseId &&
-      existing.franchiseId &&
-      String(tech.franchiseId) !== String(existing.franchiseId)
+      (!tech.franchiseId || !existing.franchiseId || String(tech.franchiseId) !== String(existing.franchiseId))
     ) {
       return fail(res, 'Technician belongs to a different franchise', 403);
     }

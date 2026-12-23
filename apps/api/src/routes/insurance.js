@@ -707,6 +707,8 @@ router.post('/insurance/leads/:id/pay', authorizeRoles('customer'), async (req, 
       if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
         return fail(res, 'Invalid payment signature', 400);
       }
+    } else if (process.env.NODE_ENV === 'production') {
+      return fail(res, 'Payment gateway verification is not configured on the server', 503);
     }
 
     const rawMethod = String(req.body?.paymentMethod || 'UPI').trim();

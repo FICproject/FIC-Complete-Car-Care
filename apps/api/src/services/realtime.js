@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import jwt from 'jsonwebtoken';
 import { URL } from 'url';
-import { JWT_SECRET } from '../middleware/auth.js';
+import { JWT_SECRET, checkActiveAccountForRealtime } from '../middleware/auth.js';
 
 let wss = null;
 // Map of WebSocket -> { userId, role, franchiseId, rooms: Set<string>, isAlive: boolean }
@@ -35,10 +35,34 @@ function safeVerifyToken(token) {
       userId: userId || null,
       role: decoded.role ? String(decoded.role) : null,
       franchiseId: decoded.franchiseId ? String(decoded.franchiseId) : null,
+      decoded,
     };
   } catch {
     return null;
   }
+}
+
+function demoteSocketToPublic(ws, meta) {
+  meta.userId = null;
+  meta.role = null;
+  meta.franchiseId = null;
+  addClientToRooms(meta);
+  sendJson(ws, {
+    event: 'authenticated',
+    authenticated: false,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+function verifySocketAccountStatus(ws, meta, decoded, expectedVersion) {
+  checkActiveAccountForRealtime(decoded)
+    .then((active) => {
+      if (active) return;
+      const current = clients.get(ws);
+      if (!current || current.authVersion !== expectedVersion) return;
+      demoteSocketToPublic(ws, current);
+    })
+    .catch(() => {});
 }
 
 function sendJson(ws, payload) {
@@ -80,9 +104,13 @@ export function attachRealtimeServer(server) {
       franchiseId: verified?.franchiseId || null,
       rooms: new Set(),
       isAlive: true,
+      authVersion: 1,
     };
     addClientToRooms(meta);
     clients.set(ws, meta);
+    if (verified?.decoded) {
+      verifySocketAccountStatus(ws, meta, verified.decoded, meta.authVersion);
+    }
 
     sendJson(ws, {
       event: 'connected',
@@ -115,11 +143,14 @@ export function attachRealtimeServer(server) {
         const authInfo = safeVerifyToken(msg.token);
         const current = clients.get(ws);
         if (!current) return;
+        current.authVersion = (current.authVersion || 0) + 1;
         if (authInfo && authInfo.userId) {
+          const version = current.authVersion;
           current.userId = authInfo.userId;
           current.role = authInfo.role;
           current.franchiseId = authInfo.franchiseId;
           addClientToRooms(current);
+          verifySocketAccountStatus(ws, current, authInfo.decoded, version);
           sendJson(ws, {
             event: 'authenticated',
             authenticated: true,
@@ -128,15 +159,7 @@ export function attachRealtimeServer(server) {
             timestamp: new Date().toISOString(),
           });
         } else {
-          current.userId = null;
-          current.role = null;
-          current.franchiseId = null;
-          addClientToRooms(current);
-          sendJson(ws, {
-            event: 'authenticated',
-            authenticated: false,
-            timestamp: new Date().toISOString(),
-          });
+          demoteSocketToPublic(ws, current);
         }
       }
     });

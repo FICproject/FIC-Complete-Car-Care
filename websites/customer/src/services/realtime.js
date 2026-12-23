@@ -15,9 +15,21 @@ class RealtimeClient {
 
   getWsUrl() {
     if (typeof window === 'undefined') return '';
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.host;
-    const base = `${proto}//${host}/ws`;
+    const envWs = typeof import.meta !== 'undefined' ? String(import.meta.env?.VITE_WS_URL || '').trim() : '';
+    const envApi = typeof import.meta !== 'undefined' ? String(import.meta.env?.VITE_API_URL || '').trim() : '';
+    let base = '';
+    if (envWs) {
+      base = envWs.replace(/\/+$/, '');
+      if (!base.endsWith('/ws')) base += '/ws';
+    } else if (/\.vercel\.app$/i.test(window.location.hostname)) {
+      const origin = envApi
+        ? envApi.replace(/\/api(\/v1)?\/?$/i, '').replace(/\/+$/, '')
+        : 'https://fic-complete-car-care.onrender.com';
+      base = `${origin.replace(/^http/i, 'ws')}/ws`;
+    } else {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      base = `${proto}//${window.location.host}/ws`;
+    }
     return this.token ? `${base}?token=${encodeURIComponent(this.token)}` : base;
   }
 

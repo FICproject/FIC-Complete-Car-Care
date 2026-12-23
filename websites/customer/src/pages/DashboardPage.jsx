@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   Bell,
   Shield,
-  Sparkles,
   Droplets,
   Battery,
   CircleDot,

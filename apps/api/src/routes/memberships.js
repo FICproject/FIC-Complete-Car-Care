@@ -164,6 +164,8 @@ router.post('/memberships/purchase', verifyJWT, authorizeRoles('customer'), asyn
       if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
         return fail(res, 'Invalid payment signature', 400);
       }
+    } else if (process.env.NODE_ENV === 'production') {
+      return fail(res, 'Payment gateway verification is not configured on the server', 503);
     }
 
     const effectiveTxnId = razorpay_payment_id || paymentTransactionId;
@@ -263,12 +265,20 @@ router.get('/memberships/my-memberships', verifyJWT, authorizeRoles('customer'),
   }
 });
 
-router.get('/memberships/:id', verifyJWT, async (req, res) => {
+router.get('/memberships/:id', verifyJWT, authorizeRoles('customer', 'franchise_owner', 'service_sup', 'admin'), async (req, res) => {
   try {
     const mem = await Membership.findById(req.params.id).populate('customerId', 'name email mobile').lean();
     if (!mem) return fail(res, 'Membership not found', 404);
     if (req.user.role === 'customer' && String(mem.customerId?._id || mem.customerId) !== String(req.user._id)) {
       return fail(res, 'Unauthorized', 403);
+    }
+    if (req.user.role === 'franchise_owner') {
+      const hasBookingAtFranchise = req.user.franchiseId
+        ? await MembershipBooking.exists({ membershipId: mem._id, franchiseId: req.user.franchiseId })
+        : null;
+      if (!hasBookingAtFranchise) {
+        return fail(res, 'Forbidden: Membership is not linked to your franchise', 403);
+      }
     }
     return ok(res, 'Membership details', mem);
   } catch (err) {
@@ -276,14 +286,19 @@ router.get('/memberships/:id', verifyJWT, async (req, res) => {
   }
 });
 
-router.get('/memberships/:id/history', verifyJWT, async (req, res) => {
+router.get('/memberships/:id/history', verifyJWT, authorizeRoles('customer', 'franchise_owner', 'service_sup', 'admin'), async (req, res) => {
   try {
     const mem = await Membership.findById(req.params.id).lean();
     if (!mem) return fail(res, 'Membership not found', 404);
     if (req.user.role === 'customer' && String(mem.customerId) !== String(req.user._id)) {
       return fail(res, 'Unauthorized', 403);
     }
-    const redemptions = await MembershipRedemption.find({ membershipId: mem._id })
+    const redFilter = { membershipId: mem._id };
+    if (req.user.role === 'franchise_owner') {
+      if (!req.user.franchiseId) return fail(res, 'Forbidden: No franchise linked to this account', 403);
+      redFilter.franchiseId = req.user.franchiseId;
+    }
+    const redemptions = await MembershipRedemption.find(redFilter)
       .populate('franchiseId', 'workshopName city')
       .sort({ approvedAt: -1 })
       .lean();
@@ -331,20 +346,45 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
     if (!['exteriorWash', 'interiorCleaning'].includes(creditCategory)) {
       return fail(res, 'Invalid credit category', 400);
     }
-    const mem = await Membership.findById(membershipId);
-    if (!mem) return fail(res, 'Membership not found', 404);
-    if (req.user.role === 'customer' && String(mem.customerId) !== String(req.user._id)) {
-      return fail(res, 'You are not authorized to book using this membership', 403);
-    }
-    if (mem.status !== 'Active' || new Date(mem.expiryDate) < new Date()) {
-      return fail(res, 'Membership is not active or has expired', 400);
+    const effectiveFranchiseId = req.user.role === 'franchise_owner'
+      ? req.user.franchiseId
+      : franchiseId;
+    if (!effectiveFranchiseId) {
+      return fail(res, 'A valid franchiseId is required for membership bookings', 400);
     }
 
-    const available = (mem.remainingCredits?.[creditCategory] || 0) - (mem.reservedCredits?.[creditCategory] || 0);
-    if (available < 1) return fail(res, `Insufficient ${creditCategory} credits`, 400);
-
-    mem.reservedCredits[creditCategory] = (mem.reservedCredits[creditCategory] || 0) + 1;
-    await mem.save();
+    const mem = await Membership.findOneAndUpdate(
+      {
+        _id: membershipId,
+        ...(req.user.role === 'customer' ? { customerId: req.user._id } : {}),
+        status: 'Active',
+        expiryDate: { $gte: new Date() },
+        $expr: {
+          $gte: [
+            {
+              $subtract: [
+                { $ifNull: [`$remainingCredits.${creditCategory}`, 0] },
+                { $ifNull: [`$reservedCredits.${creditCategory}`, 0] },
+              ],
+            },
+            1,
+          ],
+        },
+      },
+      { $inc: { [`reservedCredits.${creditCategory}`]: 1 } },
+      { new: true }
+    );
+    if (!mem) {
+      const exists = await Membership.findById(membershipId).select('customerId status expiryDate').lean();
+      if (!exists) return fail(res, 'Membership not found', 404);
+      if (req.user.role === 'customer' && String(exists.customerId) !== String(req.user._id)) {
+        return fail(res, 'You are not authorized to book using this membership', 403);
+      }
+      if (exists.status !== 'Active' || new Date(exists.expiryDate) < new Date()) {
+        return fail(res, 'Membership is not active or has expired', 400);
+      }
+      return fail(res, `Insufficient ${creditCategory} credits`, 400);
+    }
 
     const booking = await MembershipBooking.create({
       bookingId: `MBK-${Date.now().toString(36).toUpperCase()}`,
@@ -353,7 +393,7 @@ router.post('/membership-bookings', verifyJWT, authorizeRoles('customer', 'franc
       vehicleId: mem.vehicleId,
       serviceId,
       serviceName: serviceName || (creditCategory === 'interiorCleaning' ? 'Interior Cleaning' : 'Exterior Car Wash'),
-      franchiseId,
+      franchiseId: effectiveFranchiseId,
       creditCategory,
       creditsRequired: 1,
       scheduledDate,
@@ -464,7 +504,23 @@ router.post('/membership-bookings/:id/assign-technician', verifyJWT, authorizeRo
     if (req.user.role === 'franchise_owner' && (!req.user.franchiseId || String(booking.franchiseId) !== String(req.user.franchiseId))) {
       return fail(res, 'Forbidden: Booking belongs to another franchise', 403);
     }
-    booking.technicianId = req.body.technicianId;
+    if (!req.body?.technicianId) {
+      return fail(res, 'technicianId is required', 400);
+    }
+    const tech = await User.findById(req.body.technicianId).select('role franchiseId isActive accountStatus');
+    if (!tech || tech.role !== 'technician') {
+      return fail(res, 'Selected technician account not found', 404);
+    }
+    if (!tech.isActive || tech.accountStatus === 'suspended' || tech.accountStatus === 'dismissed') {
+      return fail(res, 'Cannot assign job to an inactive or suspended technician', 400);
+    }
+    if (
+      req.user.role === 'franchise_owner' &&
+      (!tech.franchiseId || !booking.franchiseId || String(tech.franchiseId) !== String(booking.franchiseId))
+    ) {
+      return fail(res, 'Forbidden: Technician belongs to a different franchise', 403);
+    }
+    booking.technicianId = tech._id;
     booking.bookingStatus = 'Assigned';
     await booking.save();
     if (booking.technicianId) {

@@ -592,7 +592,7 @@ router.get('/check-user-availability', authorizeRoles('admin', 'franchise_owner'
     const mobile = String(req.query.mobile || '').replace(/\D/g, '').slice(-10);
     const email = String(req.query.email || '').trim().toLowerCase();
     const [mobileUser, emailUser] = await Promise.all([
-      mobile.length === 10 ? User.findOne({ mobile }).select('_id').lean() : null,
+      mobile.length === 10 ? User.findOne({ phone: mobile }).select('_id').lean() : null,
       email ? User.findOne({ email }).select('_id').lean() : null,
     ]);
     return ok(res, 'Availability checked', {

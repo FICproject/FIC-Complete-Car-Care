@@ -1812,7 +1812,10 @@ offlineHandler.put('/admin/catalog/:id', authorizeRoles('admin'), (req, res) => 
 
 // Settlements & Ledger
 offlineHandler.get('/admin/settlements', authorizeRoles('admin', 'franchise_owner'), (req, res) => {
-  if (req.user.role === 'franchise_owner' && req.user.franchiseId) {
+  if (req.user.role === 'franchise_owner') {
+    if (!req.user.franchiseId) {
+      return ok(res, 'Franchise settlements fetched', []);
+    }
     const scoped = state.settlements.filter((s) => (s.franchiseId?._id || s.franchiseId) === req.user.franchiseId);
     return ok(res, 'Franchise settlements fetched', scoped);
   }
@@ -2195,14 +2198,16 @@ offlineHandler.delete('/vehicles/:id', (req, res) => {
 });
 
 // Bookings & full cross-portal lifecycle
-offlineHandler.get('/bookings', (req, res) => {
+offlineHandler.get('/bookings', authorizeRoles('customer', 'franchise_owner', 'technician', 'service_sup', 'admin'), (req, res) => {
   let list = state.bookings;
   if (req.user.role === 'customer') {
     list = state.bookings.filter(
       (b) => (b.customerId?._id || b.customerId) === req.user._id || b.customerPhone === req.user.phone
     );
-  } else if (req.user.role === 'franchise_owner' && req.user.franchiseId) {
-    list = state.bookings.filter((b) => (b.franchiseId?._id || b.franchiseId) === req.user.franchiseId);
+  } else if (req.user.role === 'franchise_owner') {
+    list = req.user.franchiseId
+      ? state.bookings.filter((b) => (b.franchiseId?._id || b.franchiseId) === req.user.franchiseId)
+      : [];
   } else if (req.user.role === 'technician') {
     list = state.bookings.filter((b) => (b.assignedTechId?._id || b.assignedTechId) === req.user._id);
   }
@@ -3293,10 +3298,12 @@ offlineHandler.post('/memberships/purchase', authorizeRoles('customer'), (req, r
 });
 
 // Emergency Roadside Bookings (Protected GET + PATCH)
-offlineHandler.get('/emergency-bookings', (req, res) => {
+offlineHandler.get('/emergency-bookings', authorizeRoles('customer', 'franchise_owner', 'technician', 'service_sup', 'admin'), (req, res) => {
   let list = state.emergencyBookings;
-  if (req.user.role === 'franchise_owner' && req.user.franchiseId) {
-    list = state.emergencyBookings.filter((e) => !e.franchiseId || (e.franchiseId?._id || e.franchiseId) === req.user.franchiseId);
+  if (req.user.role === 'franchise_owner') {
+    list = req.user.franchiseId
+      ? state.emergencyBookings.filter((e) => !e.franchiseId || (e.franchiseId?._id || e.franchiseId) === req.user.franchiseId)
+      : [];
   } else if (req.user.role === 'customer') {
     const userPhone = String(req.user.phone || '').replace(/\D/g, '').slice(-10);
     list = state.emergencyBookings.filter((e) => {
@@ -3627,13 +3634,41 @@ function offlineCustomerOwnsLead(user, lead) {
 }
 
 offlineHandler.get('/insurance/leads', (req, res) => {
+  if (req.user.role === 'service_sup') {
+    return fail(res, 'Forbidden: insufficient role permissions', 403);
+  }
   let list = state.insuranceLeads;
-  if (req.user.role === 'technician') {
-    list = state.insuranceLeads.filter((l) => (l.referredByTechId?._id || l.referredByTechId) === req.user._id);
+  if (req.user.role === 'technician' || req.user.role === 'franchise_owner') {
+    list = state.insuranceLeads.filter(
+      (l) => (l.referredByTechId?._id || l.referredByTechId) === req.user._id || (l.referredBy?._id || l.referredBy) === req.user._id || (l.customerId?._id || l.customerId) === req.user._id
+    );
   } else if (req.user.role === 'customer') {
     list = state.insuranceLeads.filter((l) => offlineCustomerOwnsLead(req.user, l));
   }
   return ok(res, 'Insurance leads fetched', list.map(serializeLeadForClient));
+});
+
+offlineHandler.get('/insurance/daily-reports/metrics', authorizeRoles('insurance_sup', 'admin'), (_req, res) => {
+  const leads = state.insuranceLeads || [];
+  const issued = leads.filter((l) => l.status === 'policy_issued' || l.stage === 'policy_issued');
+  const totalPremium = issued.reduce((sum, l) => sum + Number(l.policyDetails?.finalPremium || l.quotedPremium || 0), 0);
+  const ficEarnings = issued.reduce((sum, l) => sum + Math.round(Number(l.policyDetails?.finalPremium || l.quotedPremium || 0) * 0.12), 0);
+  return ok(res, 'Daily metrics calculated', {
+    leadsHandled: leads.length,
+    quotesShared: leads.filter((l) => Number(l.quotedPremium || 0) > 0).length,
+    policiesIssued: issued.length,
+    claimsAssisted: 0,
+    cashlessClaims: 0,
+    expiringSoon: 0,
+    totalPremium,
+    ficEarnings,
+    referralPayouts: 0,
+    netEarnings: ficEarnings,
+  });
+});
+
+offlineHandler.get('/insurance/daily-reports', authorizeRoles('insurance_sup', 'admin'), (_req, res) => {
+  return ok(res, 'Daily reports fetched', state.insuranceDailyReports || []);
 });
 
 offlineHandler.post('/insurance/leads', (req, res) => {
@@ -4450,7 +4485,11 @@ offlineHandler.get(
         return true;
       })
       .slice(0, limit);
-    return ok(res, 'Notifications fetched', { items, unreadCount });
+    return ok(res, 'Notifications fetched', {
+      items,
+      unreadCount,
+      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()),
+    });
   }
 );
 

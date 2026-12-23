@@ -9,7 +9,7 @@ import { notify } from '../services/notificationService.js';
 const router = express.Router();
 router.use(verifyJWT);
 
-router.get('/store/products', async (req, res) => {
+router.get('/store/products', authorizeRoles('admin', 'service_sup', 'franchise_owner'), async (req, res) => {
   try {
     const filter = ['admin', 'service_sup'].includes(req.user.role) ? {} : { isActive: true };
     const products = await StoreProduct.find(filter).sort({ category: 1, name: 1 });
@@ -74,10 +74,10 @@ router.patch('/store/products/:id/stock', authorizeRoles('admin', 'service_sup')
   }
 });
 
-router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_owner', 'franchise'), async (req, res) => {
+router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_owner'), async (req, res) => {
   try {
     let filter = {};
-    if (['franchise_owner', 'franchise'].includes(req.user.role)) {
+    if (req.user.role === 'franchise_owner') {
       let fId = req.user.franchiseId;
       if (!fId) {
         const { Franchise } = await import('../models/Franchise.js');
@@ -95,7 +95,7 @@ router.get('/store/orders', authorizeRoles('admin', 'service_sup', 'franchise_ow
   }
 });
 
-router.post('/store/orders', authorizeRoles('franchise_owner', 'franchise', 'admin', 'service_sup'), async (req, res) => {
+router.post('/store/orders', authorizeRoles('franchise_owner', 'admin', 'service_sup'), async (req, res) => {
   try {
     const { items, paymentRef } = req.body || {};
     const cleanRef = String(paymentRef || '').trim().slice(0, 120);
@@ -148,10 +148,10 @@ router.post('/store/orders', authorizeRoles('franchise_owner', 'franchise', 'adm
     const totalAmount = subtotal + gstAmount + deliveryCharge;
 
     const count = await StoreOrder.countDocuments();
-    let fId = ['franchise_owner', 'franchise'].includes(req.user.role)
+    let fId = req.user.role === 'franchise_owner'
       ? req.user.franchiseId
       : (req.user.franchiseId || req.body.franchiseId);
-    if (!fId && ['franchise_owner', 'franchise'].includes(req.user.role)) {
+    if (!fId && req.user.role === 'franchise_owner') {
       const { Franchise } = await import('../models/Franchise.js');
       const owned = await Franchise.findOne({ ownerId: req.user._id }).select('_id');
       fId = owned?._id || null;

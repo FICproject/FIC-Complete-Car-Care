@@ -12,8 +12,8 @@ export default defineConfig({
     port: 3000,
     allowedHosts: true,
     proxy: {
-      '/api': { target: 'http://127.0.0.1:5000', changeOrigin: true },
-      '/ws': { target: 'ws://127.0.0.1:5000', ws: true, changeOrigin: true },
+      '/api': { target: process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:3000', changeOrigin: true },
+      '/ws': { target: (process.env.VITE_DEV_API_TARGET || 'http://127.0.0.1:3000').replace(/^http/i, 'ws'), ws: true, changeOrigin: true },
     },
   },
 });

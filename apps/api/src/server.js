@@ -31,6 +31,7 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -110,7 +111,7 @@ app.use('/api/v1/auth/check-availability', authLimiter);
 app.use('/api/v1/public/insurance-quote', publicFormLimiter);
 app.use('/api/v1/public/insurance-apply', publicFormLimiter);
 app.use('/api/v1/public/insurance-applications', publicFormLimiter);
-app.use('/api/v1/emergency-bookings', publicFormLimiter);
+app.post('/api/v1/emergency-bookings', publicFormLimiter);
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1', offlineDemoMiddleware);

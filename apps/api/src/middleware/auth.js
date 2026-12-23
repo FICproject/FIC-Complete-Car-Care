@@ -18,6 +18,38 @@ export function registerOfflineStatusResolver(fn) {
   offlineStatusResolver = fn;
 }
 
+export async function checkActiveAccountForRealtime(decoded) {
+  if (!decoded || !decoded.userId) return false;
+  if (mongoose.connection.readyState !== 1) {
+    if (decoded.demoUser && typeof offlineStatusResolver === 'function') {
+      const live = offlineStatusResolver({
+        id: decoded.demoUser._id,
+        email: decoded.demoUser.email,
+        phone: decoded.demoUser.phone,
+      });
+      if (!live.isActive || live.accountStatus === 'suspended' || live.accountStatus === 'dismissed') {
+        return false;
+      }
+    }
+    return true;
+  }
+  try {
+    const user = await User.findById(decoded.userId).select('isActive accountStatus role franchiseId').lean();
+    if (!user || !user.isActive || user.accountStatus === 'suspended' || user.accountStatus === 'dismissed') {
+      return false;
+    }
+    if (user.role === 'franchise_owner' && user.franchiseId) {
+      const fr = await Franchise.findById(user.franchiseId).select('kycStatus isActive').lean();
+      if (fr && (fr.isActive === false || fr.kycStatus === 'suspended' || fr.kycStatus === 'dismissed' || fr.kycStatus === 'rejected')) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function ok(res, message, data = null, status = 200) {
   return res.status(status).json({ success: true, message, data });
 }

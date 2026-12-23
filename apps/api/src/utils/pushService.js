@@ -311,7 +311,7 @@ export async function dispatchPushToTargets({
 }) {
   let query = {};
   if (userId) {
-    query = { _id: userId };
+    query = { _id: userId, isActive: { $ne: false } };
   } else if (targetRole === 'all_supervisors') {
     query = { role: { $in: ['service_sup', 'insurance_sup'] }, isActive: true };
   } else if (targetRole && targetRole !== 'all') {

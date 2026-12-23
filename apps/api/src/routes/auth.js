@@ -7,6 +7,7 @@ import { addOfflineFranchise, getOfflineFranchiseById, addOfflineCustomer, getOf
 import { emitRealtimeEvent } from '../services/realtime.js';
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import { notify } from '../services/notificationService.js';
+import { Notification } from '../models/SupportAndAudit.js';
 
 const DEMO_USERS = [
   {
@@ -193,9 +194,10 @@ function sanitizeAvatarUrl(val) {
   return null;
 }
 
-function buildSanitizedProfileUpdates(body = {}) {
+function buildSanitizedProfileUpdates(body = {}, userRole = 'customer') {
   const updates = {};
   const clamp = (v, max = 140) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+  const isStaff = ['technician', 'service_sup', 'insurance_sup', 'franchise_owner', 'admin'].includes(userRole);
 
   if (typeof body.name === 'string') {
     const cleanName = body.name.trim().slice(0, 80);
@@ -249,16 +251,18 @@ function buildSanitizedProfileUpdates(body = {}) {
   if (typeof body.gender === 'string' && ['', 'Male', 'Female', 'Other', 'Prefer not to say'].includes(body.gender.trim())) {
     updates.gender = body.gender.trim();
   }
-  if (typeof body.assignedZone === 'string') updates.assignedZone = clamp(body.assignedZone, 80);
-  if (typeof body.designation === 'string') updates.designation = clamp(body.designation, 80);
-  if (typeof body.workShift === 'string') updates.workShift = clamp(body.workShift, 60);
-  if (typeof body.payoutUpiId === 'string') updates.payoutUpiId = clamp(body.payoutUpiId, 80);
-  if (body.isOnDuty !== undefined) updates.isOnDuty = Boolean(body.isOnDuty);
-  if (Array.isArray(body.skills)) {
-    updates.skills = body.skills
-      .filter((s) => typeof s === 'string' && s.trim())
-      .map((s) => s.trim().slice(0, 50))
-      .slice(0, 15);
+  if (isStaff) {
+    if (typeof body.assignedZone === 'string') updates.assignedZone = clamp(body.assignedZone, 80);
+    if (typeof body.designation === 'string') updates.designation = clamp(body.designation, 80);
+    if (typeof body.workShift === 'string') updates.workShift = clamp(body.workShift, 60);
+    if (typeof body.payoutUpiId === 'string') updates.payoutUpiId = clamp(body.payoutUpiId, 80);
+    if (body.isOnDuty !== undefined) updates.isOnDuty = Boolean(body.isOnDuty);
+    if (Array.isArray(body.skills)) {
+      updates.skills = body.skills
+        .filter((s) => typeof s === 'string' && s.trim())
+        .map((s) => s.trim().slice(0, 50))
+        .slice(0, 15);
+    }
   }
   if (body.avatarUrl !== undefined) {
     const safeAvatar = sanitizeAvatarUrl(body.avatarUrl);
@@ -861,7 +865,7 @@ router.get('/me/profile', verifyJWT, async (req, res) => {
 
 router.put('/me/profile', verifyJWT, async (req, res) => {
   try {
-    const { updates, error } = buildSanitizedProfileUpdates(req.body || {});
+    const { updates, error } = buildSanitizedProfileUpdates(req.body || {}, req.user?.role);
     if (error) return fail(res, error, 400);
 
     if (mongoose.connection.readyState !== 1) {
