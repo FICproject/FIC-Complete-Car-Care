@@ -2019,7 +2019,7 @@ const styles = StyleSheet.create({
   rowStart: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   twoCol: { flexDirection: 'row', gap: 8 },
-  kpiGridOverlap: { gap: 10, marginTop: -22, paddingHorizontal: 2 },
+  kpiGridOverlap: { gap: 10, marginTop: 12, paddingHorizontal: 2 },
   kpiRow: { flexDirection: 'row', gap: 10 },
   kpiCard: {
     flex: 1,

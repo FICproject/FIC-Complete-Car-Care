@@ -501,24 +501,27 @@ export function CustomerProvider({ children }) {
     ]
       .filter(Boolean)
       .join(', ');
-    setCustomer((prev) => ({
-      ...prev,
-      id: user._id || prev.id,
-      name: displayName,
-      email: user.email || fallback.email || prev.email,
-      mobile: user.phone || fallback.mobile || prev.mobile,
-      city: user.city || fallback.city || prev.city || 'Bengaluru',
-      pincode: user.pincode || fallback.pincode || prev.pincode || '560038',
-      referralCode: user.referralCode || prev.referralCode || '',
-      address: locationStr || prev.address,
-      avatarInitials: displayName
-        .split(' ')
-        .filter(Boolean)
-        .map((n) => n[0])
-        .join('')
-        .toUpperCase()
-        .slice(0, 2),
-    }));
+    setCustomer((prev) => {
+      const base = prev || {};
+      return {
+        ...base,
+        id: user._id || base.id,
+        name: displayName,
+        email: user.email || fallback.email || base.email,
+        mobile: user.phone || fallback.mobile || base.mobile,
+        city: user.city || fallback.city || base.city || 'Bengaluru',
+        pincode: user.pincode || fallback.pincode || base.pincode || '560038',
+        referralCode: user.referralCode || base.referralCode || '',
+        address: locationStr || base.address,
+        avatarInitials: displayName
+          .split(' ')
+          .filter(Boolean)
+          .map((n) => n[0])
+          .join('')
+          .toUpperCase()
+          .slice(0, 2),
+      };
+    });
   }, []);
 
   const login = async (emailOrMobile, password = 'Password@123') => {

@@ -124,50 +124,32 @@ export default function App() {
   }, []);
 
   const refreshLiveData = useCallback(async () => {
-    const [
-      dashRes,
-      bkRes,
-      techRes,
-      emgRes,
-      invRes,
-      settleRes,
-      repRes,
-      notifRes,
-    ] = await Promise.allSettled([
-      fetchDashboardApi(),
-      fetchBookingsApi(),
-      fetchTechniciansApi(),
-      fetchEmergencyBookingsApi(),
-      fetchInventoryApi(),
-      fetchSettlementsApi(),
-      fetchReportsApi(),
-      fetchNotificationsApi(),
+    await Promise.allSettled([
+      fetchDashboardApi().then((res) => {
+        if (res?.kpis) setDashboardKpis(res.kpis);
+      }),
+      fetchBookingsApi().then((res) => {
+        setBookings(Array.isArray(res) ? res : []);
+      }),
+      fetchTechniciansApi().then((res) => {
+        setTechnicians(Array.isArray(res) ? res : []);
+      }),
+      fetchEmergencyBookingsApi().then((res) => {
+        setEmergencies(Array.isArray(res) ? res : []);
+      }),
+      fetchInventoryApi().then((res) => {
+        setInventory(Array.isArray(res) ? res : []);
+      }),
+      fetchSettlementsApi().then((res) => {
+        setSettlements(Array.isArray(res) ? res : []);
+      }),
+      fetchReportsApi().then((res) => {
+        if (res) setReports(res);
+      }),
+      fetchNotificationsApi().then((res) => {
+        if (res) setNotifications(Array.isArray(res.items) ? res.items : []);
+      }),
     ]);
-
-    if (dashRes.status === 'fulfilled' && dashRes.value?.kpis) {
-      setDashboardKpis(dashRes.value.kpis);
-    }
-    if (bkRes.status === 'fulfilled') {
-      setBookings(Array.isArray(bkRes.value) ? bkRes.value : []);
-    }
-    if (techRes.status === 'fulfilled') {
-      setTechnicians(Array.isArray(techRes.value) ? techRes.value : []);
-    }
-    if (emgRes.status === 'fulfilled') {
-      setEmergencies(Array.isArray(emgRes.value) ? emgRes.value : []);
-    }
-    if (invRes.status === 'fulfilled') {
-      setInventory(Array.isArray(invRes.value) ? invRes.value : []);
-    }
-    if (settleRes.status === 'fulfilled') {
-      setSettlements(Array.isArray(settleRes.value) ? settleRes.value : []);
-    }
-    if (repRes.status === 'fulfilled' && repRes.value) {
-      setReports(repRes.value);
-    }
-    if (notifRes.status === 'fulfilled' && notifRes.value) {
-      setNotifications(Array.isArray(notifRes.value.items) ? notifRes.value.items : []);
-    }
   }, []);
 
   const scheduleRefresh = useCallback(() => {

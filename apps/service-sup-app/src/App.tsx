@@ -1816,7 +1816,7 @@ const styles = StyleSheet.create({
   bootScreen: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   safe: {
     flex: 1,
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0,
+    paddingTop: 0,
   },
   header: {
     height: 58,

@@ -1444,7 +1444,10 @@ export default function FranchiseRegisterPage() {
 
             <p className="text-center text-xs text-slate-500">
               Already a registered partner?{' '}
-              <a href="/franchise-portal/" className="font-semibold text-[#171717] hover:text-[#E5091B]">
+              <a
+                href={import.meta.env.VITE_FRANCHISE_LOGIN_URL || 'https://fic-complete-car-care-franchise.vercel.app/franchise/login'}
+                className="font-semibold text-[#171717] hover:text-[#E5091B]"
+              >
                 Sign in to Franchise Portal
               </a>
             </p>

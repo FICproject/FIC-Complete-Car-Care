@@ -1457,28 +1457,28 @@ export default function App() {
           </View>
         ) : null}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.actionRow}>
+      <View style={[styles.wrapRow, { gap: 8 }]}>
         <TouchableOpacity
           onPress={syncAll}
-          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, paddingHorizontal: 10 }]}
         >
-          <RefreshCw size={14} color={theme.text} strokeWidth={1.75} />
+          <RefreshCw size={13} color={theme.text} strokeWidth={1.75} />
           <Text style={[styles.actionChipText, { color: theme.text }]}>
             {syncing ? 'Syncing...' : 'Sync Queue'}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => navigateTo('reports')}
-          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, paddingHorizontal: 10 }]}
         >
-          <BarChart3 size={14} color={theme.text} strokeWidth={1.75} />
+          <BarChart3 size={13} color={theme.text} strokeWidth={1.75} />
           <Text style={[styles.actionChipText, { color: theme.text }]}>Daily Report</Text>
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => setNewClaimOpen(true)}
-          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+          style={[styles.actionChip, { backgroundColor: theme.surfaceAlt, borderColor: theme.border, paddingHorizontal: 10 }]}
         >
-          <Shield size={14} color={theme.text} strokeWidth={1.75} />
+          <Shield size={13} color={theme.text} strokeWidth={1.75} />
           <Text style={[styles.actionChipText, { color: theme.text }]}>Log Claim</Text>
         </TouchableOpacity>
         <BrandGradientButton
@@ -1488,7 +1488,7 @@ export default function App() {
           onPress={() => setNewLeadOpen(true)}
           icon={<Plus size={14} color="#FFFFFF" strokeWidth={2} />}
         />
-      </ScrollView>
+      </View>
     </View>
   );
 
@@ -2225,8 +2225,17 @@ export default function App() {
         </View>
       </View>
 
-      <View style={styles.between}>
-        <View style={styles.rowGap}>
+      <View style={{ gap: 8 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+          <BrandGradientButton
+            small
+            height={34}
+            label="New Claim"
+            onPress={() => setNewClaimOpen(true)}
+            icon={<Plus size={14} color="#FFFFFF" strokeWidth={2} />}
+          />
+        </View>
+        <View style={styles.wrapRow}>
           {(['all', 'Cashless', 'Reimbursement'] as const).map(t => {
             const active = claimTypeFilter === t;
             return (
@@ -2248,13 +2257,6 @@ export default function App() {
             );
           })}
         </View>
-        <BrandGradientButton
-          small
-          height={34}
-          label="New Claim"
-          onPress={() => setNewClaimOpen(true)}
-          icon={<Plus size={14} color="#FFFFFF" strokeWidth={2} />}
-        />
       </View>
 
       {filteredClaims.map(c => {
@@ -4009,7 +4011,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   flex1: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  mono: { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontVariant: ['tabular-nums'] },
+  mono: { fontVariant: ['tabular-nums'] },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4059,7 +4061,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   avatarLgText: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
-  scrollContent: { padding: 14, paddingBottom: 24 },
+  scrollContent: { padding: 14, paddingBottom: 112 },
   sectionGap: { gap: 12 },
   sectionBlock: { gap: 8 },
   sectionHeadingRow: {
@@ -4096,7 +4098,7 @@ const styles = StyleSheet.create({
   },
   actionChipText: { fontSize: 12, fontWeight: '600' },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  kpiGridHero: { marginTop: -22, paddingHorizontal: 4 },
+  kpiGridHero: { marginTop: 12, paddingHorizontal: 4 },
   kpiCard: {
     width: '48%',
     borderWidth: 1,

@@ -54,7 +54,7 @@ router.get(
           : [role, 'all'];
 
       const dbDocs = await Notification.find({
-        $or: [{ userId: req.user._id || req.user.id }, { targetRole: { $in: roleFilter } }],
+        $or: [{ userId: req.user._id || req.user.id }, { userId: null, targetRole: { $in: roleFilter } }],
         dismissedBy: { $nin: [userId] },
       })
         .sort({ createdAt: -1 })
@@ -427,7 +427,7 @@ router.patch(
           : [role, 'all'];
 
       await Notification.updateMany(
-        { $or: [{ userId: req.user._id || req.user.id }, { targetRole: { $in: roleFilter } }] },
+        { $or: [{ userId: req.user._id || req.user.id }, { userId: null, targetRole: { $in: roleFilter } }] },
         { $addToSet: { readBy: userId } }
       );
       return ok(res, 'All notifications marked as read', { updated: true });

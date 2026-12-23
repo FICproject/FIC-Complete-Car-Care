@@ -410,6 +410,40 @@ router.post('/register/customer', async (req, res) => {
       referredByCode: cleanRefCode,
     });
 
+    // Notify Admin & Service Supervisor of new customer registration (non-blocking)
+    try {
+      const regBody = `${cleanName} (${cleanPhone}) registered from ${cleanCity || cleanPincode || 'FIC Portal'}${cleanRegNo ? ` • Vehicle ${cleanRegNo}` : ''}.`;
+      await Promise.all([
+        Notification.create({
+          targetRole: 'admin',
+          title: 'New Customer Registered',
+          body: regBody,
+          category: 'customer',
+          priority: 'normal',
+          senderName: cleanName,
+          senderRole: 'customer',
+          actionPath: '/admin/customers',
+        }),
+        Notification.create({
+          targetRole: 'service_sup',
+          title: 'New Customer Registered',
+          body: regBody,
+          category: 'customer',
+          priority: 'normal',
+          senderName: cleanName,
+          senderRole: 'customer',
+          actionPath: '/supervisor/customers',
+        }),
+      ]);
+      emitRealtimeEvent({
+        event: 'notification:new',
+        data: { title: 'New Customer Registered', body: regBody, category: 'customer' },
+        roles: ['admin', 'service_sup'],
+      });
+    } catch {
+      // Non-blocking: never fail registration if notification dispatch fails
+    }
+
     const token = signToken(user, 'verified');
     return ok(res, 'Customer registered successfully', { token, user: { ...user.toObject(), passwordHash: undefined } }, 201);
   } catch (err) {

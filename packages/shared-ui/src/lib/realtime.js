@@ -220,12 +220,22 @@ class PortalRealtimeClient {
       this.reconnectTimer = null;
     }
     if (this.ws) {
+      const socket = this.ws;
+      this.ws = null;
       try {
-        this.ws.close();
+        if (socket.readyState === WebSocket.CONNECTING) {
+          socket.onopen = () => {
+            try { socket.close(); } catch { /* ignore */ }
+          };
+          socket.onerror = null;
+          socket.onclose = null;
+          socket.onmessage = null;
+        } else if (socket.readyState === WebSocket.OPEN) {
+          socket.close();
+        }
       } catch {
         // ignore
       }
-      this.ws = null;
     }
   }
 }

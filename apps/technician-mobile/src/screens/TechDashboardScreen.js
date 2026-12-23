@@ -156,8 +156,8 @@ export default function TechDashboardScreen({
               </View>
             </View>
             <View style={styles.jobMeta}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <MapPin size={13} color={COLORS.textSecondary} strokeWidth={1.75} />
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 4, paddingRight: 12 }}>
+                <MapPin size={13} color={COLORS.textSecondary} strokeWidth={1.75} style={{ marginTop: 2 }} />
                 <Text style={styles.jobAddr}>{job.location}</Text>
               </View>
               <Text style={styles.jobPayout}>₹{job.payout}</Text>
@@ -238,7 +238,7 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4 },
   availText: { fontSize: 12, fontWeight: '800' },
   iconBtn: { padding: 4 },
-  scroll: { padding: 16, gap: 14, paddingBottom: 100 },
+  scroll: { padding: 16, paddingTop: 20, gap: 14, paddingBottom: 100 },
   banner: { backgroundColor: COLORS.primary, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 22, height: 175, minHeight: 175, justifyContent: 'space-between', gap: 14 },
   bannerTitle: { fontSize: 20, fontWeight: '900', color: COLORS.white },
   bannerSub: { fontSize: 12, color: '#CCFBF1', marginTop: 2 },
@@ -264,8 +264,8 @@ const styles = StyleSheet.create({
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
   statusText: { fontSize: 11, fontWeight: '800' },
   jobMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  jobAddr: { fontSize: 12, color: COLORS.textSecondary },
-  jobPayout: { fontSize: 15, fontWeight: '900', color: COLORS.primary },
+  jobAddr: { flex: 1, fontSize: 12, color: COLORS.textSecondary, lineHeight: 17 },
+  jobPayout: { fontSize: 15, fontWeight: '900', color: COLORS.primary, flexShrink: 0 },
   openJobBtn: { backgroundColor: COLORS.white, borderWidth: 1.5, borderColor: COLORS.primary, borderRadius: 12, paddingVertical: 10, alignItems: 'center' },
   openJobText: { color: COLORS.primary, fontSize: 13, fontWeight: '800' },
 });

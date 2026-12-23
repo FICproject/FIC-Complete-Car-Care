@@ -6,14 +6,6 @@ const USER_STORAGE_KEY = 'cccp_customer_user';
 
 let memoryStore = new Map();
 let asyncStorageInstance = null;
-try {
-  // Optional: use AsyncStorage only if installed in the native build
-  // eslint-disable-next-line global-require
-  const mod = require('@react-native-async-storage/async-storage');
-  asyncStorageInstance = mod?.default || mod || null;
-} catch {
-  asyncStorageInstance = null;
-}
 
 const DEFAULT_API_BASE = 'https://fic-complete-car-care.onrender.com/api/v1';
 
