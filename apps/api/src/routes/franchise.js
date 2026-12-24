@@ -126,9 +126,10 @@ router.get('/reports', async (req, res) => {
       return fail(res, 'No franchise linked to this account', 403);
     }
     const filter = fId ? { franchiseId: fId } : {};
-    const [bookings, staff, emergencies, storeOrders, servicesCount] = await Promise.all([
+    const [bookings, staff, inventory, emergencies, storeOrders, servicesCount] = await Promise.all([
       ServiceBooking.find(filter).populate('assignedTechId', 'name employeeCode').lean(),
       User.find(fId ? { franchiseId: fId, role: 'technician' } : { role: 'technician' }).select('-passwordHash').lean(),
+      Inventory.find(filter).select('stock quantity minThreshold reorderLevel').lean(),
       EmergencyBooking.find(filter).lean(),
       StoreOrder.find(filter).lean(),
       FranchiseService.countDocuments(filter),

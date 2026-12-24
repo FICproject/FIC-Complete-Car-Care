@@ -437,21 +437,21 @@ export function DashboardLayout({
             </button>
 
             {notifOpen && (
-              <div className="fixed inset-x-3 top-[70px] sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2.5 sm:w-[440px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50">
+              <div className="fixed inset-x-3 top-[70px] sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2.5 sm:w-[480px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50">
                 {/* Panel Header */}
                 <div className="px-4 py-3.5 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Bell size={17} strokeWidth={1.75} className="text-[#5B52F0] dark:text-indigo-400" />
-                    <span className="text-base font-bold text-slate-900 dark:text-white">
+                  <div className="flex items-center gap-2 min-w-0 shrink-0">
+                    <Bell size={17} strokeWidth={1.75} className="text-[#5B52F0] dark:text-indigo-400 shrink-0" />
+                    <span className="text-base font-bold text-slate-900 dark:text-white whitespace-nowrap">
                       Notifications
                     </span>
                     {unreadCount > 0 && (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold tabular-nums">
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold tabular-nums whitespace-nowrap shrink-0">
                         {unreadCount} new
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     {canSendNotices && (
                       <button
                         type="button"
@@ -459,9 +459,9 @@ export function DashboardLayout({
                           setComposeFeedback(null);
                           setComposeOpen((prev) => !prev);
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#5B52F0] hover:bg-[#4F46E5] text-white text-xs font-semibold transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#5B52F0] hover:bg-[#4F46E5] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <Send size={13} strokeWidth={1.75} />
+                        <Send size={13} strokeWidth={1.75} className="shrink-0" />
                         <span>{composeOpen ? 'Close' : 'Send Alert'}</span>
                       </button>
                     )}
@@ -469,10 +469,10 @@ export function DashboardLayout({
                       <button
                         type="button"
                         onClick={handleMarkAllRead}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                         title="Mark all as read"
                       >
-                        <CheckCheck size={14} strokeWidth={1.75} />
+                        <CheckCheck size={14} strokeWidth={1.75} className="shrink-0" />
                         <span className="hidden sm:inline">Read All</span>
                       </button>
                     )}
