@@ -776,6 +776,21 @@ router.post('/login', async (req, res) => {
     const cleanId = rawId.trim();
     const idLower = cleanId.toLowerCase();
 
+    // Wait briefly if MongoDB is still connecting on a cold start (prevents false 401 "Invalid credentials")
+    if (mongoose.connection.readyState === 2) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 8000);
+        const done = () => {
+          clearTimeout(timer);
+          mongoose.connection.off('connected', done);
+          mongoose.connection.off('error', done);
+          resolve();
+        };
+        mongoose.connection.once('connected', done);
+        mongoose.connection.once('error', done);
+      });
+    }
+
     if (mongoose.connection.readyState !== 1) {
       const registered = OFFLINE_REGISTERED_USERS.find(
         (u) => u.email === idLower || u.phone === cleanId
