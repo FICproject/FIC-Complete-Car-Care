@@ -57,7 +57,11 @@ app.use(
       if (ALLOWED_ORIGINS.has(normalized)) return callback(null, true);
       try {
         const parsed = new URL(normalized);
-        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+        if (
+          parsed.hostname === 'localhost' ||
+          parsed.hostname === '127.0.0.1' ||
+          parsed.hostname.endsWith('.vercel.app')
+        ) {
           return callback(null, true);
         }
       } catch {
