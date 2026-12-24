@@ -32,7 +32,11 @@ function normalizeCategory(raw) {
 
 function toIdString(value) {
   if (!value) return '';
-  if (typeof value === 'object' && value._id) return String(value._id);
+  if (typeof value === 'object') {
+    if (value._id) return String(value._id);
+    if (value.id) return String(value.id);
+    return '';
+  }
   return String(value);
 }
 

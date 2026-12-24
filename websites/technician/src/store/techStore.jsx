@@ -657,15 +657,46 @@ export function TechProvider({ children }) {
     return user;
   };
 
-  const registerTech = (data) => {
+  const registerTech = async (data) => {
+    const res = await fetch('/api/v1/auth/register/technician', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: data.name || data.fullName,
+        phone: data.mobile || data.phone,
+        email: data.email,
+        password: data.password,
+        skills: data.specialization
+          ? String(data.specialization)
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : data.skills || [],
+        city: data.city || '',
+        state: data.state || '',
+        pincode: data.pincode || '',
+        address: data.address || '',
+        experienceYears: parseInt(data.experience, 10) || 0,
+        employeeCode: data.id || undefined,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json?.message || 'Unable to register technician right now.');
+    }
+    const { token, user } = json?.data || {};
+    if (token) setAuthToken(token);
     updateState((prev) => ({
       ...prev,
+      isAuthenticated: Boolean(token),
       technician: {
         ...prev.technician,
         ...data,
+        ...(user ? mapUserToTechnician(user, null) : {}),
         verificationStatus: 'Pending Admin Approval',
       },
     }));
+    return user;
   };
 
   const findJobTarget = (jobId) => state.jobs.find((j) => j.id === jobId || j.backendId === jobId);

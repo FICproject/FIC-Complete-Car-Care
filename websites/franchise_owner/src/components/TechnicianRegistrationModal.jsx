@@ -219,12 +219,10 @@ export default function TechnicianRegistrationModal({ onClose, onSuccess }) {
 
   const checkAvailability = async (mobileVal, emailVal) => {
     try {
-      const token = sessionStorage.getItem('cccp_franchise_session_v2') || '';
-      const params = new URLSearchParams();
-      if (mobileVal) params.set('mobile', mobileVal);
-      if (emailVal) params.set('email', emailVal);
-      const res = await fetch(`/api/v1/admin/check-user-availability?${params.toString()}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      const res = await fetch('/api/v1/auth/check-technician-exists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: mobileVal, email: emailVal }),
       });
       const json = await res.json().catch(() => null);
       return json?.data || { mobileExists: false, emailExists: false };

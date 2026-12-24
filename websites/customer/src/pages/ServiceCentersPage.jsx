@@ -96,7 +96,7 @@ export default function ServiceCentersPage() {
           c.address.toLowerCase().includes(t) ||
           c.name.toLowerCase().includes(t)
       );
-    const matchesPickup = !pickupOnly || c.id !== 'ctr-2';
+    const matchesPickup = !pickupOnly || c.pickupDrop !== false;
     return matchesQuery && matchesPickup;
   }).sort((a, b) => {
     if (sortBy === 'rating') return b.rating - a.rating;
@@ -346,7 +346,9 @@ export default function ServiceCentersPage() {
                     <span className="inline-flex items-center gap-1 text-sm font-bold text-amber-600">
                       <Star className="w-4 h-4 fill-amber-400" /> {ctr.rating}
                     </span>
-                    <p className="text-xs text-neutral-500 mt-0.5">{ctr.distance} away</p>
+                    {ctr.distanceKm != null && (
+                      <p className="text-xs text-neutral-500 mt-0.5">{ctr.distanceKm} km away</p>
+                    )}
                   </div>
                 </div>
 

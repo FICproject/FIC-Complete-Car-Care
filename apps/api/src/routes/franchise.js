@@ -35,7 +35,7 @@ async function resolveFranchiseScope(req) {
   return fId ? { franchiseId: fId } : {};
 }
 
-function computeFranchiseKpis({ bookings = [], staff = [], servicesCount = 0, emergencies = [], storeOrders = [] }) {
+function computeFranchiseKpis({ bookings = [], staff = [], inventory = [], servicesCount = 0, emergencies = [], storeOrders = [] }) {
   const technicians = staff.filter((s) => s.role === 'technician');
   const availableTechnicians = technicians.filter(
     (t) => t.isActive !== false && t.accountStatus !== 'suspended' && t.accountStatus !== 'dismissed' && t.isOnDuty !== false
@@ -65,6 +65,7 @@ function computeFranchiseKpis({ bookings = [], staff = [], servicesCount = 0, em
     totalTechnicians: technicians.length,
     availableTechnicians: availableTechnicians.length,
     totalServices: servicesCount,
+    lowStockAlerts: inventory.filter((item) => Number(item.stock ?? item.quantity ?? 0) <= Number(item.minStock ?? item.reorderLevel ?? 5)).length,
     emergencyBookings: emergencies.length,
     activeEmergencies: emergencies.filter((e) => !['resolved', 'completed', 'cancelled'].includes(e.status)).length,
     revenue,
@@ -75,8 +76,8 @@ function computeFranchiseKpis({ bookings = [], staff = [], servicesCount = 0, em
   };
 }
 
-// GET /api/v1/franchise/dashboard
-router.get('/dashboard', async (req, res) => {
+// GET /api/v1/franchise/dashboard & /api/v1/franchise/dashboard-summary
+router.get(['/dashboard', '/dashboard-summary'], async (req, res) => {
   try {
     const fId = await resolveOwnerFranchiseId(req);
     if (req.user.role === 'franchise_owner' && !fId) {
@@ -86,6 +87,7 @@ router.get('/dashboard', async (req, res) => {
     const [franchise, bookings, staff, inventory, servicesCount, emergencies, storeOrders] = await Promise.all([
       fId ? Franchise.findById(fId).lean() : null,
       ServiceBooking.find(filter)
+        .select('-qcPhotos -beforeImages -afterImages -inspectionLogs')
         .populate('customerId', 'name phone email')
         .populate('assignedTechId', 'name phone employeeCode')
         .sort({ createdAt: -1 })
@@ -100,7 +102,7 @@ router.get('/dashboard', async (req, res) => {
       StoreOrder.find(filter).sort({ createdAt: -1 }).limit(50).lean(),
     ]);
 
-    const kpis = computeFranchiseKpis({ bookings, staff, servicesCount, emergencies, storeOrders });
+    const kpis = computeFranchiseKpis({ bookings, staff, inventory, servicesCount, emergencies, storeOrders });
 
     return ok(res, 'Franchise dashboard loaded', {
       franchise,
@@ -132,7 +134,7 @@ router.get('/reports', async (req, res) => {
       FranchiseService.countDocuments(filter),
     ]);
 
-    const kpis = computeFranchiseKpis({ bookings, staff, servicesCount, emergencies, storeOrders });
+    const kpis = computeFranchiseKpis({ bookings, staff, inventory, servicesCount, emergencies, storeOrders });
     const completionRate = kpis.totalBookings > 0 ? Math.round((kpis.completedJobs / kpis.totalBookings) * 100) : 0;
     const cancellationRate = kpis.totalBookings > 0 ? Math.round((kpis.cancelledBookings / kpis.totalBookings) * 100) : 0;
     const avgTicketSize = kpis.totalBookings > 0 ? Math.round(kpis.revenue / Math.max(1, kpis.totalBookings - kpis.cancelledBookings)) : 0;

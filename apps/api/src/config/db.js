@@ -16,6 +16,7 @@ export async function connectDB() {
       maxPoolSize: 10,
       minPoolSize: 2,
       maxIdleTimeMS: 60000,
+      family: 4,
     });
     console.log('[DB] Connected to MongoDB');
     return true;

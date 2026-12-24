@@ -47,22 +47,33 @@ router.get('/public/service-centers', async (req, res) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    const mapped = franchises.map((f) => ({
-      id: String(f._id),
-      _id: f._id,
-      name: f.garageName || f.workshopName || 'CCCP Service Hub',
-      address: f.address || '',
-      city: f.city || '',
-      district: f.district || '',
-      state: f.state || '',
-      pincode: f.pincode || '',
-      phone: f.phone || '+91 80 4123 9000',
-      rating: f.rating || 4.8,
-      pickupDrop: Array.isArray(f.supportedModes) ? f.supportedModes.includes('doorstep') : true,
-      services: f.authorizedServices || [],
-      isOpen: true,
-      distanceKm: pincode && f.pincode === pincode ? 1.5 : null,
-    }));
+    const mapped = franchises.map((f) => {
+      const pickupDrop = Array.isArray(f.supportedModes)
+        ? f.supportedModes.includes('doorstep')
+        : f.pickupDropAvailable ?? true;
+      const hours =
+        f.operatingHours ||
+        (f.openTime && f.closeTime ? `${f.openTime} - ${f.closeTime}` : '08:30 AM - 08:00 PM');
+      return {
+        id: String(f._id),
+        _id: f._id,
+        name: f.garageName || f.workshopName || f.hubName || f.centerName || 'CCCP Service Hub',
+        address: f.address || '',
+        city: f.city || '',
+        district: f.district || '',
+        state: f.state || '',
+        pincode: f.pincode || f.pinCode || '',
+        phone: f.phone || f.contactNumber || '+91 80 4123 9000',
+        hours,
+        operatingHours: hours,
+        rating: f.rating || 4.8,
+        pickupDrop,
+        pickupDropAvailable: pickupDrop,
+        services: f.authorizedServices || f.services || f.specialties || [],
+        isOpen: true,
+        distanceKm: pincode && (f.pincode === pincode || f.pinCode === pincode) ? 1.5 : null,
+      };
+    });
 
     if (pincode || city) {
       mapped.sort((a, b) => {

@@ -202,6 +202,24 @@ export default function MyBookingsPage() {
     return { total, upcoming, inProgress, completed };
   }, [mergedBookings]);
 
+  const getDisplayBookingId = (b) => {
+    if (!b) return '';
+    if (b.emergencyId) return b.emergencyId;
+    if (b.ticketCode) return b.ticketCode;
+    if (b.bookingCode) return b.bookingCode;
+    const raw = String(b.bookingId || b.id || b._id || '');
+    if (b.bookingType === 'emergency' || b.isEmergency || b.issueType) {
+      if (/^[0-9a-fA-F]{24}$/.test(raw)) {
+        return `SOS-${raw.slice(-4).toUpperCase()}`;
+      }
+      return raw || 'SOS-0000';
+    }
+    if (/^[0-9a-fA-F]{24}$/.test(raw)) {
+      return `FIC-${raw.slice(-4).toUpperCase()}`;
+    }
+    return raw;
+  };
+
   const filteredBookings = useMemo(() => {
     const q = searchId.trim().toLowerCase();
     return mergedBookings.filter((b) => {
@@ -215,7 +233,12 @@ export default function MyBookingsPage() {
         (activeTab === 'Upcoming'
           ? b.status === 'Pending' || b.status === 'Confirmed'
           : b.status === activeTab);
-      const matchesSearch = !q || (b.id || '').toLowerCase().includes(q);
+      const displayId = getDisplayBookingId(b).toLowerCase();
+      const matchesSearch =
+        !q ||
+        displayId.includes(q) ||
+        (b.id || '').toLowerCase().includes(q) ||
+        String(b._id || '').toLowerCase().includes(q);
       const matchesVehicle =
         vehicleFilter === 'All' || b.regNumber === vehicleFilter || b.vehicleId === vehicleFilter;
       const matchesDate = !dateFilter || b.date === dateFilter;
@@ -478,7 +501,7 @@ export default function MyBookingsPage() {
 
                     <div className="space-y-1.5 min-w-0 flex-1">
                       <div className="flex items-center gap-2 whitespace-nowrap">
-                        <span className="text-xs font-extrabold text-[#171717] tracking-wide">{b.id}</span>
+                        <span className="text-xs font-extrabold text-[#171717] tracking-wide">{getDisplayBookingId(b)}</span>
                         {b.bookingType === 'emergency' && (
                           <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E5091B] text-white">
                             Emergency / SOS
@@ -658,7 +681,7 @@ export default function MyBookingsPage() {
                   <div className="sticky top-0 bg-white border-b border-[#EBEBEB] px-6 py-4 flex items-center justify-between">
                     <div>
                       <h2 className="text-xl font-extrabold text-[#171717]">
-                        Booking Details — {detailBooking.id}
+                        Booking Details — {getDisplayBookingId(detailBooking)}
                       </h2>
                       {(detailBooking.vehicleName || detailBooking.regNumber) && (
                         <p className="text-xs text-[#666666]">

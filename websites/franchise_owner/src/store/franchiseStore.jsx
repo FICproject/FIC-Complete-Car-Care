@@ -4,6 +4,8 @@ import { EVENT_GROUPS } from '../../../../packages/shared-core/index.js';
 
 const AUTH_KEY = 'cccp_franchise_auth';
 const SESSION_TOKEN_KEY = 'cccp_franchise_session_v2';
+const USER_KEY = 'cccp_franchise_user';
+const getDashCacheKey = (franchiseId) => `cccp_franchise_dash_${franchiseId || 'default'}`;
 
 function maskAccountNumber(accNo) {
   const digits = String(accNo || '').replace(/\s+/g, '');
@@ -18,8 +20,8 @@ function buildProfileFromAuth(user, franchise, fallback = {}) {
   const bankLabel = franchise?.bankDetails?.accountNumber
     ? `${maskAccountNumber(franchise.bankDetails.accountNumber)}${franchise.bankDetails.ifsc ? ` (${franchise.bankDetails.ifsc})` : ''}`
     : franchise?.bankDetails?.upiId
-    ? `UPI: ${franchise.bankDetails.upiId}`
-    : fallback.bankAccount || 'Bank details pending';
+      ? `UPI: ${franchise.bankDetails.upiId}`
+      : fallback.bankAccount || 'Bank details pending';
 
   return {
     ...fallback,
@@ -330,16 +332,34 @@ export function FranchiseProvider({ children }) {
   const [authToken, setAuthToken] = useState(() => {
     try {
       localStorage.removeItem(AUTH_KEY);
-      return sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
+      return localStorage.getItem(SESSION_TOKEN_KEY) || sessionStorage.getItem(SESSION_TOKEN_KEY) || '';
     } catch {
       return '';
     }
   });
   const [isAuth, setIsAuth] = useState(() => Boolean(authToken));
-  const [authUser, setAuthUser] = useState(null);
+  const [loadingAuth, setLoadingAuth] = useState(false);
+  const [authUser, setAuthUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem(USER_KEY) || sessionStorage.getItem(USER_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [loadingLive, setLoadingLive] = useState(false);
-  const [data, setData] = useState(INITIAL_DATA);
+  const [data, setData] = useState(() => {
+    try {
+      const fId = authUser?.franchiseId || 'default';
+      const cached = localStorage.getItem(getDashCacheKey(fId));
+      if (cached) return { ...INITIAL_DATA, ...JSON.parse(cached) };
+    } catch {
+      // ignore
+    }
+    return INITIAL_DATA;
+  });
   const refreshTimerRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
   const authFetch = useCallback(
     async (url, options = {}) => {
@@ -363,33 +383,36 @@ export function FranchiseProvider({ children }) {
 
   const refreshLiveData = useCallback(async () => {
     if (!authToken) return;
-    setLoadingLive(true);
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setLoadingLive((prev) => prev || !data?.bookings?.length);
     try {
-      const [
-        bookingsRaw,
-        staffRaw,
-        invRaw,
-        emgRaw,
-        settlementsRaw,
-        storeProdRaw,
-        storeOrdersRaw,
-        servicesRaw,
-        notifRaw,
-        dashboardRaw,
-        reportsRaw,
-      ] = await Promise.all([
-        authFetch('/api/v1/bookings').catch(() => []),
-        authFetch('/api/v1/admin/staff').catch(() => []),
-        authFetch('/api/v1/franchise/inventory').catch(() => []),
-        authFetch('/api/v1/emergency-bookings').catch(() => []),
-        authFetch('/api/v1/admin/settlements').catch(() => []),
-        authFetch('/api/v1/store/products').catch(() => []),
-        authFetch('/api/v1/store/orders').catch(() => []),
-        authFetch('/api/v1/services/franchise').catch(() => null),
-        authFetch('/api/v1/notifications').catch(() => null),
-        authFetch('/api/v1/franchise/dashboard').catch(() => null),
-        authFetch('/api/v1/franchise/reports').catch(() => null),
+      const results = await Promise.allSettled([
+        authFetch('/api/v1/franchise/dashboard-summary', { signal: controller.signal }),
+        authFetch('/api/v1/services/franchise', { signal: controller.signal }),
+        authFetch('/api/v1/notifications', { signal: controller.signal }),
+        authFetch('/api/v1/admin/settlements', { signal: controller.signal }),
+        authFetch('/api/v1/store/products', { signal: controller.signal }),
+        authFetch('/api/v1/franchise/reports', { signal: controller.signal }),
       ]);
+      if (controller.signal.aborted) return;
+      const val = (idx, fallback) => (results[idx]?.status === 'fulfilled' ? results[idx].value : fallback);
+      const dashboardRaw = val(0, null);
+      const servicesRaw = val(1, null);
+      const notifRaw = val(2, null);
+      const settlementsRaw = val(3, []);
+      const storeProdRaw = val(4, []);
+      const reportsRaw = val(5, null);
+
+      const bookingsRaw = dashboardRaw?.bookings || [];
+      const staffRaw = dashboardRaw?.staff || [];
+      const invRaw = dashboardRaw?.inventory || [];
+      const emgRaw = dashboardRaw?.emergencies || [];
+      const storeOrdersRaw = dashboardRaw?.storeOrders || [];
 
       const bookingsList = Array.isArray(bookingsRaw)
         ? bookingsRaw
@@ -483,12 +506,13 @@ export function FranchiseProvider({ children }) {
         pendingStoreOrders: storeOrders.filter((o) => ['pending_verification', 'pending', 'processing'].includes(o.status)).length,
       };
 
-      setData((prev) => ({
-        ...prev,
-        garage: franchiseDoc || prev.garage,
-        profile: franchiseDoc ? buildProfileFromAuth(authUser, franchiseDoc, prev.profile) : prev.profile,
-        centres: franchiseDoc
-          ? [
+      setData((prev) => {
+        const next = {
+          ...prev,
+          garage: franchiseDoc || prev.garage,
+          profile: franchiseDoc ? buildProfileFromAuth(authUser, franchiseDoc, prev.profile) : prev.profile,
+          centres: franchiseDoc
+            ? [
               {
                 id: franchiseDoc.franchiseCode || franchiseDoc._id,
                 name: franchiseDoc.garageName,
@@ -498,22 +522,30 @@ export function FranchiseProvider({ children }) {
                 status: franchiseDoc.isActive === false ? 'Inactive' : 'Active',
               },
             ]
-          : prev.centres,
-        kpis,
-        reports: reportsRaw || prev.reports,
-        services,
-        bookings,
-        jobs,
-        technicians,
-        inventory,
-        emergencyBookings,
-        invoices,
-        settlements,
-        storeProducts,
-        storeOrders,
-        notifications: notifItems,
-        unreadNotifications,
-      }));
+            : prev.centres,
+          kpis,
+          reports: reportsRaw || prev.reports,
+          services,
+          bookings,
+          jobs,
+          technicians,
+          inventory,
+          emergencyBookings,
+          invoices,
+          settlements,
+          storeProducts,
+          storeOrders,
+          notifications: notifItems,
+          unreadNotifications,
+        };
+        try {
+          const fId = franchiseDoc?._id || authUser?.franchiseId || 'default';
+          localStorage.setItem(getDashCacheKey(fId), JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
     } finally {
       setLoadingLive(false);
     }
@@ -600,28 +632,47 @@ export function FranchiseProvider({ children }) {
       return;
     }
     let cancelled = false;
+    refreshLiveData();
     fetch('/api/v1/auth/me/profile', {
       headers: { Authorization: `Bearer ${authToken}` },
     })
-      .then((res) => res.json().then((body) => ({ ok: res.ok, body })))
-      .then(({ ok, body }) => {
+      .then((res) => res.json().then((body) => ({ ok: res.ok, status: res.status, body })))
+      .then(({ ok, status, body }) => {
         if (cancelled) return;
         const user = body?.data?.user;
         const franchise = body?.data?.franchise;
         const liveStatus = franchise?.kycStatus || user?.kycStatus;
-        if (!ok || !body?.success || user?.role !== 'franchise_owner' || (liveStatus && liveStatus !== 'verified')) {
+        const normalizedRole = String(user?.role || '').trim().toLowerCase();
+        const isFranchiseRole = ['franchise', 'franchise_owner', 'franchise owner'].includes(normalizedRole);
+        if (status === 401 || (ok && body?.success && (!isFranchiseRole || (liveStatus && liveStatus !== 'verified')))) {
           try {
             sessionStorage.removeItem(SESSION_TOKEN_KEY);
+            localStorage.removeItem(SESSION_TOKEN_KEY);
+            sessionStorage.removeItem(USER_KEY);
+            localStorage.removeItem(USER_KEY);
           } catch {
             // ignore
           }
           setAuthToken('');
           setAuthUser(null);
           setIsAuth(false);
+          setLoadingAuth(false);
+          return;
+        }
+        if (!ok || !body?.success) {
+          setLoadingAuth(false);
           return;
         }
         setAuthUser(user);
+        try {
+          const serializedUser = JSON.stringify(user);
+          localStorage.setItem(USER_KEY, serializedUser);
+          sessionStorage.setItem(USER_KEY, serializedUser);
+        } catch {
+          // ignore
+        }
         setIsAuth(true);
+        setLoadingAuth(false);
         setData((prev) => ({
           ...prev,
           owner: user,
@@ -629,29 +680,22 @@ export function FranchiseProvider({ children }) {
           profile: buildProfileFromAuth(user, franchise, prev.profile),
           centres: franchise
             ? [
-                {
-                  id: franchise.franchiseCode || franchise._id,
-                  name: franchise.garageName,
-                  city: franchise.city || '',
-                  capacity: `${franchise.serviceBays || 4} Bays`,
-                  hours: franchise.operatingHours || franchise.hours || '8:30 AM – 8:00 PM',
-                  status: franchise.isActive === false ? 'Inactive' : 'Active',
-                },
-              ]
+              {
+                id: franchise.franchiseCode || franchise._id,
+                name: franchise.garageName,
+                city: franchise.city || '',
+                capacity: `${franchise.serviceBays || 4} Bays`,
+                hours: franchise.operatingHours || franchise.hours || '8:30 AM – 8:00 PM',
+                status: franchise.isActive === false ? 'Inactive' : 'Active',
+              },
+            ]
             : prev.centres,
         }));
         refreshLiveData();
       })
       .catch(() => {
         if (!cancelled) {
-          try {
-            sessionStorage.removeItem(SESSION_TOKEN_KEY);
-          } catch {
-            // ignore
-          }
-          setAuthToken('');
-          setAuthUser(null);
-          setIsAuth(false);
+          setLoadingAuth(false);
         }
       });
     return () => {
@@ -667,12 +711,17 @@ export function FranchiseProvider({ children }) {
     try {
       localStorage.removeItem(AUTH_KEY);
       sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+      localStorage.setItem(SESSION_TOKEN_KEY, token);
+      const serializedUser = JSON.stringify(user);
+      sessionStorage.setItem(USER_KEY, serializedUser);
+      localStorage.setItem(USER_KEY, serializedUser);
     } catch {
       // ignore
     }
     setAuthToken(token);
     setAuthUser(user);
     setIsAuth(true);
+    setLoadingAuth(false);
     setData((prev) => ({
       ...prev,
       owner: user,
@@ -686,12 +735,18 @@ export function FranchiseProvider({ children }) {
     try {
       localStorage.removeItem(AUTH_KEY);
       sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      localStorage.removeItem(SESSION_TOKEN_KEY);
+      sessionStorage.removeItem(USER_KEY);
+      localStorage.removeItem(USER_KEY);
+      const fId = authUser?.franchiseId || 'default';
+      localStorage.removeItem(getDashCacheKey(fId));
     } catch {
       // ignore
     }
     setAuthToken('');
     setAuthUser(null);
     setIsAuth(false);
+    setLoadingAuth(false);
     setData(INITIAL_DATA);
   };
 
@@ -913,7 +968,7 @@ export function FranchiseProvider({ children }) {
       notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
       unreadNotifications: Math.max(0, prev.notifications.filter((n) => !n.read && n.id !== id).length),
     }));
-    await authFetch(`/api/v1/notifications/${id}/read`, { method: 'PATCH' }).catch(() => {});
+    await authFetch(`/api/v1/notifications/${id}/read`, { method: 'PATCH' }).catch(() => { });
   };
 
   const markAllNotificationsRead = async () => {
@@ -922,7 +977,7 @@ export function FranchiseProvider({ children }) {
       notifications: prev.notifications.map((n) => ({ ...n, read: true })),
       unreadNotifications: 0,
     }));
-    await authFetch('/api/v1/notifications/read-all', { method: 'PATCH' }).catch(() => {});
+    await authFetch('/api/v1/notifications/read-all', { method: 'PATCH' }).catch(() => { });
   };
 
   const updateProfile = async (patch) => {
@@ -967,6 +1022,7 @@ export function FranchiseProvider({ children }) {
     <FranchiseContext.Provider
       value={{
         isAuth,
+        loadingAuth,
         authUser,
         authToken,
         loadingLive,

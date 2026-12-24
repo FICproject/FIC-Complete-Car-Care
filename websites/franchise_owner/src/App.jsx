@@ -686,7 +686,14 @@ function FranchiseLoginPage() {
 }
 
 function ProtectedFranchiseRoute({ children }) {
-  const { isAuth } = useFranchise();
+  const { isAuth, loadingAuth } = useFranchise();
+  if (loadingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-8 h-8 border-4 border-[#E5091B] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
   return isAuth ? children : <Navigate to="/franchise/login" replace />;
 }
 

@@ -13,6 +13,8 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
     franchiseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Franchise', default: null },
+    registrationSource: { type: String, enum: ['direct', 'franchise', 'admin', null], default: null },
+    isDirectTechnician: { type: Boolean, default: false },
     recruitedBy: { type: String, enum: ['franchise_owner', 'admin', null], default: null },
     skills: [{ type: String }],
     payoutUpiId: { type: String, default: '' },
@@ -53,7 +55,7 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     accountStatus: {
       type: String,
-      enum: ['active', 'suspended', 'dismissed'],
+      enum: ['active', 'pending', 'suspended', 'dismissed'],
       default: 'active',
     },
     statusReason: { type: String, default: '', trim: true },

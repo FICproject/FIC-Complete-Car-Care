@@ -50,7 +50,40 @@ function getCategoryMeta(cat) {
 
 export default function EmergencyBookingsPage() {
   const { data, updateEmergencyBooking, refreshLiveData, loadingLive } = useFranchise();
-  const bookings = data.emergencyBookings || [];
+  const [directBookings, setDirectBookings] = useState([]);
+  const bookings = (data.emergencyBookings && data.emergencyBookings.length > 0) ? data.emergencyBookings : directBookings;
+
+  React.useEffect(() => {
+    refreshLiveData?.();
+    const token = sessionStorage.getItem('cccp_franchise_session_v2') || localStorage.getItem('cccp_franchise_session_v2') || '';
+    if (!token) return;
+    fetch('/api/v1/emergency-bookings', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => r.json().catch(() => null))
+      .then((json) => {
+        if (Array.isArray(json?.data)) {
+          setDirectBookings(
+            json.data.map((e) => ({
+              id: e.ticketCode || e._id,
+              backendId: e._id,
+              customerName: e.customerName || 'Customer',
+              mobile: e.customerPhone || e.phone || '—',
+              vehicle: e.vehicleModel || 'Vehicle',
+              regNo: e.vehicleRegNo || '—',
+              category: e.issueType || 'Breakdown Assistance',
+              location: e.locationText || e.location || '—',
+              status: e.status ? e.status.charAt(0).toUpperCase() + e.status.slice(1) : 'New',
+              priority: e.priority || 'High',
+              createdAt: e.createdAt ? new Date(e.createdAt).toLocaleString('en-IN') : '',
+              technicianName: e.assignedTechName || '',
+              notes: e.notes || '',
+            }))
+          );
+        }
+      })
+      .catch(() => { });
+  }, []);
 
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('All');
@@ -124,9 +157,8 @@ export default function EmergencyBookingsPage() {
               key={k.label}
               type="button"
               onClick={() => setStatusFilter(k.filter)}
-              className={`text-left rounded-2xl border p-5 transition-all flex items-center justify-between gap-3 ${k.color} ${
-                statusFilter === k.filter ? 'ring-2 ring-[#2563EB]/30' : ''
-              }`}
+              className={`text-left rounded-2xl border p-5 transition-all flex items-center justify-between gap-3 ${k.color} ${statusFilter === k.filter ? 'ring-2 ring-[#2563EB]/30' : ''
+                }`}
             >
               <div>
                 <p className="text-xs font-semibold">{k.label}</p>
@@ -464,13 +496,12 @@ export default function EmergencyBookingsPage() {
                       type="button"
                       disabled={!isAvailable}
                       onClick={() => setSelectedTechId(t.id)}
-                      className={`w-full text-left p-3 rounded-xl border flex items-center justify-between gap-3 ${
-                        !isAvailable
-                          ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
-                          : selectedTechId === t.id
+                      className={`w-full text-left p-3 rounded-xl border flex items-center justify-between gap-3 ${!isAvailable
+                        ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
+                        : selectedTechId === t.id
                           ? 'bg-blue-50 border-[#2563EB] ring-2 ring-[#2563EB]/20'
                           : 'bg-white border-slate-200 hover:border-blue-300'
-                      }`}
+                        }`}
                     >
                       <div>
                         <p className="text-xs font-bold text-[#1E293B]">{t.name}</p>
@@ -479,9 +510,8 @@ export default function EmergencyBookingsPage() {
                           <Phone className="w-3 h-3" strokeWidth={1.75} /> {t.mobile}
                         </p>
                       </div>
-                      <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-semibold ${
-                        isAvailable ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                      }`}>
+                      <span className={`px-2.5 py-0.5 rounded-md text-[10px] font-semibold ${isAvailable ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                        }`}>
                         {t.availability}
                       </span>
                     </button>

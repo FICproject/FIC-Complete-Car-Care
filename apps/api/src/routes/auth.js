@@ -426,10 +426,131 @@ router.post('/register/customer', async (req, res) => {
       mobileScreen: 'Home',
       entityType: 'user',
       entityId: user._id,
-    }).catch(() => {});
+    }).catch(() => { });
 
     const token = signToken(user, 'verified');
     return ok(res, 'Customer registered successfully', { token, user: { ...user.toObject(), passwordHash: undefined } }, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.post('/check-technician-exists', async (req, res) => {
+  try {
+    const { mobile, email } = req.body || {};
+    const cleanPhone = String(mobile || '').replace(/\D/g, '').slice(-10);
+    const cleanEmail = String(email || '').toLowerCase().trim();
+
+    if (mongoose.connection.readyState !== 1) {
+      const allOffline = [...DEMO_USERS, ...OFFLINE_REGISTERED_USERS];
+      const mobileExists = Boolean(cleanPhone && allOffline.some((u) => String(u.phone || '').replace(/\D/g, '').endsWith(cleanPhone)));
+      const emailExists = Boolean(cleanEmail && allOffline.some((u) => String(u.email || '').toLowerCase() === cleanEmail));
+      return ok(res, 'Checked', { mobileExists, emailExists });
+    }
+
+    const [byPhone, byEmail] = await Promise.all([
+      cleanPhone ? User.findOne({ phone: { $regex: `${cleanPhone}$` } }).select('_id').lean() : null,
+      cleanEmail ? User.findOne({ email: cleanEmail }).select('_id').lean() : null,
+    ]);
+    return ok(res, 'Checked', {
+      mobileExists: Boolean(byPhone),
+      emailExists: Boolean(byEmail),
+    });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.post('/register/technician', async (req, res) => {
+  try {
+    const {
+      name,
+      phone,
+      email,
+      password,
+      skills,
+      city,
+      state,
+      pincode,
+      address,
+      experienceYears,
+      dob,
+      gender,
+      employeeCode,
+    } = req.body || {};
+
+    if (!name || !phone || !email || !password) {
+      return fail(res, 'name, phone, email and password are required', 400);
+    }
+
+    const cleanPhone = String(phone).trim();
+    const cleanEmail = String(email).toLowerCase().trim();
+    const cleanName = String(name).trim();
+
+    if (mongoose.connection.readyState !== 1) {
+      const existsOffline = [...DEMO_USERS, ...OFFLINE_REGISTERED_USERS].some(
+        (u) => u.phone === cleanPhone || u.email === cleanEmail
+      );
+      if (existsOffline) return fail(res, 'Phone or email already registered', 409);
+
+      const passwordHash = await hashPassword(password);
+      const techRecord = {
+        _id: `offline-tech-${Date.now()}`,
+        name: cleanName,
+        phone: cleanPhone,
+        email: cleanEmail,
+        passwordHash,
+        role: 'technician',
+        franchiseId: null,
+        registrationSource: 'direct',
+        isDirectTechnician: true,
+        accountStatus: 'pending',
+        isActive: true,
+        employeeCode: employeeCode || `FIC-TECH-${Math.floor(100 + Math.random() * 899)}`,
+        skills: Array.isArray(skills) ? skills : [],
+        city: city ? String(city).trim() : '',
+        state: state ? String(state).trim() : '',
+        pincode: pincode ? String(pincode).trim() : '',
+        address: address ? String(address).trim() : '',
+        experienceYears: Number(experienceYears) || 0,
+        dob: dob || '',
+        gender: gender || '',
+        createdAt: new Date().toISOString(),
+      };
+      OFFLINE_REGISTERED_USERS.push(techRecord);
+      const token = signToken(techRecord, 'pending');
+      const { passwordHash: _ph, ...safeUser } = techRecord;
+      return ok(res, 'Technician registered successfully', { token, user: safeUser }, 201);
+    }
+
+    const exists = await User.findOne({ $or: [{ phone: cleanPhone }, { email: cleanEmail }] });
+    if (exists) return fail(res, 'Phone or email already registered', 409);
+
+    const passwordHash = await hashPassword(password);
+    const user = await User.create({
+      name: cleanName,
+      phone: cleanPhone,
+      email: cleanEmail,
+      passwordHash,
+      role: 'technician',
+      franchiseId: null,
+      registrationSource: 'direct',
+      isDirectTechnician: true,
+      accountStatus: 'pending',
+      isActive: true,
+      employeeCode: employeeCode || `FIC-TECH-${Math.floor(100 + Math.random() * 899)}`,
+      skills: Array.isArray(skills) ? skills : [],
+      city: city ? String(city).trim() : '',
+      state: state ? String(state).trim() : '',
+      pincode: pincode ? String(pincode).trim() : '',
+      address: address ? String(address).trim() : '',
+      experienceYears: Number(experienceYears) || 0,
+      dob: dob || '',
+      gender: gender || '',
+    });
+
+    const token = signToken(user, 'pending');
+    return ok(res, 'Technician registered successfully', { token, user: { ...user.toObject(), passwordHash: undefined } }, 201);
   } catch (err) {
     return fail(res, err.message, 500);
   }
@@ -617,7 +738,7 @@ router.post('/register/franchise', async (req, res) => {
       mobileScreen: 'Dashboard',
       entityType: 'franchise',
       entityId: franchise._id,
-    }).catch(() => {});
+    }).catch(() => { });
     notify({
       roles: ['admin', 'service_sup'],
       franchiseId: franchise._id,
@@ -631,7 +752,7 @@ router.post('/register/franchise', async (req, res) => {
       mobileScreen: 'Franchises',
       entityType: 'franchise',
       entityId: franchise._id,
-    }).catch(() => {});
+    }).catch(() => { });
 
     return ok(
       res,
@@ -663,7 +784,7 @@ router.post('/login', async (req, res) => {
         const { valid: validPw, needsUpgrade } = await verifyPassword(password, registered.passwordHash);
         if (!validPw) return fail(res, 'Invalid credentials', 401);
         if (needsUpgrade) {
-          hashPassword(password).then((h) => { registered.passwordHash = h; }).catch(() => {});
+          hashPassword(password).then((h) => { registered.passwordHash = h; }).catch(() => { });
         }
 
         const liveAcc = getOfflineUserAccountStatus({
@@ -687,10 +808,10 @@ router.post('/login', async (req, res) => {
             liveStatus === 'dismissed'
               ? `Your franchise partnership has been dismissed by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
               : liveStatus === 'suspended'
-              ? `Your franchise account is currently suspended by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
-              : liveStatus === 'rejected'
-              ? 'Your franchise application was not approved by Main Admin.'
-              : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
+                ? `Your franchise account is currently suspended by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
+                : liveStatus === 'rejected'
+                  ? 'Your franchise application was not approved by Main Admin.'
+                  : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
           return res.status(403).json({
             success: false,
             message: msg,
@@ -718,7 +839,7 @@ router.post('/login', async (req, res) => {
           const checked = await verifyPassword(password, customHash);
           validDemoPw = checked.valid;
           if (checked.needsUpgrade) {
-            hashPassword(password).then((h) => DEMO_PASSWORD_HASHES.set(demo._id, h)).catch(() => {});
+            hashPassword(password).then((h) => DEMO_PASSWORD_HASHES.set(demo._id, h)).catch(() => { });
           }
         } else {
           validDemoPw = password === 'Password@123';
@@ -751,10 +872,10 @@ router.post('/login', async (req, res) => {
           liveStatus === 'dismissed'
             ? `Your franchise partnership has been dismissed by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
             : liveStatus === 'suspended'
-            ? `Your franchise account is currently suspended by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
-            : liveStatus === 'rejected'
-            ? 'Your franchise application was not approved by Main Admin.'
-            : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
+              ? `Your franchise account is currently suspended by Main Admin.${liveFranchise?.rejectionReason ? ` Reason: ${liveFranchise.rejectionReason}` : ''}`
+              : liveStatus === 'rejected'
+                ? 'Your franchise application was not approved by Main Admin.'
+                : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
         return res.status(403).json({
           success: false,
           message: msg,
@@ -786,7 +907,7 @@ router.post('/login', async (req, res) => {
       setImmediate(() => {
         hashPassword(password)
           .then((upgradedHash) => User.updateOne({ _id: user._id }, { $set: { passwordHash: upgradedHash } }))
-          .catch(() => {});
+          .catch(() => { });
       });
     }
 
@@ -810,10 +931,10 @@ router.post('/login', async (req, res) => {
           kycStatus === 'dismissed'
             ? `Your franchise partnership has been dismissed by Main Admin.${franchise?.rejectionReason ? ` Reason: ${franchise.rejectionReason}` : ''}`
             : kycStatus === 'suspended'
-            ? `Your franchise account is currently suspended by Main Admin.${franchise?.rejectionReason ? ` Reason: ${franchise.rejectionReason}` : ''}`
-            : kycStatus === 'rejected'
-            ? 'Your franchise application was not approved by Main Admin.'
-            : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
+              ? `Your franchise account is currently suspended by Main Admin.${franchise?.rejectionReason ? ` Reason: ${franchise.rejectionReason}` : ''}`
+              : kycStatus === 'rejected'
+                ? 'Your franchise application was not approved by Main Admin.'
+                : 'Your franchise application is pending Main Admin verification. Portal access will unlock once approved.';
         return res.status(403).json({
           success: false,
           message: msg,
@@ -980,7 +1101,7 @@ router.put('/me/password', verifyJWT, async (req, res) => {
       mobileScreen: 'Profile',
       entityType: 'user',
       entityId: user._id,
-    }).catch(() => {});
+    }).catch(() => { });
     return ok(res, 'Password updated successfully.');
   } catch (err) {
     return fail(res, err.message, 500);
@@ -998,7 +1119,7 @@ router.post('/check-availability', async (req, res) => {
       const emailExists = Boolean(email && allOffline.some((u) => String(u.email || '').toLowerCase() === email));
       const phoneExists = Boolean(
         normalizedPhone &&
-          allOffline.some((u) => String(u.phone || '').replace(/\D/g, '').slice(-10) === normalizedPhone)
+        allOffline.some((u) => String(u.phone || '').replace(/\D/g, '').slice(-10) === normalizedPhone)
       );
       return res.json({
         success: true,
@@ -1010,14 +1131,14 @@ router.post('/check-availability', async (req, res) => {
       email ? User.findOne({ email }).select('_id').lean() : null,
       normalizedPhone
         ? User.findOne({
-            $or: [
-              { phone: normalizedPhone },
-              { phone: `+91${normalizedPhone}` },
-              { phone: `91${normalizedPhone}` },
-            ],
-          })
-            .select('_id')
-            .lean()
+          $or: [
+            { phone: normalizedPhone },
+            { phone: `+91${normalizedPhone}` },
+            { phone: `91${normalizedPhone}` },
+          ],
+        })
+          .select('_id')
+          .lean()
         : null,
     ]);
 

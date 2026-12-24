@@ -16,8 +16,29 @@ import {
   Truck,
   MapPin,
 } from 'lucide-react';
-import { api, useAuth } from '@cccp/shared-ui';
+import { useAuth } from '@cccp/shared-ui';
 import { useFranchise } from '../store/franchiseStore.jsx';
+
+async function storeFetch(path, options = {}) {
+  const token =
+    sessionStorage.getItem('cccp_franchise_session_v2') ||
+    localStorage.getItem('cccp_franchise_session_v2') ||
+    localStorage.getItem('cccp_token') ||
+    '';
+  const res = await fetch(`/api/v1${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.message || `Request failed (${res.status})`);
+  }
+  return json;
+}
 
 export function PartsStorePage() {
   const { user: authUser, franchise: authFranchise } = useAuth() || {};
@@ -187,8 +208,8 @@ export function PartsStorePage() {
     setError('');
     try {
       const [prodRes, ordRes] = await Promise.all([
-        api.get('/store/products').catch(() => null),
-        api.get('/store/orders').catch(() => null),
+        storeFetch('/store/products').catch(() => null),
+        storeFetch('/store/orders').catch(() => null),
       ]);
       const prodList = Array.isArray(prodRes?.data?.data)
         ? prodRes.data.data
@@ -332,7 +353,9 @@ export function PartsStorePage() {
       .join(', ');
     setPlacingOrder(true);
     try {
-      const res = await api.post('/store/orders', {
+      const res = await storeFetch('/store/orders', {
+        method: 'POST',
+        body: JSON.stringify({
         items: cart.map((i) => {
           const prod = products.find((p) => p._id === i.productId);
           const unitPrice = Number(i.unitPrice || prod?.b2bPrice || prod?.unitPrice || prod?.sellingPrice || prod?.price || 0);
@@ -350,6 +373,7 @@ export function PartsStorePage() {
         deliveryAddressDetails: addrForm,
         notes: orderNotes,
         totalAmount: cartTotals.grandTotal,
+      }),
       });
       const created = res?.data?.data || res?.data || res;
       setCart([]);

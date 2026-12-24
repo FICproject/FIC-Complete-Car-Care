@@ -266,6 +266,7 @@ export function AdminPortal() {
   const [staffSubmitting, setStaffSubmitting] = useState(false);
   const [showStaffPwd, setShowStaffPwd] = useState(false);
   const [staffRoleFilter, setStaffRoleFilter] = useState('all');
+  const [techSubFilter, setTechSubFilter] = useState('all');
   const [staffSearch, setStaffSearch] = useState('');
   const [governanceModal, setGovernanceModal] = useState(null);
   const [governanceReason, setGovernanceReason] = useState('');
@@ -2471,8 +2472,20 @@ export function AdminPortal() {
 
       {/* 6. STAFF & TECHNICIANS */}
       {path === '/admin/staff' && (() => {
+        const isDirectTech = (u) =>
+          u.role === 'technician' &&
+          (u.registrationSource === 'direct' || u.isDirectTechnician === true || !u.franchiseId);
+
+        const allTechnicians = staff.filter((u) => u.role === 'technician');
+        const directTechCount = allTechnicians.filter(isDirectTech).length;
+        const franchiseTechCount = allTechnicians.length - directTechCount;
+
         const filteredStaff = staff.filter((u) => {
           const matchesRole = staffRoleFilter === 'all' || u.role === staffRoleFilter;
+          const matchesTechSub =
+            staffRoleFilter !== 'technician' ||
+            techSubFilter === 'all' ||
+            (techSubFilter === 'direct' ? isDirectTech(u) : !isDirectTech(u));
           const q = staffSearch.trim().toLowerCase();
           const matchesQuery =
             !q ||
@@ -2482,7 +2495,7 @@ export function AdminPortal() {
             u.employeeCode?.toLowerCase().includes(q) ||
             u.assignedZone?.toLowerCase().includes(q) ||
             u.franchiseId?.garageName?.toLowerCase().includes(q);
-          return matchesRole && matchesQuery;
+          return matchesRole && matchesTechSub && matchesQuery;
         });
 
         const roleLabel = (r) =>
@@ -2523,7 +2536,10 @@ export function AdminPortal() {
                     <button
                       key={tab.key}
                       type="button"
-                      onClick={() => setStaffRoleFilter(tab.key)}
+                      onClick={() => {
+                        setStaffRoleFilter(tab.key);
+                        if (tab.key === 'technician') setTechSubFilter('all');
+                      }}
                       className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                         staffRoleFilter === tab.key
                           ? 'bg-[#5B52F0] text-white shadow-sm'
@@ -2546,6 +2562,39 @@ export function AdminPortal() {
                 <ViewToggle pageKey="staff" />
               </div>
             </div>
+
+            {staffRoleFilter === 'technician' && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {[
+                  { key: 'all', label: 'All Technicians', count: allTechnicians.length },
+                  { key: 'direct', label: 'Direct Technician', count: directTechCount },
+                  { key: 'franchise', label: 'Franchise Owner Technician', count: franchiseTechCount },
+                ].map((sub) => {
+                  const active = techSubFilter === sub.key;
+                  return (
+                    <button
+                      key={sub.key}
+                      type="button"
+                      onClick={() => setTechSubFilter(sub.key)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors border ${
+                        active
+                          ? 'bg-[#4F46E5] text-white border-[#4F46E5] shadow-sm'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      <span>{sub.label}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                          active ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
+                        }`}
+                      >
+                        {sub.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {filteredStaff.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
@@ -2572,6 +2621,23 @@ export function AdminPortal() {
                         <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${roleTone(u.role)}`}>
                           {roleLabel(u.role)}
                         </span>
+                        {u.role === 'technician' && (
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                              isDirectTech(u)
+                                ? 'bg-indigo-50 text-[#4F46E5] border-indigo-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {isDirectTech(u)
+                              ? 'Direct Technician'
+                              : `Franchise Technician${
+                                  u.franchiseId?.franchiseCode || u.franchiseId?.garageName
+                                    ? ` • ${u.franchiseId?.franchiseCode || u.franchiseId?.garageName}`
+                                    : ''
+                                }`}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         {u.designation && <span className="font-medium text-slate-700">{u.designation}</span>}
@@ -2606,7 +2672,29 @@ export function AdminPortal() {
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <StatusBadge status={resolveUserStatus(u)} />
+                      {resolveUserStatus(u) === 'pending' ? (
+                        <>
+                          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200">
+                            Pending Approval
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api.patch(`/api/v1/admin/staff/${u._id}`, { accountStatus: 'active' });
+                                await refresh();
+                              } catch (err) {
+                                alert(err?.message || 'Unable to approve technician.');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                          >
+                            Approve
+                          </button>
+                        </>
+                      ) : (
+                        <StatusBadge status={resolveUserStatus(u)} />
+                      )}
                       {resolveUserStatus(u) === 'active' && (
                         <>
                           <button

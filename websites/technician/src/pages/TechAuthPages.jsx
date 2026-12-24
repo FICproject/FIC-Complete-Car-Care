@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Wrench, Eye, EyeOff, CheckCircle2, Mail, Lock, Car, ArrowRight } from 'lucide-react';
 import { useTech } from '../store/techStore';
+import TechnicianRegistrationModal from '../components/TechnicianRegistrationModal';
 
 export function TechLoginPage() {
   const { login, authError } = useTech();
@@ -22,6 +23,7 @@ export function TechLoginPage() {
   const [confirmPass, setConfirmPass] = useState('');
   const [resetError, setResetError] = useState('');
   const [resetSuccess, setResetSuccess] = useState(false);
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -329,10 +331,30 @@ export function TechLoginPage() {
               >
                 {submitting ? 'Verifying...' : 'Login'} <ArrowRight className="w-4 h-4" strokeWidth={2} />
               </button>
+
+              <p className="text-center text-[13px] text-[#64748B] pt-1">
+                Don&apos;t have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterModal(true)}
+                  className="font-bold text-[#0E8F68] hover:underline cursor-pointer"
+                >
+                  Register
+                </button>
+              </p>
             </form>
           )}
         </div>
       </div>
+      {showRegisterModal && (
+        <TechnicianRegistrationModal
+          onClose={() => setShowRegisterModal(false)}
+          onSuccess={() => {
+            setShowRegisterModal(false);
+            navigate('/dashboard', { replace: true });
+          }}
+        />
+      )}
     </div>
   );
 }
