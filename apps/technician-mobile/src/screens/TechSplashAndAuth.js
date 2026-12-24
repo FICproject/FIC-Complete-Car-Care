@@ -73,6 +73,7 @@ export function TechSplashScreen({ onContinue }) {
           <View style={{ width: 160, height: 7, borderRadius: 999, backgroundColor: 'rgba(15, 23, 42, 0.7)', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>
             <Animated.View style={{ height: '100%', backgroundColor: '#E5091B', borderRadius: 999, width: widthInterpolate }} />
           </View>
+          <Text style={styles.copyrightLight}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
         </View>
       </ImageBackground>
     </Animated.View>
@@ -194,6 +195,7 @@ export function TechLoginScreen({ onLogin, initialError = '' }) {
               </>
             )}
           </View>
+          <Text style={styles.copyrightLight}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
         </View>
       </ImageBackground>
     );
@@ -263,6 +265,7 @@ export function TechLoginScreen({ onLogin, initialError = '' }) {
               <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>{submitting ? 'Signing in...' : 'Login'}</Text>
             </TouchableOpacity>
           </View>
+          <Text style={styles.copyrightLight}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
         </ScrollView>
         <TechDialog
           visible={dialog.visible}
@@ -344,6 +347,7 @@ export function TechRegisterScreen({ onRegisterSuccess, onBackToLogin }) {
             <Text style={styles.linkAccent}>Back to Sign In</Text>
           </TouchableOpacity>
         </View>
+        <Text style={styles.copyrightDark}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </ScrollView>
       <TechDialog
         visible={regDialog.visible}
@@ -382,4 +386,6 @@ const styles = StyleSheet.create({
   linkLabel: { fontSize: 12, color: COLORS.textSecondary },
   linkAccent: { color: COLORS.primary, fontWeight: '700' },
   backRow: { marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  copyrightLight: { marginTop: 16, fontSize: 10, color: 'rgba(255,255,255,0.85)', textAlign: 'center', fontWeight: '500' },
+  copyrightDark: { marginTop: 16, fontSize: 10, color: COLORS.textSecondary, textAlign: 'center', fontWeight: '500' },
 });

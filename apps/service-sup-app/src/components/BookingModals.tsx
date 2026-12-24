@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import {
   AlertTriangle,
-  Camera,
   CheckCircle2,
   Clock,
   MessageCircle,
@@ -49,7 +48,6 @@ export const BookingInspectorModal: React.FC<{
   onUpdateStatus: (bookingId: string, status: BookingStatus) => void;
   onReassignTech: (bookingId: string, technicianId: string) => void;
   onOpenDelay: (bookingId: string) => void;
-  onOpenQc: () => void;
   onEscalate: (draft: EscalationDraft) => void;
 }> = ({
   theme,
@@ -59,7 +57,6 @@ export const BookingInspectorModal: React.FC<{
   onUpdateStatus,
   onReassignTech,
   onOpenDelay,
-  onOpenQc,
   onEscalate,
 }) => {
   if (!booking) return null;
@@ -362,23 +359,6 @@ export const BookingInspectorModal: React.FC<{
                 <ShieldAlert size={14} color="#BE123C" strokeWidth={1.75} />
                 <Text style={styles.escalateOutlineText}>Escalate</Text>
               </TouchableOpacity>
-              {booking.status === 'qc_pending' || booking.status === 'qc_rework' ? (
-                <TouchableOpacity
-                  onPress={() => {
-                    onClose();
-                    onOpenQc();
-                  }}
-                  style={[
-                    styles.contactBtnOutline,
-                    { borderColor: theme.brandBorder, backgroundColor: theme.brandSoft },
-                  ]}
-                >
-                  <Camera size={14} color={theme.brandEnd} strokeWidth={1.75} />
-                  <Text style={[styles.contactBtnOutlineText, { color: theme.brandEnd }]}>
-                    QC Photos
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
               {booking.status !== 'completed' ? (
                 <BrandGradientButton
                   small

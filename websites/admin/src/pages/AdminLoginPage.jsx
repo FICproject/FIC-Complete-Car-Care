@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, ArrowRight } from 'lucide-react';
 import { useAuth } from '@cccp/shared-ui';
@@ -18,6 +18,18 @@ export default function AdminLoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    try {
+      const reason = sessionStorage.getItem('fic_logout_reason');
+      if (reason) {
+        setError(reason);
+        sessionStorage.removeItem('fic_logout_reason');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -27,8 +39,8 @@ export default function AdminLoginPage() {
     }
     setLoading(true);
     try {
-      const user = await login(identifier.trim(), password);
-      const role = user?.role || 'admin';
+      const data = await login(identifier.trim(), password);
+      const role = data?.user?.role || data?.role || 'admin';
       navigate(ROLE_DASHBOARD[role] || '/admin/dashboard', { replace: true });
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Invalid credentials.');
@@ -38,7 +50,7 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-slate-100 flex items-center justify-center p-4">
+    <div className="min-h-screen w-full bg-slate-100 flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 p-8">
         <div className="text-center mb-6">
           <h1 className="text-2xl font-extrabold text-[#0B2545]">Sign in to Operations</h1>
@@ -105,6 +117,9 @@ export default function AdminLoginPage() {
           </button>
         </form>
       </div>
+      <footer className="mt-6 text-center text-xs text-slate-500">
+        © Copyright reserved to Forge India Connect Pvt. Ltd.
+      </footer>
     </div>
   );
 }

@@ -249,7 +249,7 @@ export default function FranchiseLayout() {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden">
+                <div className="fixed inset-x-3 top-[68px] sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
                     <span className="text-sm font-semibold text-[#0F172A]">
                       Notifications ({unreadCount})
@@ -271,7 +271,11 @@ export default function FranchiseLayout() {
                       data.notifications.map((n) => (
                         <div
                           key={n.id}
-                          onClick={() => markNotificationRead(n.id)}
+                          onClick={() => {
+                            markNotificationRead(n.id);
+                            setNotifOpen(false);
+                            if (n.to) navigate(n.to);
+                          }}
                           className={`p-3.5 text-xs cursor-pointer transition-colors hover:bg-slate-50 ${
                             n.read ? 'bg-white' : 'bg-indigo-50/50'
                           }`}

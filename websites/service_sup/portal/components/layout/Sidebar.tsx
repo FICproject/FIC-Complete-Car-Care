@@ -1,7 +1,6 @@
 import {
   BarChart3,
   Building2,
-  Camera,
   Clock,
   FileText,
   IndianRupee,
@@ -58,14 +57,6 @@ export function Sidebar() {
     { id: 'franchises', label: 'Franchise SLA', route: '/service-sup/franchises', icon: Building2 },
     { id: 'services', label: 'Services Listing', route: '/service-sup/services', icon: Wrench },
     { id: 'revenue', label: 'Service Revenue', route: '/service-sup/revenue', icon: IndianRupee },
-    {
-      id: 'qc',
-      label: 'QC Photo Queue',
-      route: '/service-sup/qc',
-      icon: Camera,
-      count: metrics.qcPendingCount,
-      urgent: false,
-    },
     { id: 'scorecard', label: 'Technician Scorecard', route: '/service-sup/scorecard', icon: BarChart3 },
     {
       id: 'store',

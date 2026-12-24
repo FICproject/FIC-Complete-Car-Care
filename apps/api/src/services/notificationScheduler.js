@@ -161,26 +161,7 @@ async function runReminderTick() {
 
     // 3. Evening pending queue reminders (18:00 - 20:00 IST)
     if (istHour >= 18 && istHour < 20) {
-      const [qcCount, kycCount] = await Promise.all([
-        ServiceBooking.countDocuments({ status: 'qc_pending' }).catch(() => 0),
-        Franchise.countDocuments({ kycStatus: 'pending' }).catch(() => 0),
-      ]);
-      if (qcCount > 0) {
-        await notify({
-          roles: ['service_sup'],
-          eventKey: 'SS_REM_PENDING_QC',
-          category: 'approval',
-          subCategory: 'qc_review',
-          priority: 'high',
-          title: `Pending QC Reviews (${qcCount})`,
-          body: `${qcCount} completed job${qcCount > 1 ? 's are' : ' is'} waiting for photo inspection.`,
-          actionPath: '/service-sup/qc',
-          mobileScreen: 'qc',
-          entityType: 'booking',
-          dedupeKey: `rem_qc:${dateKey}`,
-          dedupeWindowMs: 24 * 60 * 60 * 1000,
-        });
-      }
+      const kycCount = await Franchise.countDocuments({ kycStatus: 'pending' }).catch(() => 0);
       if (kycCount > 0) {
         await notify({
           roles: ['admin'],

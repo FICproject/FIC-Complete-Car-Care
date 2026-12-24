@@ -21,7 +21,6 @@ import {
   Bell,
   Building2,
   CalendarCheck2,
-  Camera,
   CheckCircle2,
   FileText,
   Headphones,
@@ -66,7 +65,6 @@ import {
   submitDailyReportApi,
   submitDelayUpdateApi,
   submitEscalationApi,
-  submitQcReviewApi,
   unregisterDeviceTokenApi,
   updateSupervisorPassword,
   updateSupervisorProfile,
@@ -107,7 +105,6 @@ import {
   BookingsView,
   CustomerQueriesView,
   DashboardView,
-  QcPhotoQueueView,
 } from './screens/CoreViews';
 import { LoginScreen } from './screens/LoginScreen';
 import {
@@ -157,12 +154,6 @@ const NAV_META: Record<
     shortLabel: 'Bookings',
     subtitle: 'Live jobs & SLA tracking',
     icon: CalendarCheck2,
-  },
-  qc: {
-    label: 'QC Photo Queue',
-    shortLabel: 'QC',
-    subtitle: 'Before/after verification',
-    icon: Camera,
   },
   queries: {
     label: 'SOS & Estimates',
@@ -217,7 +208,6 @@ const NAV_META: Record<
 const DRAWER_ORDER: NavTabId[] = [
   'dashboard',
   'bookings',
-  'qc',
   'queries',
   'franchises',
   'services',
@@ -648,29 +638,6 @@ export default function App() {
     showToast(`Booking stage updated to ${status.replace('_', ' ')}.`);
   };
 
-  const handleToggleQcChecklist = (bookingId: string, itemId: string) => {
-    setBookings(prev =>
-      prev.map(b => {
-        if (b.id !== bookingId || b.status === 'completed') return b;
-        const baseChecklist = b.qcChecklist?.length
-          ? b.qcChecklist
-          : [
-              { id: 'c1', label: 'Exterior finish free of swirls, dust & streaks', checked: false },
-              { id: 'c2', label: 'Interior cabin vacuumed, sanitized & odour-free', checked: false },
-              { id: 'c3', label: 'Wheels, tyres & wheel arches dressed cleanly', checked: false },
-              { id: 'c4', label: 'Glass, mirrors & windscreen spotless', checked: false },
-              { id: 'c5', label: 'Tools cleared & customer handover sheet ready', checked: false },
-            ];
-        return {
-          ...b,
-          qcChecklist: baseChecklist.map(item =>
-            item.id === itemId ? { ...item, checked: !item.checked } : item,
-          ),
-        };
-      }),
-    );
-  };
-
   const handleReassignTech = (bookingId: string, technicianId: string) => {
     const tech = technicians.find(t => t.id === technicianId);
     if (!tech) return;
@@ -719,63 +686,6 @@ export default function App() {
       });
     }
     showToast(`Delay audit logged (+${etaExtensionMins}m ETA).`);
-  };
-
-  const handleQcDecision = async (
-    bookingId: string,
-    decision: 'approved' | 'rework',
-    remarks: string,
-    checklist: Booking['qcChecklist'],
-  ) => {
-    const target = bookings.find(b => b.id === bookingId);
-    const stamp = nowTimeLabel();
-    setBookings(prev =>
-      prev.map(b => {
-        if (b.id !== bookingId) return b;
-        if (decision === 'approved') {
-          return {
-            ...b,
-            status: 'completed',
-            qcStatus: 'approved',
-            qcRemarks: remarks,
-            qcChecklist: checklist,
-            qcReviewedAt: stamp,
-            timeline: b.timeline.map((step, idx) =>
-              idx <= 4 ? { ...step, completed: true, time: step.completed ? step.time : stamp } : step,
-            ),
-          };
-        }
-        const reworkEntry = {
-          id: `dl-qc-${Date.now()}`,
-          reasonCode: 'qc_rework' as DelayReasonCode,
-          note: remarks.trim() || 'QC rework requested by supervisor.',
-          etaExtensionMins: 45,
-          loggedBy: supervisorName,
-          loggedAt: stamp,
-        };
-        return {
-          ...b,
-          status: 'qc_rework',
-          qcStatus: 'rework',
-          qcRemarks: remarks,
-          qcChecklist: checklist,
-          qcReviewedAt: stamp,
-          delayLogs: [reworkEntry, ...b.delayLogs],
-        };
-      }),
-    );
-    if (target?.fromApi) {
-      await submitQcReviewApi(
-        bookingId,
-        decision === 'approved' ? 'approve' : 'reject',
-        remarks,
-      );
-    }
-    showToast(
-      decision === 'approved'
-        ? 'QC approved — booking cleared for delivery.'
-        : 'QC rework flagged and delay logged (+45m).',
-    );
   };
 
   const handleUpdateQueryStatus = (
@@ -1200,11 +1110,10 @@ export default function App() {
   const delayBooking = bookings.find(b => b.id === delayBookingId) || null;
   const activeMeta = NAV_META[activeTab];
 
-  // Exact confirmed 5-slot Bottom Bar: Home, Bookings, QC, SOS, More
+  // 4-slot Bottom Bar: Home, Bookings, SOS, More
   const bottomTabs: { id: NavTabId | 'more'; label: string; icon: React.ComponentType<any>; badge?: number }[] = [
     { id: 'dashboard', label: 'Home', icon: Home },
     { id: 'bookings', label: 'Bookings', icon: CalendarCheck2 },
-    { id: 'qc', label: 'QC', icon: Camera, badge: liveMetrics.qcPendingCount || undefined },
     {
       id: 'queries',
       label: 'SOS',
@@ -1216,7 +1125,6 @@ export default function App() {
 
   const drawerBadges: Partial<Record<NavTabId, { count: number; urgent?: boolean }>> = {
     bookings: { count: liveMetrics.overdueCount, urgent: true },
-    qc: { count: liveMetrics.qcPendingCount },
     queries: { count: liveMetrics.openQueriesCount, urgent: true },
     store: { count: liveMetrics.pendingOrdersCount },
   };
@@ -1348,13 +1256,6 @@ export default function App() {
             onEscalate={setEscalationDraft}
             onToast={showToast}
           />
-        ) : activeTab === 'qc' ? (
-          <QcPhotoQueueView
-            theme={theme}
-            bookings={bookings}
-            onToggleChecklist={handleToggleQcChecklist}
-            onQcDecision={handleQcDecision}
-          />
         ) : activeTab === 'queries' ? (
           <CustomerQueriesView
             theme={theme}
@@ -1446,6 +1347,17 @@ export default function App() {
             onSignOut={handleSignOut}
           />
         )}
+        <Text
+          style={{
+            marginTop: 18,
+            marginBottom: 8,
+            textAlign: 'center',
+            fontSize: 11,
+            color: theme.textSubtle,
+          }}
+        >
+          © Copyright reserved to Forge India Connect Pvt. Ltd.
+        </Text>
       </ScrollView>
 
       {/* ROUNDED 5-SLOT BOTTOM NAVIGATION BAR */}
@@ -1462,7 +1374,7 @@ export default function App() {
         {bottomTabs.map(tab => {
           const isMore = tab.id === 'more';
           const isActive = isMore
-            ? !['dashboard', 'bookings', 'qc', 'queries'].includes(activeTab)
+            ? !['dashboard', 'bookings', 'queries'].includes(activeTab)
             : activeTab === tab.id;
           const Icon = tab.icon;
           return (
@@ -1758,7 +1670,6 @@ export default function App() {
           setInspectedBookingId(null);
           setDelayBookingId(id);
         }}
-        onOpenQc={() => setActiveTab('qc')}
         onEscalate={draft => {
           setInspectedBookingId(null);
           setEscalationDraft(draft);

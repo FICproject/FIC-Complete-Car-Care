@@ -63,7 +63,7 @@ const ROLE_PROFILES = {
     backdrop: '/images/service-center.jpg',
     scope: 'Workshop SLA & Quality Control',
     summary:
-      'Monitor active garage and doorstep bookings, verify before-and-after QC photos, resolve customer estimate queries, and manage procurement.',
+      'Monitor active garage and doorstep bookings, resolve customer estimate queries, manage franchise SLA, and handle procurement.',
     workflow: [
       {
         step: '01',
@@ -77,11 +77,6 @@ const ROLE_PROFILES = {
       },
       {
         step: '03',
-        title: 'QC Photo Verification Queue',
-        detail: 'Inspect exterior and interior job proof before approving vehicle delivery.',
-      },
-      {
-        step: '04',
         title: 'Procurement & Daily Reports',
         detail: 'Verify franchise supply orders and file daily operational escalations to Admin.',
       },
@@ -344,7 +339,7 @@ export function AuthPages({
 
           {/* Quiet Editorial Footer */}
           <footer className="pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-            <span>FIC Complete Car Care Project</span>
+            <span>© Copyright reserved to Forge India Connect Pvt. Ltd.</span>
             <span className="font-mono text-[11px] text-slate-400 tabular-nums">
               Authorized Workspace · {activeProfile.prefix}
             </span>

@@ -174,6 +174,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ theme, onAuthenticated
                 Secure Role-Verified Access
               </Text>
             </View>
+            <Text style={[styles.helpText, { color: theme.textSubtle, marginTop: 10 }]}>
+              © Copyright reserved to Forge India Connect Pvt. Ltd.
+            </Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

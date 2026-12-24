@@ -1967,7 +1967,27 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
       nextShiftHandover,
       supervisorNotes,
     } = req.body;
+    const lastReport = await DailySupervisorReport.findOne({ reportCode: /^DSR-\d{4}-\d+/ })
+      .sort({ createdAt: -1 })
+      .select('reportCode')
+      .lean();
+    const year = new Date().getFullYear();
+    const lastSeqMatch = String(lastReport?.reportCode || '').match(/(\d+)$/);
     const count = await DailySupervisorReport.countDocuments();
+    const nextSeq = Math.max(count + 1, lastSeqMatch ? Number(lastSeqMatch[1]) + 1 : 1);
+    let reportCode = `DSR-${year}-${String(nextSeq).padStart(3, '0')}`;
+    const existingCode = await DailySupervisorReport.exists({ reportCode });
+    if (existingCode) {
+      reportCode = `DSR-${year}-${String(Date.now()).slice(-5)}`;
+    }
+    const safeBreakdown = Array.isArray(pendingBreakdown)
+      ? pendingBreakdown.map((item) => ({
+          ...(item?.bookingId && mongoose.Types.ObjectId.isValid(item.bookingId) ? { bookingId: item.bookingId } : {}),
+          bookingCode: String(item?.bookingCode || '').slice(0, 60),
+          delayReasonCode: String(item?.delayReasonCode || 'other').slice(0, 60),
+          delayRemarks: String(item?.delayRemarks || '').slice(0, 400),
+        }))
+      : [];
     const safeHealth = ['on_track', 'attention_needed', 'critical'].includes(slaHealth)
       ? slaHealth
       : 'on_track';
@@ -1975,7 +1995,7 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
       supervisorNotes ||
       [highlights, adminActionRequired].filter(Boolean).join(' | ');
     const report = await DailySupervisorReport.create({
-      reportCode: `DSR-2026-${String(count + 1).padStart(3, '0')}`,
+      reportCode,
       reportDate: reportDate || new Date().toISOString().slice(0, 10),
       shiftSlot: shiftSlot || 'Full Day (09:00–19:00)',
       hubScope: hubScope || 'All Assigned Hubs',
@@ -1984,7 +2004,7 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
       metrics: metrics || {},
       bottleneckTags: Array.isArray(bottleneckTags) ? bottleneckTags.slice(0, 10) : [],
       priorityGarage: priorityGarage || '',
-      pendingBreakdown: pendingBreakdown || [],
+      pendingBreakdown: safeBreakdown,
       highlights: highlights || '',
       adminActionRequired: adminActionRequired || '',
       urgentAdminReview: Boolean(urgentAdminReview),
@@ -2011,6 +2031,52 @@ router.post('/service-sup/daily-reports', authorizeRoles('service_sup'), async (
       entityId: report._id,
     }).catch(() => {});
     return ok(res, 'Daily work & revenue report submitted to Main Admin', report, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+router.patch('/service-sup/daily-reports/:id/review', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return fail(res, 'Invalid report ID', 400);
+    }
+    const adminRemarks = String(req.body?.adminRemarks || '').trim().slice(0, 1000);
+    const report = await DailySupervisorReport.findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          status: 'reviewed_by_admin',
+          adminRemarks,
+        },
+      },
+      { new: true }
+    ).populate('supervisorId', 'name');
+    if (!report) return fail(res, 'Daily report not found', 404);
+    emitRealtimeEvent({
+      event: 'report:updated',
+      data: { action: 'daily_report_reviewed', report },
+      roles: ['admin', 'service_sup'],
+    });
+    if (report.supervisorId?._id || report.supervisorId) {
+      notify({
+        userId: report.supervisorId?._id || report.supervisorId,
+        title: `Daily Report Reviewed (${report.reportCode})`,
+        body: adminRemarks
+          ? `Admin remarks: ${adminRemarks.slice(0, 140)}`
+          : `Main Admin reviewed your report for ${report.reportDate}.`,
+        category: 'report',
+        subCategory: 'service_daily_reviewed',
+        priority: 'normal',
+        eventKey: 'report.service_daily_reviewed',
+        link: '/service-sup/reports',
+        mobileScreen: 'Reports',
+        entityType: 'report',
+        entityId: report._id,
+      }).catch(() => {});
+    }
+    return ok(res, 'Daily report marked as reviewed', report);
   } catch (err) {
     return fail(res, err.message, 500);
   }

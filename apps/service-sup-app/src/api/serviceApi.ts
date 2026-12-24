@@ -367,7 +367,6 @@ function mapStoreCategory(raw: string): StoreCategory {
 
 function mapTargetTab(raw?: string): NavTabId {
   const s = String(raw || '').toLowerCase();
-  if (s.includes('qc')) return 'qc';
   if (s.includes('store') || s.includes('order')) return 'store';
   if (s.includes('quer') || s.includes('est')) return 'queries';
   if (s.includes('report') || s.includes('esc')) return 'reports';

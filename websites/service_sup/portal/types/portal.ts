@@ -5,7 +5,6 @@ export type NavTabId =
   | 'franchises'
   | 'services'
   | 'revenue'
-  | 'qc'
   | 'scorecard'
   | 'store'
   | 'reports';

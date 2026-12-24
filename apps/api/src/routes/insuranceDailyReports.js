@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import { InsuranceDailyReport } from '../models/InsuranceDailyReport.js';
 import { InsuranceLead } from '../models/InsuranceLead.js';
 import { ReferralReward } from '../models/ReferralReward.js';
@@ -167,13 +168,16 @@ router.get('/:id', authorizeRoles('insurance_sup', 'admin'), async (req, res) =>
 
 router.patch('/:id/review', authorizeRoles('admin'), async (req, res) => {
   try {
-    const { adminReviewNotes } = req.body;
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return fail(res, 'Invalid report ID', 400);
+    }
+    const adminReviewNotes = String(req.body?.adminReviewNotes || '').trim().slice(0, 1000);
     const report = await InsuranceDailyReport.findByIdAndUpdate(
       req.params.id,
       {
         $set: {
           status: 'Reviewed',
-          adminReviewNotes: adminReviewNotes || '',
+          adminReviewNotes,
           reviewedAt: new Date(),
           reviewedBy: req.user.name || 'Main Admin',
         },

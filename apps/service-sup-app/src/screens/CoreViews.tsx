@@ -1,6 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  PanResponder,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,13 +12,11 @@ import {
   ArrowRight,
   Building2,
   CalendarCheck2,
-  Camera,
   Car,
   Check,
   CheckCircle2,
   ChevronRight,
   Clock,
-  Columns2,
   Copy,
   Download,
   FileText,
@@ -27,20 +24,16 @@ import {
   Home,
   IndianRupee,
   MessageCircle,
-  MoveHorizontal,
   Package,
   Phone,
-  RotateCcw,
   Search,
   Send,
   ShieldAlert,
-  SlidersHorizontal,
   Truck,
   Wrench,
 } from 'lucide-react-native';
 import { BrandGradientButton } from '../components/BrandButton';
 import {
-  QcPhotoPreview,
   RevenueBarChart,
   ServiceHeroBanner,
 } from '../components/BrandVisuals';
@@ -109,7 +102,7 @@ export const DashboardView: React.FC<{
   onEscalate,
   onOpenDailyReport,
 }) => {
-  const [queueTab, setQueueTab] = useState<'overdue' | 'qc' | 'active'>('overdue');
+  const [queueTab, setQueueTab] = useState<'overdue' | 'active'>('overdue');
 
   const stats = useMemo(() => {
     const completed = bookings.filter(b => b.status === 'completed');
@@ -159,11 +152,6 @@ export const DashboardView: React.FC<{
       return [...incomplete]
         .filter(b => b.status === 'overdue')
         .sort((a, b) => a.slaVarianceMins - b.slaVarianceMins);
-    }
-    if (queueTab === 'qc') {
-      return incomplete.filter(
-        b => b.status === 'qc_pending' || b.status === 'qc_rework',
-      );
     }
     return [...incomplete].sort((a, b) => a.slaVarianceMins - b.slaVarianceMins);
   }, [bookings, queueTab]);
@@ -260,30 +248,6 @@ export const DashboardView: React.FC<{
               {stats.openQueriesCount} open SOS queries
             </Text>
           </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => onNavigate('qc')}
-            activeOpacity={0.85}
-            style={[
-              styles.kpiCard,
-              {
-                backgroundColor: theme.kpi.amber.bg,
-                borderColor: theme.kpi.amber.border,
-                shadowColor: theme.shadow,
-              },
-            ]}
-          >
-            <View style={[styles.kpiIconBox, { backgroundColor: theme.kpi.amber.iconBg }]}>
-              <Camera size={18} color={theme.kpi.amber.icon} strokeWidth={1.75} />
-            </View>
-            <Text style={[styles.kpiValue, { color: theme.kpi.amber.text }]}>
-              {stats.qcPendingCount}
-            </Text>
-            <Text style={[styles.kpiLabel, { color: theme.textMuted }]}>Pending QC</Text>
-            <Text style={[styles.kpiSub, { color: '#C2410C' }]}>
-              {stats.qcReworkCount} rework flagged
-            </Text>
-          </TouchableOpacity>
         </View>
       </View>
 
@@ -303,13 +267,6 @@ export const DashboardView: React.FC<{
             bg: theme.isDark ? 'rgba(29,78,216,0.22)' : '#EFF6FF',
             fg: '#1D4ED8',
             tab: 'bookings' as NavTabId,
-          },
-          {
-            label: 'Photo QC',
-            icon: Camera,
-            bg: theme.isDark ? 'rgba(217,119,6,0.22)' : '#FFFBEB',
-            fg: '#D97706',
-            tab: 'qc' as NavTabId,
           },
           {
             label: 'SOS Desk',
@@ -425,10 +382,6 @@ export const DashboardView: React.FC<{
         <View style={styles.segmentRow}>
           {[
             { id: 'overdue' as const, label: `Overdue (${stats.overdueCount})` },
-            {
-              id: 'qc' as const,
-              label: `QC Queue (${stats.qcPendingCount + stats.qcReworkCount})`,
-            },
             { id: 'active' as const, label: `All Active (${stats.activeCount})` },
           ].map(seg => {
             const active = queueTab === seg.id;
@@ -537,33 +490,18 @@ export const DashboardView: React.FC<{
                     >
                       <Text style={[styles.miniActionText, { color: theme.text }]}>Inspect</Text>
                     </TouchableOpacity>
-                    {booking.status === 'qc_pending' || booking.status === 'qc_rework' ? (
-                      <TouchableOpacity
-                        onPress={() => onNavigate('qc')}
-                        style={[
-                          styles.miniAction,
-                          { backgroundColor: theme.brandSoft, borderColor: theme.brandBorder },
-                        ]}
-                      >
-                        <Camera size={12} color={theme.brandEnd} strokeWidth={1.75} />
-                        <Text style={[styles.miniActionText, { color: theme.brandEnd }]}>
-                          Review QC
-                        </Text>
-                      </TouchableOpacity>
-                    ) : (
-                      <TouchableOpacity
-                        onPress={() => onOpenDelay(booking.id)}
-                        style={[
-                          styles.miniAction,
-                          { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
-                        ]}
-                      >
-                        <AlertTriangle size={12} color="#B45309" strokeWidth={1.75} />
-                        <Text style={[styles.miniActionText, { color: '#B45309' }]}>
-                          Log Delay
-                        </Text>
-                      </TouchableOpacity>
-                    )}
+                    <TouchableOpacity
+                      onPress={() => onOpenDelay(booking.id)}
+                      style={[
+                        styles.miniAction,
+                        { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
+                      ]}
+                    >
+                      <AlertTriangle size={12} color="#B45309" strokeWidth={1.75} />
+                      <Text style={[styles.miniActionText, { color: '#B45309' }]}>
+                        Log Delay
+                      </Text>
+                    </TouchableOpacity>
                     <TouchableOpacity
                       onPress={() =>
                         onEscalate({
@@ -1094,517 +1032,6 @@ export const BookingsView: React.FC<{
             );
           })}
         </View>
-      )}
-    </View>
-  );
-};
-
-/* ============================================================================
- * 3. QC PHOTO QUEUE VIEW
- * ============================================================================ */
-export const QcPhotoQueueView: React.FC<{
-  theme: ThemeTokens;
-  bookings: Booking[];
-  onToggleChecklist: (bookingId: string, itemId: string) => void;
-  onQcDecision: (
-    bookingId: string,
-    decision: 'approved' | 'rework',
-    remarks: string,
-    checklist: Booking['qcChecklist'],
-  ) => void;
-}> = ({ theme, bookings, onToggleChecklist, onQcDecision }) => {
-  const [filter, setFilter] = useState<'pending' | 'rework' | 'approved'>('pending');
-  const [viewMode, setViewMode] = useState<'split' | 'side'>('split');
-  const [splitPct, setSplitPct] = useState<number>(50);
-  const [compareWidth, setCompareWidth] = useState<number>(300);
-  const [photoSetIdx, setPhotoSetIdx] = useState<number>(0);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [remarks, setRemarks] = useState('');
-  const compareWidthRef = useRef<number>(300);
-  compareWidthRef.current = compareWidth;
-
-  const sliderPanResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: evt => {
-          const w = Math.max(1, compareWidthRef.current);
-          const pct = Math.round(Math.max(5, Math.min(95, (evt.nativeEvent.locationX / w) * 100)));
-          setSplitPct(pct);
-        },
-        onPanResponderMove: evt => {
-          const w = Math.max(1, compareWidthRef.current);
-          const pct = Math.round(Math.max(5, Math.min(95, (evt.nativeEvent.locationX / w) * 100)));
-          setSplitPct(pct);
-        },
-      }),
-    [],
-  );
-
-  const queueBuckets = useMemo(() => {
-    const withQc = bookings.filter(
-      b =>
-        b.status === 'qc_pending' ||
-        b.status === 'qc_rework' ||
-        b.qcStatus === 'approved' ||
-        b.qcStatus === 'rework' ||
-        Boolean(b.qcPhotos?.length),
-    );
-    return {
-      pending: withQc.filter(b => b.status === 'qc_pending'),
-      rework: withQc.filter(b => b.status === 'qc_rework' || b.qcStatus === 'rework'),
-      approved: withQc.filter(
-        b => b.qcStatus === 'approved' || b.status === 'completed',
-      ),
-    };
-  }, [bookings]);
-
-  const activeList = queueBuckets[filter];
-  const selected =
-    activeList.find(b => b.id === selectedId) || activeList[0] || null;
-  const isApproved = selected?.status === 'completed';
-
-  const photoSets = selected?.qcPhotos?.length
-    ? selected.qcPhotos
-    : selected
-    ? [
-        {
-          label: 'Exterior & Cabin Finish',
-          beforeUrl: '',
-          afterUrl: '',
-          uploadedAt: selected.scheduledAt,
-        },
-      ]
-    : [];
-  const currentSet = photoSets[Math.min(photoSetIdx, Math.max(0, photoSets.length - 1))];
-
-  const resolvedChecklist = selected?.qcChecklist?.length
-    ? selected.qcChecklist
-    : [
-        { id: 'c1', label: 'Exterior finish free of swirls, dust & streaks', checked: false },
-        { id: 'c2', label: 'Interior cabin vacuumed, sanitized & odour-free', checked: false },
-        { id: 'c3', label: 'Wheels, tyres & wheel arches dressed cleanly', checked: false },
-        { id: 'c4', label: 'Glass, mirrors & windscreen spotless', checked: false },
-        { id: 'c5', label: 'Tools cleared & customer handover sheet ready', checked: false },
-      ];
-  const checkedCount = resolvedChecklist.filter(i => i.checked).length;
-
-  return (
-    <View style={styles.sectionStack}>
-      <View>
-        <Text style={[styles.viewHeading, { color: theme.text }]}>QC Photo Verification</Text>
-        <Text style={[styles.panelSub, { color: theme.textSubtle }]}>
-          Compare before/after finish & verify 5-point checklist
-        </Text>
-      </View>
-
-      {/* Filter Tabs */}
-      <View style={styles.segmentRow}>
-        {[
-          { key: 'pending' as const, label: `Awaiting QC (${queueBuckets.pending.length})` },
-          { key: 'rework' as const, label: `Rework (${queueBuckets.rework.length})` },
-          { key: 'approved' as const, label: `Approved (${queueBuckets.approved.length})` },
-        ].map(t => {
-          const active = filter === t.key;
-          return (
-            <TouchableOpacity
-              key={t.key}
-              onPress={() => {
-                setFilter(t.key);
-                setSelectedId(null);
-                setPhotoSetIdx(0);
-              }}
-              style={[
-                styles.segmentBtn,
-                {
-                  backgroundColor: active ? theme.brandEnd : theme.surface,
-                  borderColor: active ? theme.brandEnd : theme.border,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.segmentText, { color: active ? '#FFFFFF' : theme.textMuted }]}
-                numberOfLines={1}
-              >
-                {t.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {/* Queue Selector */}
-      {activeList.length === 0 ? (
-        <View style={[styles.panel, styles.emptyBox, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <CheckCircle2 size={24} color="#059669" strokeWidth={1.75} />
-          <Text style={[styles.emptyText, { color: theme.textSubtle }]}>
-            No jobs currently in this QC queue.
-          </Text>
-        </View>
-      ) : (
-        <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hChips}>
-            {activeList.map(b => {
-              const active = selected?.id === b.id;
-              return (
-                <TouchableOpacity
-                  key={b.id}
-                  onPress={() => {
-                    setSelectedId(b.id);
-                    setPhotoSetIdx(0);
-                    setRemarks(b.qcRemarks || '');
-                  }}
-                  style={[
-                    styles.queueCardChip,
-                    {
-                      backgroundColor: active ? theme.brandSoft : theme.surface,
-                      borderColor: active ? theme.brand : theme.border,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.itemCode, { color: active ? theme.brandEnd : theme.text }]}>
-                    {b.code}
-                  </Text>
-                  <Text style={[styles.itemMeta, { color: theme.textSubtle }]} numberOfLines={1}>
-                    {b.vehicleModel}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {selected && currentSet ? (
-            <View
-              style={[
-                styles.panel,
-                { backgroundColor: theme.surface, borderColor: theme.border, shadowColor: theme.shadow },
-              ]}
-            >
-              <View style={styles.rowBetween}>
-                <View style={styles.flex1}>
-                  <Text style={[styles.itemCode, { color: theme.brandEnd }]}>
-                    {selected.code} · {selected.franchiseName}
-                  </Text>
-                  <Text style={[styles.sectionTitle, { color: theme.text }]}>
-                    {selected.vehicleModel} ({selected.vehicleReg})
-                  </Text>
-                  <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
-                    Tech: {selected.technicianName} · {selected.servicePackage}
-                  </Text>
-                </View>
-                <View style={styles.rowCenter}>
-                  <TouchableOpacity
-                    onPress={() => setViewMode('split')}
-                    style={[
-                      styles.iconToggle,
-                      {
-                        backgroundColor: viewMode === 'split' ? theme.brandEnd : theme.surfaceAlt,
-                        borderColor: viewMode === 'split' ? theme.brandEnd : theme.border,
-                      },
-                    ]}
-                  >
-                    <SlidersHorizontal
-                      size={14}
-                      color={viewMode === 'split' ? '#FFFFFF' : theme.textMuted}
-                      strokeWidth={1.75}
-                    />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setViewMode('side')}
-                    style={[
-                      styles.iconToggle,
-                      {
-                        backgroundColor: viewMode === 'side' ? theme.brandEnd : theme.surfaceAlt,
-                        borderColor: viewMode === 'side' ? theme.brandEnd : theme.border,
-                      },
-                    ]}
-                  >
-                    <Columns2
-                      size={14}
-                      color={viewMode === 'side' ? '#FFFFFF' : theme.textMuted}
-                      strokeWidth={1.75}
-                    />
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Photo Set Selector */}
-              {photoSets.length > 1 ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hChips}>
-                  {photoSets.map((ps, i) => {
-                    const active = i === photoSetIdx;
-                    return (
-                      <TouchableOpacity
-                        key={ps.label}
-                        onPress={() => setPhotoSetIdx(i)}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: active ? theme.brandSoft : theme.surfaceAlt,
-                            borderColor: active ? theme.brand : theme.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            { color: active ? theme.brandEnd : theme.textMuted },
-                          ]}
-                        >
-                          {ps.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
-
-              {/* Photo Compare Viewer */}
-              {viewMode === 'side' ? (
-                <View style={styles.twoCol}>
-                  <View style={styles.flex1}>
-                    <QcPhotoPreview
-                      label={currentSet.label}
-                      phase="before"
-                      url={currentSet.beforeUrl}
-                      uploadedAt={currentSet.uploadedAt}
-                      theme={theme}
-                      height={150}
-                    />
-                  </View>
-                  <View style={styles.flex1}>
-                    <QcPhotoPreview
-                      label={currentSet.label}
-                      phase="after"
-                      url={currentSet.afterUrl}
-                      uploadedAt={currentSet.uploadedAt}
-                      theme={theme}
-                      height={150}
-                    />
-                  </View>
-                </View>
-              ) : (
-                <View style={{ gap: 8 }}>
-                  <View
-                    onLayout={e => {
-                      const w = e.nativeEvent.layout.width;
-                      if (w > 0) setCompareWidth(w);
-                    }}
-                    {...sliderPanResponder.panHandlers}
-                    style={styles.splitOverlayFrame}
-                  >
-                    <QcPhotoPreview
-                      label={currentSet.label}
-                      phase="after"
-                      url={currentSet.afterUrl}
-                      uploadedAt={currentSet.uploadedAt}
-                      theme={theme}
-                      height={176}
-                    />
-                    <View
-                      pointerEvents="none"
-                      style={[
-                        styles.beforeOverlayClip,
-                        { width: `${splitPct}%` },
-                      ]}
-                    >
-                      <View style={{ width: compareWidth }}>
-                        <QcPhotoPreview
-                          label={currentSet.label}
-                          phase="before"
-                          url={currentSet.beforeUrl}
-                          uploadedAt={currentSet.uploadedAt}
-                          theme={theme}
-                          height={176}
-                        />
-                      </View>
-                    </View>
-                    <View
-                      pointerEvents="none"
-                      style={[
-                        styles.dragDividerLine,
-                        { left: `${splitPct}%`, backgroundColor: theme.brandGold },
-                      ]}
-                    >
-                      <View style={[styles.dragHandleCircle, { backgroundColor: '#FFFFFF', borderColor: theme.brandGold }]}>
-                        <MoveHorizontal size={14} color={theme.brandEnd} strokeWidth={2.2} />
-                      </View>
-                    </View>
-                  </View>
-                  <View style={styles.splitControls}>
-                    <Text style={[styles.itemMeta, { color: theme.textSubtle }]}>
-                      Drag slider to compare · Before {splitPct}% / After {100 - splitPct}%
-                    </Text>
-                    <View style={styles.rowCenter}>
-                      {[20, 35, 50, 65, 80].map(pct => (
-                        <TouchableOpacity
-                          key={pct}
-                          onPress={() => setSplitPct(pct)}
-                          style={[
-                            styles.pctBtn,
-                            {
-                              backgroundColor: splitPct === pct ? theme.brandEnd : theme.surfaceAlt,
-                              borderColor: splitPct === pct ? theme.brandEnd : theme.border,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: '700',
-                              color: splitPct === pct ? '#FFFFFF' : theme.textMuted,
-                            }}
-                          >
-                            {pct}%
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </View>
-                </View>
-              )}
-
-              {/* Technician Remarks */}
-              {selected.qcTechnicianNote ? (
-                <View
-                  style={[
-                    styles.noteBox,
-                    { backgroundColor: theme.brandSoft, borderColor: theme.brandBorder },
-                  ]}
-                >
-                  <Text style={[styles.noteLabel, { color: theme.brandEnd }]}>
-                    Technician Remarks
-                  </Text>
-                  <Text style={[styles.noteText, { color: theme.text }]}>
-                    {selected.qcTechnicianNote}
-                  </Text>
-                </View>
-              ) : null}
-
-              {/* 5-Point Checklist */}
-              <View style={{ gap: 6 }}>
-                <View style={styles.rowBetween}>
-                  <Text style={[styles.subHeading, { color: theme.text }]}>
-                    5-Point Inspection Checklist
-                  </Text>
-                  <Text
-                    style={[
-                      styles.itemCode,
-                      { color: checkedCount === resolvedChecklist.length ? '#059669' : '#D97706' },
-                    ]}
-                  >
-                    {checkedCount}/{resolvedChecklist.length} verified
-                  </Text>
-                </View>
-                {resolvedChecklist.map(item => (
-                  <TouchableOpacity
-                    key={item.id}
-                    disabled={isApproved}
-                    onPress={() => onToggleChecklist(selected.id, item.id)}
-                    style={[
-                      styles.checkRow,
-                      {
-                        opacity: isApproved ? 0.78 : 1,
-                        backgroundColor: item.checked
-                          ? theme.isDark
-                            ? 'rgba(16,185,129,0.14)'
-                            : '#ECFDF5'
-                          : theme.surfaceAlt,
-                        borderColor: item.checked ? '#6EE7B7' : theme.border,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.checkBox,
-                        {
-                          backgroundColor: item.checked ? '#059669' : 'transparent',
-                          borderColor: item.checked ? '#059669' : theme.borderStrong,
-                        },
-                      ]}
-                    >
-                      {item.checked ? <Check size={12} color="#FFFFFF" strokeWidth={2.5} /> : null}
-                    </View>
-                    <Text style={[styles.checkLabel, { color: theme.text }]}>{item.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              {isApproved ? (
-                <View
-                  style={[
-                    styles.approvedBanner,
-                    {
-                      backgroundColor: theme.isDark ? 'rgba(16,185,129,0.16)' : '#ECFDF5',
-                      borderColor: theme.isDark ? 'rgba(16,185,129,0.38)' : '#A7F3D0',
-                    },
-                  ]}
-                >
-                  <CheckCircle2 size={16} color="#047857" strokeWidth={1.75} />
-                  <Text style={[styles.noteText, { color: '#047857', flex: 1, fontWeight: '600' }]}>
-                    QC Approved{selected.qcReviewedAt ? ` · ${selected.qcReviewedAt}` : ''} —{' '}
-                    {selected.qcRemarks || 'Verified and cleared for customer delivery.'}
-                  </Text>
-                </View>
-              ) : (
-                <>
-                  {/* Supervisor Remarks */}
-                  <TextInput
-                    value={remarks}
-                    onChangeText={setRemarks}
-                    multiline
-                    placeholder="Add supervisor QC remark or rework instruction..."
-                    placeholderTextColor={theme.textSubtle}
-                    style={[
-                      styles.multilineInput,
-                      {
-                        backgroundColor: theme.inputBg,
-                        borderColor: theme.borderStrong,
-                        color: theme.text,
-                      },
-                    ]}
-                  />
-
-                  {/* Decision Buttons */}
-                  <View style={styles.twoCol}>
-                    <TouchableOpacity
-                      onPress={() => {
-                        onQcDecision(
-                          selected.id,
-                          'rework',
-                          remarks.trim() || 'Rework requested after photo inspection.',
-                          resolvedChecklist,
-                        );
-                        setRemarks('');
-                      }}
-                      style={styles.reworkBtn}
-                    >
-                      <RotateCcw size={14} color="#C2410C" strokeWidth={1.75} />
-                      <Text style={styles.reworkBtnText}>Request Rework</Text>
-                    </TouchableOpacity>
-                    <BrandGradientButton
-                      small
-                      height={42}
-                      label="Approve QC"
-                      onPress={() => {
-                        onQcDecision(
-                          selected.id,
-                          'approved',
-                          remarks.trim() || 'QC verified and cleared for customer delivery.',
-                          resolvedChecklist.map(i => ({ ...i, checked: true })),
-                        );
-                        setRemarks('');
-                      }}
-                      icon={<CheckCircle2 size={14} color="#FFFFFF" strokeWidth={1.75} />}
-                      style={{ flex: 1.2 }}
-                    />
-                  </View>
-                </>
-              )}
-            </View>
-          ) : null}
-        </>
       )}
     </View>
   );

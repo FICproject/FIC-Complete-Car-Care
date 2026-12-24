@@ -10,6 +10,7 @@ import {
 } from './utils/policyPdf.js';
 import { emitRealtimeEvent } from './services/realtime.js';
 import { sanitizeCompletionLocation, sanitizeCompletionPhotos, sanitizeCompletionPhoto } from './utils/completionUpload.js';
+import { isPushConfigured, verifyFcmConnection } from './utils/pushService.js';
 
 const router = express.Router();
 
@@ -162,20 +163,6 @@ const state = {
       readBy: [],
       dismissedBy: [],
       createdAt: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
-    },
-    {
-      _id: 'notif-04',
-      targetRole: 'service_sup',
-      senderName: 'Rajeshwari Nair',
-      senderRole: 'admin',
-      category: 'notice',
-      priority: 'high',
-      title: 'Complete Evening Photo Checks by 7 PM',
-      body: 'Please verify all pending workshop completion photos before closing today’s shift.',
-      actionPath: '/service-sup/qc',
-      readBy: [],
-      dismissedBy: [],
-      createdAt: new Date(Date.now() - 1000 * 60 * 40).toISOString(),
     },
     {
       _id: 'notif-05',
@@ -3690,6 +3677,54 @@ offlineHandler.get('/insurance/daily-reports', authorizeRoles('insurance_sup', '
   return ok(res, 'Daily reports fetched', state.insuranceDailyReports || []);
 });
 
+offlineHandler.post('/insurance/daily-reports', authorizeRoles('insurance_sup', 'admin'), (req, res) => {
+  const body = req.body || {};
+  const today = new Date().toISOString().slice(0, 10);
+  const reportDate = String(body.reportDate || today).slice(0, 20);
+  if (!Array.isArray(state.insuranceDailyReports)) state.insuranceDailyReports = [];
+  const existingIdx = state.insuranceDailyReports.findIndex(
+    (r) => r.reportDate === reportDate && String(r.supervisorId || '') === String(req.user?._id || '')
+  );
+  const issued = (state.insuranceLeads || []).filter((l) => l.status === 'policy_issued' || l.stage === 'policy_issued');
+  const totalPremium = issued.reduce((sum, l) => sum + Number(l.policyDetails?.finalPremium || l.quotedPremium || 0), 0);
+  const ficEarnings = issued.reduce((sum, l) => sum + Number(l.policyDetails?.commissionEarned || Math.round(Number(l.policyDetails?.finalPremium || l.quotedPremium || 0) * 0.12)), 0);
+  const doc = {
+    _id: existingIdx >= 0 ? state.insuranceDailyReports[existingIdx]._id : `idr-${Date.now()}`,
+    reportCode: existingIdx >= 0 ? state.insuranceDailyReports[existingIdx].reportCode : `IDR-${1001 + state.insuranceDailyReports.length}`,
+    supervisorId: req.user?._id || 'insurance_sup',
+    supervisorName: req.user?.name || 'Insurance Supervisor',
+    reportDate,
+    deskStatus: String(body.deskStatus || 'On Track').slice(0, 40),
+    leadsHandled: (state.insuranceLeads || []).length,
+    quotesShared: (state.insuranceLeads || []).filter((l) => Number(l.quotedPremium || 0) > 0).length,
+    policiesIssued: issued.length,
+    claimsAssisted: 0,
+    totalPremium,
+    ficEarnings,
+    referralPayouts: 0,
+    netEarnings: ficEarnings,
+    dailySummary: String(body.dailySummary || '').trim().slice(0, 1000),
+    issuesNeeded: String(body.issuesNeeded || '').trim().slice(0, 1000),
+    status: 'Submitted',
+    adminReviewNotes: '',
+    submittedAt: new Date().toISOString(),
+  };
+  if (existingIdx >= 0) state.insuranceDailyReports[existingIdx] = doc;
+  else state.insuranceDailyReports.unshift(doc);
+  return ok(res, 'Daily report submitted to Main Admin', doc, existingIdx >= 0 ? 200 : 201);
+});
+
+offlineHandler.patch('/insurance/daily-reports/:id/review', authorizeRoles('admin'), (req, res) => {
+  if (!Array.isArray(state.insuranceDailyReports)) state.insuranceDailyReports = [];
+  const doc = state.insuranceDailyReports.find((r) => String(r._id) === String(req.params.id));
+  if (!doc) return fail(res, 'Report not found', 404);
+  doc.status = 'Reviewed';
+  doc.adminReviewNotes = String(req.body?.adminReviewNotes || '').trim().slice(0, 1000);
+  doc.reviewedAt = new Date().toISOString();
+  doc.reviewedBy = req.user?.name || 'Main Admin';
+  return ok(res, 'Daily report marked as Reviewed', doc);
+});
+
 offlineHandler.post('/insurance/leads', (req, res) => {
   const body = req.body || {};
   const customerName = String(body.customerName || '').trim().slice(0, 100);
@@ -4147,6 +4182,14 @@ offlineHandler.post('/service-sup/daily-reports', authorizeRoles('service_sup', 
   state.dailyReports.unshift(created);
   return ok(res, 'Daily report submitted', created, 201);
 });
+offlineHandler.patch('/service-sup/daily-reports/:id/review', authorizeRoles('admin'), (req, res) => {
+  const doc = (state.dailyReports || []).find((r) => String(r._id) === String(req.params.id));
+  if (!doc) return fail(res, 'Daily report not found', 404);
+  doc.status = 'reviewed_by_admin';
+  doc.adminRemarks = String(req.body?.adminRemarks || '').trim().slice(0, 1000);
+  doc.reviewedAt = new Date().toISOString();
+  return ok(res, 'Daily report marked as reviewed', doc);
+});
 offlineHandler.get('/service-sup/revenue-summary', authorizeRoles('service_sup', 'admin'), (req, res) =>
   ok(res, 'Revenue summary fetched', {
     completedRevenue: 5749,
@@ -4479,10 +4522,27 @@ offlineHandler.post(
     });
     return ok(res, 'Test notification dispatched', {
       notification: { ...notif, isRead: false },
-      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+      pushConfigured: isPushConfigured(),
     });
   }
 );
+
+offlineHandler.get('/notifications/push-status', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const diag = await verifyFcmConnection();
+    return ok(res, diag.fcmApiReachable ? 'Firebase push verified' : (diag.error || 'Firebase push check incomplete'), {
+      ...diag,
+      expectedMobileProjectId: 'cccp-3fb18',
+      projectMatchesMobileApps: diag.projectId ? diag.projectId === 'cccp-3fb18' : false,
+      registeredDeviceUsers: null,
+      registeredTokens: null,
+      devicesByRole: [],
+      dbConnected: false,
+    });
+  } catch (err) {
+    return fail(res, err.message || 'Could not verify push status', 500);
+  }
+});
 
 offlineHandler.get(
   '/notifications',
@@ -4507,7 +4567,7 @@ offlineHandler.get(
     return ok(res, 'Notifications fetched', {
       items,
       unreadCount,
-      pushConfigured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()),
+      pushConfigured: isPushConfigured(),
     });
   }
 );

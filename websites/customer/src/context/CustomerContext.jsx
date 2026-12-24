@@ -337,11 +337,14 @@ export function CustomerProvider({ children }) {
             // ignore unsupported Notification constructor
           }
         }
-      } else if (ev === 'notification:updated' && msg?.data?._id) {
-        if (msg.data.dismissed) {
-          setNotifications((prev) => prev.filter((n) => n.id !== msg.data._id));
-        } else if (msg.data.isRead) {
-          setNotifications((prev) => prev.map((n) => (n.id === msg.data._id ? { ...n, read: true } : n)));
+      } else if (ev === 'notification:updated' && msg?.data) {
+        const targetId = msg.data._id || msg.data.notificationId;
+        if (targetId && (msg.data.dismissed || msg.data.action === 'dismiss')) {
+          setNotifications((prev) => prev.filter((n) => n.id !== targetId));
+        } else if (targetId && (msg.data.isRead || msg.data.action === 'read')) {
+          setNotifications((prev) => prev.map((n) => (n.id === targetId ? { ...n, read: true } : n)));
+        } else if (msg.data.action === 'read_all' || msg.data.unreadCount === 0) {
+          setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
         }
       }
       if (EVENT_GROUPS.customerPublic.includes(ev)) {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import {
   Handshake,
   Users,
@@ -425,7 +425,13 @@ export default function PartnerWithUsPage() {
                     checked={form.termsAccepted}
                     onChange={(e) => setForm({ ...form, termsAccepted: e.target.checked })}
                   />
-                  <span>I agree to the CCCP Partner Terms & Conditions and service quality standards.</span>
+                  <span>
+                    I agree to the{' '}
+                    <Link to="/terms#partners" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#171717] underline hover:text-[#E5091B]">
+                      CCCP Partner Terms &amp; Conditions
+                    </Link>{' '}
+                    and service quality standards.
+                  </span>
                 </label>
               </div>
             )}

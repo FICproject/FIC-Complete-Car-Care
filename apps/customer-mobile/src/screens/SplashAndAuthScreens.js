@@ -79,6 +79,7 @@ export function SplashScreen({ onContinue }) {
               }}
             />
           </View>
+          <Text style={styles.copyrightLight}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
         </View>
       </ImageBackground>
     </Animated.View>
@@ -189,6 +190,7 @@ export function LoginScreen({ onLogin, onRegisterPress, onForgotPasswordPress })
             </Text>
           </TouchableOpacity>
         </View>
+        <Text style={styles.copyrightDark}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </SafeAreaView>
 
       <CustomAlertModal
@@ -578,6 +580,7 @@ export function RegisterScreen({ onRegisterSuccess, onLoginPress }) {
             </>
           )}
         </View>
+        <Text style={styles.copyrightDark}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </ScrollView>
       </SafeAreaView>
 
@@ -652,6 +655,7 @@ export function ForgotPasswordScreen({ onSendOtp, onBackToLogin }) {
           <Text style={styles.registerLink}>Back to Login</Text>
         </TouchableOpacity>
       </View>
+      <Text style={styles.copyrightDark}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </SafeAreaView>
 
       <CustomAlertModal
@@ -712,6 +716,7 @@ export function OtpVerificationScreen({ contact, onVerifyOtp, onBackToLogin }) {
           <Text style={styles.registerLink}>Back to Login</Text>
         </TouchableOpacity>
       </View>
+      <Text style={styles.copyrightDark}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </SafeAreaView>
 
       <CustomAlertModal
@@ -811,6 +816,7 @@ export function ResetPasswordScreen({ onResetSuccess, onBackToLogin }) {
           <Text style={styles.registerLink}>Back to Login</Text>
         </TouchableOpacity>
       </View>
+      <Text style={styles.copyrightDark}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </SafeAreaView>
 
       <CustomAlertModal
@@ -874,4 +880,6 @@ const styles = StyleSheet.create({
   detectBtnText: { fontSize: 13, fontWeight: '800', color: '#F97316' },
   backStepBtn: { flex: 1, borderRadius: 24, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white },
   backStepBtnText: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  copyrightLight: { marginTop: 14, fontSize: 10, color: 'rgba(255,255,255,0.82)', textAlign: 'center', fontWeight: '500' },
+  copyrightDark: { marginTop: 16, fontSize: 10, color: COLORS.textSecondary, textAlign: 'center', fontWeight: '500' },
 });

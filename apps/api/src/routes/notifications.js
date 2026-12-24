@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import { verifyJWT, authorizeRoles, ok, fail } from '../middleware/auth.js';
 import { Notification } from '../models/SupportAndAudit.js';
 import { Franchise } from '../models/Franchise.js';
@@ -16,8 +17,10 @@ import {
 } from '../services/notificationService.js';
 import {
   NOTIFICATION_CATEGORIES,
+  dispatchPushToUsers,
   isPushConfigured,
   normalizeNotificationPreferences,
+  verifyFcmConnection,
 } from '../utils/pushService.js';
 
 const getAuthUserId = (user) => String(user?._id || user?.id || '');
@@ -112,10 +115,9 @@ router.get('/', authorizeRoles(...ALL_ROLES), async (req, res) => {
         });
       }
     } else if (role === 'service_sup') {
-      const [qcPending, openSos] = await Promise.all([
-        ServiceBooking.countDocuments({ status: 'qc_pending' }).catch(() => 0),
-        EmergencyBooking.countDocuments({ status: { $in: ['pending', 'open', 'dispatched'] } }).catch(() => 0),
-      ]);
+      const openSos = await EmergencyBooking.countDocuments({
+        status: { $in: ['pending', 'open', 'dispatched'] },
+      }).catch(() => 0);
       if (openSos > 0) {
         liveAlerts.push({
           _id: 'live-svc-sos',
@@ -129,24 +131,6 @@ router.get('/', authorizeRoles(...ALL_ROLES), async (req, res) => {
           targetRole: 'service_sup',
           actionPath: '/service-sup/emergencies',
           mobileScreen: 'emergencies',
-          isRead: false,
-          isSystemLive: true,
-          createdAt: new Date().toISOString(),
-        });
-      }
-      if (qcPending > 0) {
-        liveAlerts.push({
-          _id: 'live-svc-qc',
-          title: `${qcPending} Completed Job${qcPending > 1 ? 's' : ''} Waiting Photo Check`,
-          body: 'Inspect workshop completion photos to approve delivery.',
-          category: 'service',
-          subCategory: 'qc_review',
-          priority: 'high',
-          senderName: 'Quality Queue',
-          senderRole: 'system',
-          targetRole: 'service_sup',
-          actionPath: '/service-sup/qc',
-          mobileScreen: 'qc',
           isRead: false,
           isSystemLive: true,
           createdAt: new Date().toISOString(),
@@ -234,7 +218,12 @@ router.post('/', authorizeRoles('admin', 'service_sup', 'insurance_sup'), async 
       return fail(res, 'Please enter both a short title and a message (at least 3 characters).', 400);
     }
 
-    const allowedTargets = ['admin', 'service_sup', 'insurance_sup', 'all_supervisors', 'all'];
+    const allowedBySender = {
+      admin: ['admin', 'service_sup', 'insurance_sup', 'all_supervisors', 'franchise_owner', 'technician', 'customer', 'all'],
+      service_sup: ['admin', 'service_sup', 'insurance_sup', 'all_supervisors', 'franchise_owner', 'technician', 'all'],
+      insurance_sup: ['admin', 'service_sup', 'insurance_sup', 'all_supervisors', 'all'],
+    };
+    const allowedTargets = allowedBySender[req.user.role] || ['admin'];
     const safeTarget = allowedTargets.includes(targetRole) ? targetRole : 'admin';
     const safePriority = ['low', 'normal', 'high', 'urgent'].includes(priority) ? priority : 'normal';
     const safeCategory = NOTIFICATION_CATEGORIES.includes(category) ? category : 'notice';
@@ -352,6 +341,31 @@ router.delete('/device-token', authorizeRoles(...ALL_ROLES), async (req, res) =>
   }
 });
 
+// GET /api/v1/notifications/push-status — Admin-only live FCM credential & device diagnostics (no secrets)
+router.get('/push-status', authorizeRoles('admin'), async (req, res) => {
+  try {
+    const [diag, deviceAgg] = await Promise.all([
+      verifyFcmConnection(),
+      User.aggregate([
+        { $match: { 'pushTokens.0': { $exists: true } } },
+        { $group: { _id: '$role', users: { $sum: 1 }, tokens: { $sum: { $size: '$pushTokens' } } } },
+      ]).catch(() => []),
+    ]);
+    const totalUsers = deviceAgg.reduce((sum, r) => sum + (r.users || 0), 0);
+    const totalTokens = deviceAgg.reduce((sum, r) => sum + (r.tokens || 0), 0);
+    return ok(res, diag.fcmApiReachable ? 'Firebase push verified' : (diag.error || 'Firebase push check incomplete'), {
+      ...diag,
+      expectedMobileProjectId: 'cccp-3fb18',
+      projectMatchesMobileApps: diag.projectId ? diag.projectId === 'cccp-3fb18' : false,
+      registeredDeviceUsers: totalUsers,
+      registeredTokens: totalTokens,
+      devicesByRole: deviceAgg.map((r) => ({ role: r._id, users: r.users, tokens: r.tokens })),
+    });
+  } catch (err) {
+    return fail(res, err.message || 'Could not verify push status', 500);
+  }
+});
+
 // POST /api/v1/notifications/test-push
 router.post('/test-push', authorizeRoles(...ALL_ROLES), async (req, res) => {
   try {
@@ -371,16 +385,31 @@ router.post('/test-push', authorizeRoles(...ALL_ROLES), async (req, res) => {
       body: 'Real-time and background notifications are connected for your account.',
       mobileScreen: 'Notifications',
       sender: { id: userDoc._id, name: 'FIC Alert Test', role: 'system' },
-      sendPush: true,
+      sendPush: false,
+    });
+
+    const created = result.created[0] || null;
+    const pushResult = await dispatchPushToUsers({
+      users: [userDoc],
+      title: 'Notification Check',
+      body: 'Real-time and background notifications are connected for your account.',
+      category: 'alert',
+      subCategory: 'security',
+      priority: 'high',
+      isCritical: true,
+      mobileScreen: 'Notifications',
+      eventKey: 'TEST_PUSH',
+      notificationId: created ? String(created._id) : '',
     });
 
     return ok(
       res,
       'Test notification dispatched',
       {
-        notification: result.created[0] ? serializeNotification(result.created[0], userDoc._id) : null,
+        notification: created ? serializeNotification(created, userDoc._id) : null,
         pushConfigured: isPushConfigured(),
         registeredDevices: Array.isArray(userDoc?.pushTokens) ? userDoc.pushTokens.length : 0,
+        pushResult,
       },
       201
     );
@@ -411,6 +440,9 @@ router.patch('/:id/read', authorizeRoles(...ALL_ROLES), async (req, res) => {
     if (String(id).startsWith('live-')) {
       return ok(res, 'Notification acknowledged', { _id: id, isRead: true });
     }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return fail(res, 'Invalid notification ID', 400);
+    }
     const doc = await Notification.findById(id);
     if (!doc) return fail(res, 'Notification not found', 404);
     const isOwner = doc.userId && String(doc.userId) === userId;
@@ -426,7 +458,13 @@ router.patch('/:id/read', authorizeRoles(...ALL_ROLES), async (req, res) => {
     }
     await doc.save();
     const unreadCount = await countUnreadForUser(req.user);
-    emitNotificationReadSync(userId, { action: 'read', notificationId: String(doc._id), unreadCount });
+    emitNotificationReadSync(userId, {
+      _id: String(doc._id),
+      notificationId: String(doc._id),
+      action: 'read',
+      isRead: true,
+      unreadCount,
+    });
     return ok(res, 'Notification marked as read', { _id: String(doc._id), isRead: true, unreadCount });
   } catch (err) {
     return fail(res, err.message || 'Failed to mark notification read', 500);
@@ -441,6 +479,9 @@ router.delete('/:id', authorizeRoles(...ALL_ROLES), async (req, res) => {
     if (String(id).startsWith('live-')) {
       return ok(res, 'Notification dismissed', { _id: id, dismissed: true });
     }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return fail(res, 'Invalid notification ID', 400);
+    }
     const doc = await Notification.findById(id);
     if (!doc) return fail(res, 'Notification not found', 404);
     const isOwner = doc.userId && String(doc.userId) === userId;
@@ -450,7 +491,13 @@ router.delete('/:id', authorizeRoles(...ALL_ROLES), async (req, res) => {
     }
     await Notification.findByIdAndUpdate(id, { $addToSet: { dismissedBy: userId } });
     const unreadCount = await countUnreadForUser(req.user);
-    emitNotificationReadSync(userId, { action: 'dismiss', notificationId: String(doc._id), unreadCount });
+    emitNotificationReadSync(userId, {
+      _id: String(doc._id),
+      notificationId: String(doc._id),
+      action: 'dismiss',
+      dismissed: true,
+      unreadCount,
+    });
     return ok(res, 'Notification dismissed', { _id: id, dismissed: true, unreadCount });
   } catch (err) {
     return fail(res, err.message || 'Failed to dismiss notification', 500);

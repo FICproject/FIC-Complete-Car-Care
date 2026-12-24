@@ -18,7 +18,18 @@ api.interceptors.response.use(
   (err) => {
     const status = err.response?.status;
     const message = err.response?.data?.message || err.message || 'Request failed';
-    if (status === 401 || (status === 403 && message.includes('Account inactive or not found'))) {
+    const requestUrl = err.config?.url || '';
+    const isAuthFailure =
+      status === 401 ||
+      (status === 403 && message.includes('Account inactive or not found'));
+    if (isAuthFailure) {
+      const reason = `Session ended (${status}) while calling ${requestUrl || 'API'}: ${message}. Please sign in again.`;
+      console.warn('[API Auth]', reason);
+      try {
+        sessionStorage.setItem('fic_logout_reason', reason);
+      } catch {
+        // ignore storage restrictions
+      }
       localStorage.removeItem('fic_token');
       localStorage.removeItem('fic_user');
       localStorage.removeItem('fic_franchise');

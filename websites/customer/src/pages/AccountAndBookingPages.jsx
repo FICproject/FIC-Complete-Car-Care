@@ -832,7 +832,14 @@ export function RegisterPage() {
                   className="mt-0.5 rounded border-slate-300 text-[#E5091B] focus:ring-[#E5091B]"
                 />
                 <span>
-                  I agree to CCCP&apos;s <span className="font-semibold text-[#171717]">Terms of Service</span> and <span className="font-semibold text-[#171717]">Privacy Policy</span>.
+                  I agree to CCCP&apos;s{' '}
+                  <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#171717] underline hover:text-[#E5091B]">
+                    Terms of Service
+                  </Link>{' '}
+                  and{' '}
+                  <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#171717] underline hover:text-[#E5091B]">
+                    Privacy Policy
+                  </Link>.
                 </span>
               </label>
               {errors.terms && <p className="text-xs text-[#E5091B] mt-1">{errors.terms}</p>}

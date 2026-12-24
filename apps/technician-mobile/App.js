@@ -523,6 +523,11 @@ export default function App() {
           </View>
         </View>
       </Modal>
+      <View style={styles.copyrightFooter}>
+        <Text style={styles.copyrightText}>
+          © Copyright reserved to Forge India Connect Pvt. Ltd.
+        </Text>
+      </View>
     </SafeAreaView>
   );
 }
@@ -531,7 +536,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
   bottomNav: {
     position: 'absolute',
-    bottom: 14,
+    bottom: 28,
     left: 14,
     right: 14,
     backgroundColor: COLORS.white,
@@ -544,6 +549,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     elevation: 10,
+  },
+  copyrightFooter: {
+    paddingVertical: 4,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  copyrightText: {
+    fontSize: 10,
+    color: '#64748B',
+    fontWeight: '500',
+    textAlign: 'center',
   },
   navItem: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
   navItemActive: { backgroundColor: COLORS.primary, paddingHorizontal: 14 },

@@ -300,7 +300,7 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
         (rep.adminActionRequired || '').toLowerCase().includes(q) ||
         (rep.remarks || '').toLowerCase().includes(q)
     );
-  }, [reports, ledgerSearch]);
+  }, [allReports, ledgerSearch]);
 
   const updateKeyMetric = (
     key: 'leadsHandled' | 'policiesIssued' | 'claimsAssisted' | 'totalPremium' | 'totalFicEarnings',
@@ -506,9 +506,9 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
             </div>
           )}
 
-          {/* Row 1: Date + Desk Status */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-            <div className="md:col-span-4">
+          {/* Step 1: Date + Overall Desk Status */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+            <div className="lg:col-span-3">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Report Date
               </label>
@@ -521,7 +521,19 @@ export const DailyReportsView: React.FC<DailyReportsViewProps> = ({
               />
             </div>
 
-            <div className="md:col-span-8">
+            <div className="lg:col-span-3">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Hub / Zone
+              </label>
+              <input
+                type="text"
+                readOnly
+                value={defaultHubZone}
+                className="w-full px-3.5 py-2.5 rounded-lg text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+              />
+            </div>
+
+            <div className="lg:col-span-6">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Overall Desk Status
               </label>

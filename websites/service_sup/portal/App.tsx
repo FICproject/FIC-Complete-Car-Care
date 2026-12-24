@@ -22,7 +22,6 @@ import { DailyReportsView } from './views/DailyReportsView';
 import { DashboardView } from './views/DashboardView';
 import { FranchiseSlaView } from './views/FranchiseSlaView';
 import { ProcurementStoreView } from './views/ProcurementStoreView';
-import { QcPhotoQueueView } from './views/QcPhotoQueueView';
 import { ServiceRevenueView } from './views/ServiceRevenueView';
 import { ServicesListingView } from './views/ServicesListingView';
 import { TechnicianScorecardView } from './views/TechnicianScorecardView';
@@ -44,8 +43,6 @@ function PortalShell() {
         return <ServicesListingView />;
       case 'revenue':
         return <ServiceRevenueView />;
-      case 'qc':
-        return <QcPhotoQueueView />;
       case 'scorecard':
         return <TechnicianScorecardView />;
       case 'store':

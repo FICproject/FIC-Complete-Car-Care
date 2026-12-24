@@ -140,6 +140,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ theme, onLoginSuccess 
           <Text style={[styles.footerNote, { color: theme.textSubtle }]}>
             For password resets, contact your Main Admin. Your last synced queue stays available offline after sign-in.
           </Text>
+          <Text style={[styles.footerNote, { color: theme.textSubtle, marginTop: 10, fontWeight: '600' }]}>
+            © Copyright reserved to Forge India Connect Pvt. Ltd.
+          </Text>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

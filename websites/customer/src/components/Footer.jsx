@@ -64,10 +64,10 @@ export default function Footer() {
         </div>
 
         <div className="mt-10 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
-          <p>© {new Date().getFullYear()} CCCP – Complete Car Care Project. All rights reserved.</p>
+          <p>© Copyright reserved to Forge India Connect Pvt. Ltd.</p>
           <div className="flex items-center gap-6">
-            <Link to="/settings" className="hover:text-white">Privacy Policy</Link>
-            <Link to="/settings" className="hover:text-white">Terms & Conditions</Link>
+            <Link to="/privacy" className="hover:text-white transition-colors">Privacy Policy</Link>
+            <Link to="/terms" className="hover:text-white transition-colors">Terms &amp; Conditions</Link>
           </div>
         </div>
       </div>

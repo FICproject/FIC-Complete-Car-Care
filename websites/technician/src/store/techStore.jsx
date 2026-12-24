@@ -575,16 +575,17 @@ export function TechProvider({ children }) {
     unsubs.push(
       techRealtime.subscribe('notification:updated', (payload) => {
         if (cancelled || !payload) return;
+        const targetId = payload._id || payload.notificationId;
         setState((prev) => {
-          if (payload._id) {
+          if (targetId) {
             return {
               ...prev,
-              notifications: payload.dismissed
-                ? prev.notifications.filter((n) => n.id !== payload._id)
-                : prev.notifications.map((n) => (n.id === payload._id && payload.isRead ? { ...n, read: true } : n)),
+              notifications: payload.dismissed || payload.action === 'dismiss'
+                ? prev.notifications.filter((n) => n.id !== targetId)
+                : prev.notifications.map((n) => (n.id === targetId && (payload.isRead || payload.action === 'read') ? { ...n, read: true } : n)),
             };
           }
-          if (payload.unreadCount === 0) {
+          if (payload.action === 'read_all' || payload.unreadCount === 0) {
             return { ...prev, notifications: prev.notifications.map((n) => ({ ...n, read: true })) };
           }
           return prev;

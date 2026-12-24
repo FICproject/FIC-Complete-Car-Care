@@ -64,6 +64,162 @@ export function isPushConfigured() {
   return Boolean(loadServiceAccount());
 }
 
+/**
+ * Safely verifies FIREBASE_SERVICE_ACCOUNT_JSON format, Google OAuth2 token
+ * minting, and FCM v1 API reachability (validate_only dry run). Never returns secrets.
+ */
+export async function verifyFcmConnection() {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (!raw || !raw.trim()) {
+    return {
+      configured: false,
+      format: 'empty',
+      projectId: null,
+      oauthTokenValid: false,
+      fcmApiReachable: false,
+      error: 'FIREBASE_SERVICE_ACCOUNT_JSON is not set',
+    };
+  }
+  const trimmed = raw.trim();
+  let format = 'unknown';
+  let jsonStr = '';
+  if (/^https?:\/\//i.test(trimmed)) {
+    return {
+      configured: false,
+      format: 'url',
+      projectId: null,
+      oauthTokenValid: false,
+      fcmApiReachable: false,
+      error: 'FIREBASE_SERVICE_ACCOUNT_JSON appears to be a URL instead of a Firebase Service Account JSON key (or base64-encoded JSON). Download the private key JSON from Firebase Console -> Project settings -> Service accounts -> Generate new private key.',
+    };
+  } else if (trimmed.startsWith('{')) {
+    format = 'json';
+    jsonStr = trimmed;
+  } else if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+    format = 'quoted_string';
+    jsonStr = trimmed.slice(1, -1);
+  } else {
+    format = 'base64';
+    try {
+      jsonStr = Buffer.from(trimmed, 'base64').toString('utf8');
+    } catch {
+      return {
+        configured: false,
+        format: 'invalid_base64',
+        projectId: null,
+        oauthTokenValid: false,
+        fcmApiReachable: false,
+        error: 'FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON or base64-encoded JSON',
+      };
+    }
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonStr);
+  } catch (err) {
+    return {
+      configured: false,
+      format,
+      projectId: null,
+      oauthTokenValid: false,
+      fcmApiReachable: false,
+      error: `FIREBASE_SERVICE_ACCOUNT_JSON could not be parsed as JSON (${err?.message || 'syntax error'})`,
+    };
+  }
+  const missingFields = ['project_id', 'client_email', 'private_key'].filter((k) => !parsed?.[k]);
+  if (missingFields.length > 0) {
+    return {
+      configured: false,
+      format,
+      projectId: parsed?.project_id || null,
+      missingFields,
+      oauthTokenValid: false,
+      fcmApiReachable: false,
+      error: `FIREBASE_SERVICE_ACCOUNT_JSON is missing required field(s): ${missingFields.join(', ')}`,
+    };
+  }
+  const serviceAccount = loadServiceAccount();
+  if (!serviceAccount) {
+    return {
+      configured: false,
+      format,
+      projectId: parsed?.project_id || null,
+      oauthTokenValid: false,
+      fcmApiReachable: false,
+      error: 'FIREBASE_SERVICE_ACCOUNT_JSON could not be loaded (check wrapping quotes or formatting)',
+    };
+  }
+  const hasPemMarkers =
+    serviceAccount.private_key.includes('BEGIN PRIVATE KEY') &&
+    serviceAccount.private_key.includes('END PRIVATE KEY');
+  if (!hasPemMarkers) {
+    return {
+      configured: true,
+      format,
+      projectId: serviceAccount.project_id,
+      oauthTokenValid: false,
+      fcmApiReachable: false,
+      error: 'Service account private_key is missing valid PEM markers',
+    };
+  }
+  let accessToken;
+  try {
+    accessToken = await getFcmAccessToken(serviceAccount);
+  } catch (err) {
+    return {
+      configured: true,
+      projectId: serviceAccount.project_id,
+      oauthTokenValid: false,
+      fcmApiReachable: false,
+      error: `Google OAuth2 failed: ${err?.message || 'invalid service account key'}`,
+    };
+  }
+  try {
+    const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}/messages:send`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        validate_only: true,
+        message: {
+          topic: 'fic_health_check_dryrun',
+          notification: { title: 'Health Check', body: 'Dry run' },
+        },
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        configured: true,
+        projectId: serviceAccount.project_id,
+        oauthTokenValid: true,
+        fcmApiReachable: false,
+        fcmHttpStatus: res.status,
+        error: json?.error?.message || `FCM API returned HTTP ${res.status}`,
+      };
+    }
+    return {
+      configured: true,
+      projectId: serviceAccount.project_id,
+      oauthTokenValid: true,
+      fcmApiReachable: true,
+      fcmHttpStatus: res.status,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      projectId: serviceAccount.project_id,
+      oauthTokenValid: true,
+      fcmApiReachable: false,
+      error: `FCM request error: ${err?.message || 'network failure'}`,
+    };
+  }
+}
+
 function base64UrlEncode(input) {
   return Buffer.from(input)
     .toString('base64')
@@ -124,9 +280,6 @@ function resolveChannel(category, priority) {
   if (p === 'urgent' || p === 'high' || c === 'alert' || c === 'emergency') {
     return 'fic_urgent_alerts';
   }
-  if (p === 'low' || c === 'notice') {
-    return 'fic_general';
-  }
   return 'fic_operations';
 }
 
@@ -171,7 +324,6 @@ async function sendSingleFcmMessage({ serviceAccount, accessToken, token, title,
             default_vibrate_timings: true,
             notification_priority: isUrgent ? 'PRIORITY_MAX' : 'PRIORITY_HIGH',
             visibility: 'PUBLIC',
-            click_action: 'OPEN_APP',
           },
         },
         data: stringData,

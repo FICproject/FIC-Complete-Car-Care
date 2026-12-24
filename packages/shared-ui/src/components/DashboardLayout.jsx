@@ -44,6 +44,36 @@ function formatTimeAgo(iso) {
   return `${days}d ago`;
 }
 
+function resolveActionPath(rawPath, role) {
+  const path = String(rawPath || '').trim();
+  if (!path) return '';
+  if (!path.startsWith('/admin-portal')) return path;
+  const sub = path.replace(/^\/admin-portal/, '').replace(/\/+$/, '') || '';
+  if (role === 'service_sup') {
+    if (sub.startsWith('/franchises')) return '/service-sup/onboarding';
+    if (sub.startsWith('/bookings')) return '/service-sup/bookings';
+    if (sub.startsWith('/emergencies')) return '/service-sup/emergencies';
+    if (sub.startsWith('/services')) return '/service-sup/services';
+    if (sub.startsWith('/memberships')) return '/service-sup/memberships';
+    if (sub.startsWith('/store')) return '/service-sup/store';
+    if (sub.startsWith('/reports')) return '/service-sup/reports';
+    return '/service-sup/dashboard';
+  }
+  if (role === 'insurance_sup') {
+    if (sub.startsWith('/insurance')) return '/insurance-sup/leads';
+    if (sub.startsWith('/reports')) return '/insurance-sup/reports';
+    return '/insurance-sup/dashboard';
+  }
+  if (sub.startsWith('/franchises')) return '/admin/onboarding';
+  if (sub.startsWith('/bookings')) return '/admin/supervisor-work';
+  if (sub.startsWith('/insurance')) return '/admin/supervisor-work';
+  if (sub.startsWith('/reports')) return '/admin/supervisor-work';
+  if (sub.startsWith('/services')) return '/admin/catalog';
+  if (sub.startsWith('/memberships')) return '/admin/memberships';
+  if (sub.startsWith('/store')) return '/admin/store';
+  return '/admin/dashboard';
+}
+
 export function DashboardLayout({
   navItems = [],
   title,
@@ -90,13 +120,19 @@ export function DashboardLayout({
         { value: 'all_supervisors', label: 'All Supervisors (Service & Insurance)' },
         { value: 'service_sup', label: 'Service Supervisor Only' },
         { value: 'insurance_sup', label: 'Insurance Supervisor Only' },
+        { value: 'franchise_owner', label: 'All Franchise Owners' },
+        { value: 'technician', label: 'All Technicians' },
+        { value: 'customer', label: 'All Customers' },
+        { value: 'all', label: 'Everyone (All Users)' },
       ];
     }
-    if (['admin', 'service_sup', 'insurance_sup'].includes(user?.role)) {
+    if (user?.role === 'service_sup') {
       return [
         { value: 'admin', label: 'Main Admin' },
         { value: 'insurance_sup', label: 'Insurance Supervisor' },
         { value: 'all_supervisors', label: 'All Supervisors' },
+        { value: 'franchise_owner', label: 'All Franchise Owners' },
+        { value: 'technician', label: 'All Technicians' },
       ];
     }
     return [
@@ -165,16 +201,19 @@ export function DashboardLayout({
       }
     });
     const unsubUpdated = portalRealtime.subscribe('notification:updated', (payload) => {
-      if (payload && payload._id) {
-        if (payload.dismissed) {
-          setNotifications((prev) => prev.filter((n) => n._id !== payload._id));
-        } else if (payload.isRead) {
+      const targetId = payload?._id || payload?.notificationId;
+      if (targetId) {
+        if (payload.dismissed || payload.action === 'dismiss') {
+          setNotifications((prev) => prev.filter((n) => n._id !== targetId));
+        } else if (payload.isRead || payload.action === 'read') {
           setNotifications((prev) =>
-            prev.map((n) => (n._id === payload._id ? { ...n, isRead: true } : n))
+            prev.map((n) => (n._id === targetId ? { ...n, isRead: true } : n))
           );
         } else {
           fetchNotifications();
         }
+      } else if (payload?.action === 'read_all' || payload?.unreadCount === 0) {
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       } else {
         fetchNotifications();
       }
@@ -234,8 +273,9 @@ export function DashboardLayout({
   const handleOpenNotifAction = (item) => {
     handleMarkRead(item._id);
     setNotifOpen(false);
-    if (item.actionPath) {
-      navigate(item.actionPath);
+    const targetPath = resolveActionPath(item.actionPath, user?.role);
+    if (targetPath) {
+      navigate(targetPath);
     }
   };
 
@@ -397,7 +437,7 @@ export function DashboardLayout({
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 mt-2.5 w-[350px] sm:w-[440px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50">
+              <div className="fixed inset-x-3 top-[70px] sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2.5 sm:w-[440px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden z-50">
                 {/* Panel Header */}
                 <div className="px-4 py-3.5 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -845,7 +885,7 @@ export function DashboardLayout({
         )}
 
         {/* Main Workspace Canvas */}
-        <main className="flex-1 min-w-0 px-3 sm:px-5 lg:px-6 py-5 pb-24 lg:pb-8 w-full">
+        <main className="flex-1 min-w-0 px-3 sm:px-5 lg:px-6 py-5 pb-8 w-full">
           {hideSidebar && (
             <button
               type="button"
@@ -874,36 +914,12 @@ export function DashboardLayout({
           )}
 
           {children}
+
+          <footer className="mt-10 pt-4 border-t border-slate-200/80 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+            © Copyright reserved to Forge India Connect Pvt. Ltd.
+          </footer>
         </main>
       </div>
-
-      {/* Mobile Bottom Nav */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-[#0F172A] border-t border-slate-200 dark:border-slate-800 flex items-center justify-around py-2 z-30">
-        {navItems.slice(0, 4).map((item) => {
-          const Icon = item.icon;
-          const active = location.pathname === item.path;
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`flex flex-col items-center gap-0.5 px-2 py-1 text-xs font-medium ${
-                active ? 'text-[#5B52F0] dark:text-indigo-400 font-semibold' : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              <Icon size={18} strokeWidth={1.75} />
-              <span className="truncate max-w-[76px]">{item.label}</span>
-            </Link>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setSidebarOpen(true)}
-          className="flex flex-col items-center gap-0.5 px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400"
-        >
-          <UserCircle size={18} strokeWidth={1.75} />
-          <span>More</span>
-        </button>
-      </nav>
 
       {/* Search Pages Modal */}
       {searchOpen && (

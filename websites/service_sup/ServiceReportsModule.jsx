@@ -27,7 +27,6 @@ const BOTTLENECK_OPTIONS = [
   'Workshop Bay Congestion',
   'Awaiting Customer Estimate',
   'Doorstep Transit Delay',
-  'QC Rework Queue',
   'Technician Shortage',
   'Equipment / Tool Downtime',
 ];
@@ -36,14 +35,14 @@ const SLA_HEALTH_OPTIONS = [
   {
     value: 'on_track',
     label: 'On Track',
-    hint: 'All hubs meeting SLA targets',
+    hint: 'Within SLA targets',
     icon: CheckCircle2,
     activeClass: 'border-emerald-600 bg-emerald-50 text-emerald-900',
     textClass: 'text-emerald-700',
   },
   {
     value: 'attention_needed',
-    label: 'Attention Needed',
+    label: 'Needs Attention',
     hint: 'Minor delays or parts wait',
     icon: AlertTriangle,
     activeClass: 'border-amber-600 bg-amber-50 text-amber-900',
@@ -51,8 +50,8 @@ const SLA_HEALTH_OPTIONS = [
   },
   {
     value: 'critical',
-    label: 'Critical Escalation',
-    hint: 'Immediate Admin action needed',
+    label: 'Critical',
+    hint: 'Immediate Admin help',
     icon: ShieldAlert,
     activeClass: 'border-red-600 bg-red-50 text-red-900',
     textClass: 'text-red-700',
@@ -61,7 +60,6 @@ const SLA_HEALTH_OPTIONS = [
 
 const ESCALATION_CATEGORIES = [
   'SLA Breach / Delay',
-  'QC Quality Rejection',
   'Parts / Procurement Shortage',
   'Customer Complaint',
   'Franchise Compliance',
@@ -87,14 +85,14 @@ function getHealthMeta(health) {
   return SLA_HEALTH_OPTIONS.find((h) => h.value === health) || SLA_HEALTH_OPTIONS[0];
 }
 
-export function ServiceDailyReportModal({
-  open,
-  onClose,
+export function ServiceDailyReportForm({
   onSubmit,
   liveDefaults,
   garages = [],
   overdueList = [],
   initialHandover = '',
+  onSuccess,
+  onCancel,
 }) {
   const [reportDate, setReportDate] = useState(getTodayISO());
   const [shiftSlot, setShiftSlot] = useState(SHIFT_SLOTS[1]);
@@ -102,42 +100,37 @@ export function ServiceDailyReportModal({
   const [slaHealth, setSlaHealth] = useState('on_track');
   const [priorityGarage, setPriorityGarage] = useState('');
   const [bottleneckTags, setBottleneckTags] = useState([]);
-  const [metrics, setMetrics] = useState(liveDefaults);
+  const [metrics, setMetrics] = useState(() => ({ ...liveDefaults }));
+  const [showMoreCounters, setShowMoreCounters] = useState(false);
+  const [showHandover, setShowHandover] = useState(Boolean(initialHandover));
   const [highlights, setHighlights] = useState('');
   const [adminActionRequired, setAdminActionRequired] = useState('');
   const [urgentAdminReview, setUrgentAdminReview] = useState(false);
-  const [nextShiftHandover, setNextShiftHandover] = useState('');
+  const [nextShiftHandover, setNextShiftHandover] = useState(initialHandover || '');
   const [error, setError] = useState('');
+  const [submittedNotice, setSubmittedNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const liveKey = JSON.stringify(liveDefaults || {});
   useEffect(() => {
-    if (!open) return;
-    setReportDate(getTodayISO());
-    setShiftSlot(SHIFT_SLOTS[1]);
-    setHubScope('All Assigned Hubs');
+    setMetrics({ ...liveDefaults });
     const inferredHealth =
-      liveDefaults.delayedCount >= 3
+      (liveDefaults?.delayedCount || 0) >= 3
         ? 'critical'
-        : liveDefaults.delayedCount > 0 || liveDefaults.queriesRaised > 0
+        : (liveDefaults?.delayedCount || 0) > 0 || (liveDefaults?.queriesRaised || 0) > 0
           ? 'attention_needed'
           : 'on_track';
     setSlaHealth(inferredHealth);
     setUrgentAdminReview(inferredHealth === 'critical');
-    setPriorityGarage(overdueList[0]?.franchiseId?.garageName || '');
-    const initialTags = [];
+    if (overdueList[0]?.franchiseId?.garageName) {
+      setPriorityGarage((prev) => prev || overdueList[0].franchiseId.garageName);
+    }
     if (overdueList.some((b) => b.delayReasonCode === 'parts_delay')) {
-      initialTags.push('Parts / Consumables Delay');
+      setBottleneckTags((prev) =>
+        prev.includes('Parts / Consumables Delay') ? prev : [...prev, 'Parts / Consumables Delay']
+      );
     }
-    if (liveDefaults.qcRework > 0) {
-      initialTags.push('QC Rework Queue');
-    }
-    setBottleneckTags(initialTags);
-    setMetrics({ ...liveDefaults });
-    setHighlights('');
-    setAdminActionRequired('');
-    setNextShiftHandover(initialHandover || '');
-    setError('');
-  }, [open]);
+  }, [liveKey]);
 
   const completionRate = useMemo(() => {
     const total = Number(metrics.totalBookings) || 0;
@@ -150,12 +143,10 @@ export function ServiceDailyReportModal({
     (Number(metrics.completedRevenue) || 0) + (Number(metrics.pendingRevenue) || 0);
 
   const isModified = useMemo(() => {
-    return Object.keys(liveDefaults).some(
+    return Object.keys(liveDefaults || {}).some(
       (k) => Number(metrics[k] || 0) !== Number(liveDefaults[k] || 0)
     );
   }, [metrics, liveDefaults]);
-
-  if (!open) return null;
 
   const toggleBottleneck = (tag) => {
     setBottleneckTags((prev) =>
@@ -176,10 +167,11 @@ export function ServiceDailyReportModal({
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     if (!highlights.trim() && !adminActionRequired.trim()) {
-      setError('Please enter operational highlights or bottlenecks/admin action notes before submitting.');
+      setError('Please enter operational highlights or issues / admin action notes before submitting.');
       return;
     }
     setError('');
+    setSubmittedNotice(false);
     setSubmitting(true);
     try {
       const combinedNotes = [
@@ -196,7 +188,11 @@ export function ServiceDailyReportModal({
         slaHealth,
         priorityGarage,
         bottleneckTags,
-        metrics,
+        metrics: {
+          ...metrics,
+          qcApproved: 0,
+          qcRework: 0,
+        },
         pendingBreakdown: overdueList.map((b) => ({
           bookingId: b._id,
           bookingCode: b.bookingCode,
@@ -209,7 +205,10 @@ export function ServiceDailyReportModal({
         nextShiftHandover: nextShiftHandover.trim(),
         supervisorNotes: combinedNotes,
       });
-      onClose();
+      setHighlights('');
+      setAdminActionRequired('');
+      setSubmittedNotice(true);
+      onSuccess?.();
     } catch (err) {
       setError(err?.message || 'Failed to submit report. Please retry.');
     } finally {
@@ -217,215 +216,210 @@ export function ServiceDailyReportModal({
     }
   };
 
+  const coreFields = [
+    { key: 'totalBookings', label: 'Total Bookings', live: liveDefaults.totalBookings },
+    { key: 'completedCount', label: 'Completed Jobs', live: liveDefaults.completedCount },
+    { key: 'pendingCount', label: 'Pending / Active', live: liveDefaults.pendingCount },
+    { key: 'delayedCount', label: 'Overdue / Delayed', live: liveDefaults.delayedCount },
+    { key: 'completedRevenue', label: 'Completed Rev (₹)', live: liveDefaults.completedRevenue, isCurrency: true },
+    { key: 'pendingRevenue', label: 'Pending Rev (₹)', live: liveDefaults.pendingRevenue, isCurrency: true },
+  ];
+
+  const extraFields = [
+    { key: 'queriesRaised', label: 'Open Customer Queries', live: liveDefaults.queriesRaised },
+    { key: 'queriesResolved', label: 'Queries Resolved', live: liveDefaults.queriesResolved },
+    { key: 'procurementVerified', label: 'Procurement Orders', live: liveDefaults.procurementVerified },
+    { key: 'techniciansOnDuty', label: 'Technicians On Duty', live: liveDefaults.techniciansOnDuty },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <form
-        onSubmit={handleFormSubmit}
-        className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
-      >
-        {/* Sticky Header */}
-        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/80 flex items-start justify-between gap-4 shrink-0">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#D97706] uppercase tracking-wider">
-              <FileText size={14} strokeWidth={1.75} />
-              <span>Service Supervisor Daily Submission</span>
-            </div>
-            <h3 className="font-bold text-lg text-[#0F294A] mt-0.5">
-              Submit Daily Work &amp; Revenue Report
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-              Completion Rate: <strong className="text-slate-800">{completionRate}%</strong> ·
-              Pipeline Total: <strong className="text-slate-800">{formatInr(totalPipelineRevenue)}</strong> ·
-              Overdue Attached: <strong className="text-slate-800">{overdueList.length}</strong>
-            </p>
+    <form
+      onSubmit={handleFormSubmit}
+      className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
+    >
+      {/* Clean Header */}
+      <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#D97706]">
+            <FileText size={14} strokeWidth={1.75} />
+            <span>Submit Daily Work &amp; Revenue Report</span>
           </div>
+          <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+            Auto-filled from live queues · Completion Rate{' '}
+            <strong className="text-slate-800">{completionRate}%</strong> · Pipeline{' '}
+            <strong className="text-slate-800">{formatInr(totalPipelineRevenue)}</strong> · Overdue Attached{' '}
+            <strong className="text-slate-800">{overdueList.length}</strong>
+          </p>
+        </div>
+        {isModified && (
           <button
             type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition"
-            aria-label="Close modal"
+            onClick={() => setMetrics({ ...liveDefaults })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
           >
-            <X size={18} strokeWidth={1.75} />
+            <RotateCcw size={13} strokeWidth={1.75} />
+            <span>Reset to Live</span>
           </button>
+        )}
+      </div>
+
+      <div className="p-6 space-y-6">
+        {submittedNotice && (
+          <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
+            <CheckCircle2 size={16} strokeWidth={1.75} className="shrink-0" />
+            <span>Daily report submitted to Main Admin and added to the ledger below.</span>
+          </div>
+        )}
+        {error && (
+          <div className="p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-center gap-2">
+            <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Step 1: Shift Scope */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Report Date
+            </label>
+            <input
+              type="date"
+              required
+              value={reportDate}
+              onChange={(e) => setReportDate(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm font-mono text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Shift Slot
+            </label>
+            <select
+              value={shiftSlot}
+              onChange={(e) => setShiftSlot(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+            >
+              {SHIFT_SLOTS.map((slot) => (
+                <option key={slot} value={slot}>
+                  {slot}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Hub / Zone Covered
+            </label>
+            <select
+              value={hubScope}
+              onChange={(e) => setHubScope(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+            >
+              <option value="All Assigned Hubs">All Assigned Hubs</option>
+              {garages.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+              <option value="Bengaluru Urban Cluster">Bengaluru Urban Cluster</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Priority Garage
+            </label>
+            <select
+              value={priorityGarage}
+              onChange={(e) => setPriorityGarage(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+            >
+              <option value="">None — All Within SLA</option>
+              {garages.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        {/* Scrollable Body */}
-        <div className="overflow-y-auto px-6 py-5 space-y-6 flex-1">
-          {error && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs font-medium flex items-center gap-2">
-              <AlertTriangle size={15} strokeWidth={1.75} className="shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+        {/* Step 2: Overall SLA Health (Full Labels — Zero Truncation) */}
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            Overall SLA Health Status
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {SLA_HEALTH_OPTIONS.map((opt) => {
+              const Icon = opt.icon;
+              const active = slaHealth === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => handleHealthSelect(opt.value)}
+                  className={`px-4 py-2.5 rounded-lg border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
+                    active
+                      ? opt.activeClass
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Icon size={16} strokeWidth={1.75} className="shrink-0" />
+                    <span className="text-sm font-semibold whitespace-nowrap">{opt.label}</span>
+                  </div>
+                  <span className="text-[11px] opacity-80 whitespace-nowrap hidden xl:inline">
+                    {opt.hint}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-          {/* Section 1: Report Scope & Shift Health */}
-          <section className="space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                1. Shift Metadata &amp; Operational Health
-              </h4>
-              <span className="text-[11px] text-slate-400">Required for Main Admin audit log</span>
-            </div>
-
-            <div className="grid sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Report Date
+        {/* Step 3: Core Metrics (6 Clean Editable Inputs + Optional More Counters) */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-slate-700">
+              Verified Service &amp; Revenue Numbers
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowMoreCounters((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F294A] hover:underline cursor-pointer"
+            >
+              <span>{showMoreCounters ? 'Hide Extra Counters' : 'More Counters (Queries, Orders, Techs)'}</span>
+              {showMoreCounters ? (
+                <ChevronUp size={14} strokeWidth={1.75} />
+              ) : (
+                <ChevronDown size={14} strokeWidth={1.75} />
+              )}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {coreFields.map((field) => (
+              <div key={field.key} className="bg-slate-50/80 rounded-lg border border-slate-200 p-3">
+                <label className="block text-[11px] font-semibold text-slate-600">
+                  {field.label}
                 </label>
                 <input
-                  type="date"
-                  required
-                  value={reportDate}
-                  onChange={(e) => setReportDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+                  type="number"
+                  min={0}
+                  value={metrics[field.key] ?? 0}
+                  onChange={(e) => updateMetric(field.key, e.target.value)}
+                  className="w-full mt-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-sm font-mono font-semibold tabular-nums text-slate-900 focus:outline-none focus:border-[#0F294A]"
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Hub / Zone Covered
-                </label>
-                <select
-                  value={hubScope}
-                  onChange={(e) => setHubScope(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
-                >
-                  <option value="All Assigned Hubs">All Assigned Hubs</option>
-                  {garages.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                  <option value="Bengaluru Urban Cluster">Bengaluru Urban Cluster</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Priority Garage Needing Attention
-                </label>
-                <select
-                  value={priorityGarage}
-                  onChange={(e) => setPriorityGarage(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
-                >
-                  <option value="">None — All Garages Within SLA</option>
-                  {garages.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Shift Slot
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {SHIFT_SLOTS.map((slot) => {
-                    const shortLabel = slot.split(' (')[0];
-                    const timePart = slot.match(/\(([^)]+)\)/)?.[1] || '';
-                    const active = shiftSlot === slot;
-                    return (
-                      <button
-                        key={slot}
-                        type="button"
-                        onClick={() => setShiftSlot(slot)}
-                        className={`px-2.5 py-2 rounded-lg border text-left transition cursor-pointer ${
-                          active
-                            ? 'border-[#0F294A] bg-[#0F294A] text-white'
-                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                        }`}
-                      >
-                        <div className="text-xs font-semibold whitespace-nowrap">{shortLabel}</div>
-                        <div
-                          className={`text-[10px] font-mono mt-0.5 ${
-                            active ? 'text-slate-300' : 'text-slate-400'
-                          }`}
-                        >
-                          {timePart}
-                        </div>
-                      </button>
-                    );
-                  })}
+                <div className="text-[10px] text-slate-400 font-mono tabular-nums mt-1">
+                  Live: {field.isCurrency ? formatInr(field.live) : field.live}
                 </div>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Overall SLA Health Status
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {SLA_HEALTH_OPTIONS.map((opt) => {
-                    const Icon = opt.icon;
-                    const active = slaHealth === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => handleHealthSelect(opt.value)}
-                        className={`px-2.5 py-2 rounded-lg border text-left transition cursor-pointer ${
-                          active
-                            ? opt.activeClass
-                            : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap">
-                          <Icon size={13} strokeWidth={1.75} className="shrink-0" />
-                          <span className="truncate">{opt.label.split(' ')[0]}</span>
-                        </div>
-                        <div className="text-[10px] opacity-80 truncate mt-0.5">{opt.hint}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Section 2: Audited Operations & Revenue Metrics */}
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-              <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  2. Verified Service, QC &amp; Revenue Audit
-                </h4>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Pre-filled from live portal queues — adjust any counter if reconciling offline bay logs.
-                </p>
-              </div>
-              {isModified && (
-                <button
-                  type="button"
-                  onClick={() => setMetrics({ ...liveDefaults })}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
-                >
-                  <RotateCcw size={12} strokeWidth={1.75} />
-                  <span>Reset to Live Counts</span>
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
-              {[
-                { key: 'totalBookings', label: 'Total Bookings', live: liveDefaults.totalBookings },
-                { key: 'completedCount', label: 'Completed Jobs', live: liveDefaults.completedCount },
-                { key: 'pendingCount', label: 'Pending / Active', live: liveDefaults.pendingCount },
-                { key: 'delayedCount', label: 'Overdue / SLA Breach', live: liveDefaults.delayedCount },
-                { key: 'qcApproved', label: 'QC Approved', live: liveDefaults.qcApproved },
-                { key: 'qcRework', label: 'QC Reworks', live: liveDefaults.qcRework },
-                { key: 'queriesRaised', label: 'Open Cust. Queries', live: liveDefaults.queriesRaised },
-                { key: 'queriesResolved', label: 'Queries Resolved', live: liveDefaults.queriesResolved },
-                { key: 'procurementVerified', label: 'Procurement Orders', live: liveDefaults.procurementVerified },
-                { key: 'techniciansOnDuty', label: 'Technicians On Duty', live: liveDefaults.techniciansOnDuty },
-                { key: 'completedRevenue', label: 'Completed Revenue (₹)', live: liveDefaults.completedRevenue, isCurrency: true },
-                { key: 'pendingRevenue', label: 'Pending Revenue (₹)', live: liveDefaults.pendingRevenue, isCurrency: true },
-              ].map((field) => (
-                <div key={field.key} className="bg-white rounded-lg border border-slate-200 p-2.5">
-                  <label className="block text-[11px] font-semibold text-slate-600 truncate">
+            ))}
+          </div>
+          {showMoreCounters && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+              {extraFields.map((field) => (
+                <div key={field.key} className="bg-slate-50/60 rounded-lg border border-slate-200 p-3">
+                  <label className="block text-[11px] font-semibold text-slate-600">
                     {field.label}
                   </label>
                   <input
@@ -433,137 +427,123 @@ export function ServiceDailyReportModal({
                     min={0}
                     value={metrics[field.key] ?? 0}
                     onChange={(e) => updateMetric(field.key, e.target.value)}
-                    className="w-full mt-1 px-2 py-1 rounded border border-slate-200 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:outline-none focus:border-[#0F294A]"
+                    className="w-full mt-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-sm font-mono font-semibold tabular-nums text-slate-900 focus:outline-none focus:border-[#0F294A]"
                   />
                   <div className="text-[10px] text-slate-400 font-mono tabular-nums mt-1">
-                    Live: {field.isCurrency ? formatInr(field.live) : field.live}
+                    Live: {field.live}
                   </div>
                 </div>
               ))}
             </div>
-          </section>
-
-          {/* Section 3: Bottleneck Drivers & Overdue Attachment */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                3. Primary Delay Drivers &amp; Bottleneck Tags
-              </h4>
-              <span className="text-[11px] text-slate-400">
-                {bottleneckTags.length} selected
-              </span>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {BOTTLENECK_OPTIONS.map((tag) => {
-                const selected = bottleneckTags.includes(tag);
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => toggleBottleneck(tag)}
-                    className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
-                      selected
-                        ? 'border-[#0F294A] bg-[#0F294A] text-white'
-                        : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                    }`}
-                  >
-                    {tag}
-                  </button>
-                );
-              })}
-            </div>
-
-            {overdueList.length > 0 && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-1.5">
-                <div className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
-                  <Clock size={13} strokeWidth={1.75} />
-                  <span>
-                    Auto-Attaching {overdueList.length} Overdue Booking{overdueList.length > 1 ? 's' : ''} to Report
-                  </span>
-                </div>
-                <div className="divide-y divide-amber-200/60 text-xs text-amber-950">
-                  {overdueList.slice(0, 4).map((b) => (
-                    <div key={b._id} className="py-1 flex flex-wrap justify-between gap-2">
-                      <span className="font-mono font-semibold">{b.bookingCode}</span>
-                      <span className="text-amber-800">
-                        {b.franchiseId?.garageName || 'Hub'} · {(b.delayReasonCode || 'pending_update').replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* Section 4: Structured Operational Narrative */}
-          <section className="space-y-4">
-            <div className="border-b border-slate-100 pb-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                4. Structured Operational Narrative &amp; Handover
-              </h4>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Key Wins &amp; Operational Highlights
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={600}
-                  value={highlights}
-                  onChange={(e) => setHighlights(e.target.value)}
-                  placeholder="e.g., 95% on-time doorstep completion, zero QC rejections at Indiranagar hub, all evening estimates approved..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
-                />
-                <div className="text-[10px] text-slate-400 text-right mt-0.5 tabular-nums">
-                  {highlights.length}/600
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Bottlenecks &amp; Main Admin Action Required
-                </label>
-                <textarea
-                  rows={3}
-                  maxLength={600}
-                  value={adminActionRequired}
-                  onChange={(e) => setAdminActionRequired(e.target.value)}
-                  placeholder="e.g., Need central store restock for 5W-30 oil drums, SLA warning required for Koramangala bay..."
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
-                />
-                <label className="mt-1.5 inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={urgentAdminReview}
-                    onChange={(e) => setUrgentAdminReview(e.target.checked)}
-                    className="rounded border-slate-300 text-red-600 focus:ring-red-500"
-                  />
-                  <span>Flag for Urgent Main Admin Review</span>
-                </label>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Next-Shift Handover Checklist (Optional)
-              </label>
-              <textarea
-                rows={2}
-                maxLength={500}
-                value={nextShiftHandover}
-                onChange={(e) => setNextShiftHandover(e.target.value)}
-                placeholder="Carry-over jobs, pending customer callbacks, or bay readiness notes for the incoming supervisor..."
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
-              />
-            </div>
-          </section>
+          )}
         </div>
 
-        {/* Sticky Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        {/* Step 4: Summary, Admin Action & Delay Drivers */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Key Wins &amp; Operational Highlights
+            </label>
+            <textarea
+              rows={3}
+              maxLength={600}
+              value={highlights}
+              onChange={(e) => setHighlights(e.target.value)}
+              placeholder="e.g., On-time doorstep jobs completed, workshop load balanced, evening estimates cleared..."
+              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+            />
+            <div className="text-[10px] text-slate-400 text-right mt-0.5 tabular-nums">
+              {highlights.length}/600
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Issues &amp; Main Admin Action Required
+            </label>
+            <textarea
+              rows={3}
+              maxLength={600}
+              value={adminActionRequired}
+              onChange={(e) => setAdminActionRequired(e.target.value)}
+              placeholder="e.g., Need restock for oil drums, SLA follow-up needed for delayed garage..."
+              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+            />
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={urgentAdminReview}
+                  onChange={(e) => setUrgentAdminReview(e.target.checked)}
+                  className="rounded border-slate-300 text-red-600 focus:ring-red-500"
+                />
+                <span>Flag for Urgent Admin Review</span>
+              </label>
+              <span className="text-[10px] text-slate-400 tabular-nums">
+                {adminActionRequired.length}/600
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Delay Drivers + Optional Handover */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              Primary Delay Drivers (Optional)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowHandover((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-[#0F294A] cursor-pointer"
+            >
+              <span>{showHandover ? 'Hide Shift Handover' : '+ Add Next-Shift Handover'}</span>
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {BOTTLENECK_OPTIONS.map((tag) => {
+              const selected = bottleneckTags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => toggleBottleneck(tag)}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
+                    selected
+                      ? 'border-[#0F294A] bg-[#0F294A] text-white'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+          {showHandover && (
+            <textarea
+              rows={2}
+              maxLength={500}
+              value={nextShiftHandover}
+              onChange={(e) => setNextShiftHandover(e.target.value)}
+              placeholder="Carry-over jobs, pending customer callbacks, or bay notes for the next shift..."
+              className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F294A]/20 focus:border-[#0F294A]"
+            />
+          )}
+          {overdueList.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-amber-900">
+                <Clock size={13} strokeWidth={1.75} />
+                Auto-attaching {overdueList.length} overdue booking{overdueList.length > 1 ? 's' : ''}:
+              </span>
+              <span className="font-mono text-amber-900">
+                {overdueList.slice(0, 5).map((b) => b.bookingCode).join(', ')}
+                {overdueList.length > 5 ? ` +${overdueList.length - 5} more` : ''}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Submit Footer */}
+        <div className="pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-500">
             Submitting for <strong className="text-slate-800 font-mono">{reportDate}</strong> ·{' '}
             <span>{shiftSlot.split(' (')[0]} Shift</span> ·{' '}
@@ -572,24 +552,61 @@ export function ServiceDailyReportModal({
             </span>
           </div>
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
-            >
-              Cancel
-            </button>
+            {onCancel && (
+              <button
+                type="button"
+                onClick={onCancel}
+                className="px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            )}
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1E3A5F] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+              className="px-5 py-2.5 rounded-lg bg-[#0F294A] hover:bg-[#1E3A5F] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
             >
-              <Send size={14} strokeWidth={1.75} />
+              <Send size={15} strokeWidth={1.75} />
               <span>{submitting ? 'Submitting...' : 'Submit Report to Main Admin'}</span>
             </button>
           </div>
         </div>
-      </form>
+      </div>
+    </form>
+  );
+}
+
+export function ServiceDailyReportModal({
+  open,
+  onClose,
+  onSubmit,
+  liveDefaults,
+  garages = [],
+  overdueList = [],
+  initialHandover = '',
+}) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+      <div className="max-w-5xl w-full max-h-[92vh] overflow-y-auto rounded-2xl shadow-2xl relative">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-3.5 right-4 z-10 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition cursor-pointer"
+          aria-label="Close report form"
+        >
+          <X size={18} strokeWidth={1.75} />
+        </button>
+        <ServiceDailyReportForm
+          onSubmit={onSubmit}
+          liveDefaults={liveDefaults}
+          garages={garages}
+          overdueList={overdueList}
+          initialHandover={initialHandover}
+          onSuccess={onClose}
+          onCancel={onClose}
+        />
+      </div>
     </div>
   );
 }
@@ -627,8 +644,6 @@ export function ServiceDailyReportsLedger({ dailyReports = [], onOpenNewReport }
       'Completed',
       'Pending',
       'Overdue',
-      'QC Approved',
-      'QC Rework',
       'Queries Resolved',
       'Completed Revenue (INR)',
       'Pending Revenue (INR)',
@@ -648,8 +663,6 @@ export function ServiceDailyReportsLedger({ dailyReports = [], onOpenNewReport }
       dr.metrics?.completedCount ?? 0,
       dr.metrics?.pendingCount ?? 0,
       dr.metrics?.delayedCount ?? 0,
-      dr.metrics?.qcApproved ?? dr.metrics?.qcApprovedCount ?? 0,
-      dr.metrics?.qcRework ?? 0,
       dr.metrics?.queriesResolved ?? 0,
       dr.metrics?.completedRevenue ?? 0,
       dr.metrics?.pendingRevenue ?? 0,
@@ -695,13 +708,15 @@ export function ServiceDailyReportsLedger({ dailyReports = [], onOpenNewReport }
                 <span>Export CSV</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={onOpenNewReport}
-              className="px-3.5 py-2 rounded-lg bg-[#D97706] hover:bg-amber-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
-            >
-              + New Daily Report
-            </button>
+            {onOpenNewReport && (
+              <button
+                type="button"
+                onClick={onOpenNewReport}
+                className="px-3.5 py-2 rounded-lg bg-[#D97706] hover:bg-amber-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                + New Daily Report
+              </button>
+            )}
           </div>
         </div>
 
@@ -819,11 +834,10 @@ export function ServiceDailyReportsLedger({ dailyReports = [], onOpenNewReport }
                 {expanded && (
                   <div className="px-5 pb-5 pt-2 bg-slate-50/70 border-t border-slate-100 space-y-4">
                     {/* Metrics Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
                       {[
                         { label: 'Total / Done', value: `${m.totalBookings ?? 0} / ${m.completedCount ?? 0}` },
                         { label: 'Pending / Overdue', value: `${m.pendingCount ?? 0} / ${m.delayedCount ?? 0}` },
-                        { label: 'QC Pass / Rework', value: `${m.qcApproved ?? m.qcApprovedCount ?? 0} / ${m.qcRework ?? 0}` },
                         { label: 'Queries Open / Res.', value: `${m.queriesRaised ?? 0} / ${m.queriesResolved ?? 0}` },
                         { label: 'Procurement / Techs', value: `${m.procurementVerified ?? 0} / ${m.techniciansOnDuty ?? 0}` },
                         { label: 'Completed / Pending ₹', value: `${formatInr(m.completedRevenue)} / ${formatInr(m.pendingRevenue)}` },

@@ -78,7 +78,7 @@ export const LoginScreen: React.FC = () => {
         </div>
 
         <div className="mt-12 pt-6 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
-          <span>FIC Complete Car Care Project</span>
+          <span>© Copyright reserved to Forge India Connect Pvt. Ltd.</span>
           <span>Role: Insurance Supervisor (insurance_sup)</span>
         </div>
       </div>

@@ -1012,15 +1012,6 @@ export const SEED_NOTIFICATIONS: NotificationItem[] = [
     read: false,
   },
   {
-    id: 'nt-03',
-    title: '2 Vehicles Awaiting QC Photo Approval',
-    detail: 'FIC-1045 (Velar) and FIC-1048 (CX-5) uploaded before/after sets.',
-    time: '38m ago',
-    severity: 'warning',
-    targetTab: 'qc',
-    read: false,
-  },
-  {
     id: 'nt-04',
     title: '2 B2B Procurement UTRs Pending Verification',
     detail: 'PO-2026-0891 (₹71,508) & PO-2026-0889 (₹92,984) awaiting dispatch sign-off.',

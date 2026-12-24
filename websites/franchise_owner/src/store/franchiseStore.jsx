@@ -564,22 +564,23 @@ export function FranchiseProvider({ children }) {
     );
     unsubs.push(
       franchiseRealtime.subscribe('notification:updated', (payload) => {
-        if (payload && payload._id) {
+        const targetId = payload?._id || payload?.notificationId;
+        if (targetId) {
           setData((prev) => {
-            const nextList = payload.dismissed
-              ? prev.notifications.filter((n) => n.id !== payload._id)
-              : prev.notifications.map((n) => (n.id === payload._id && payload.isRead ? { ...n, read: true } : n));
+            const nextList = payload.dismissed || payload.action === 'dismiss'
+              ? prev.notifications.filter((n) => n.id !== targetId)
+              : prev.notifications.map((n) => (n.id === targetId && (payload.isRead || payload.action === 'read') ? { ...n, read: true } : n));
             return {
               ...prev,
               notifications: nextList,
               unreadNotifications: typeof payload.unreadCount === 'number' ? payload.unreadCount : nextList.filter((n) => !n.read).length,
             };
           });
-        } else if (typeof payload?.unreadCount === 'number') {
+        } else if (payload?.action === 'read_all' || typeof payload?.unreadCount === 'number') {
           setData((prev) => ({
             ...prev,
-            notifications: payload.unreadCount === 0 ? prev.notifications.map((n) => ({ ...n, read: true })) : prev.notifications,
-            unreadNotifications: payload.unreadCount,
+            notifications: payload.action === 'read_all' || payload.unreadCount === 0 ? prev.notifications.map((n) => ({ ...n, read: true })) : prev.notifications,
+            unreadNotifications: typeof payload.unreadCount === 'number' ? payload.unreadCount : 0,
           }));
         }
       })

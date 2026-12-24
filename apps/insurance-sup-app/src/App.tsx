@@ -3308,6 +3308,17 @@ export default function App() {
         refreshControl={<RefreshControl refreshing={syncing} onRefresh={syncAll} tintColor={theme.brand} />}
       >
         {renderScreen()}
+        <Text
+          style={{
+            marginTop: 18,
+            marginBottom: 8,
+            textAlign: 'center',
+            fontSize: 11,
+            color: theme.textSubtle,
+          }}
+        >
+          © Copyright reserved to Forge India Connect Pvt. Ltd.
+        </Text>
       </ScrollView>
 
       {/* Fixed Bottom Navigation */}

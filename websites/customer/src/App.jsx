@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, Link } from 'react-router-dom';
 import { CustomerProvider, useCustomer } from './context/CustomerContext';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -22,6 +22,7 @@ import EmergencyAssistancePage from './pages/EmergencyAssistancePage';
 import NotificationsPage from './pages/NotificationsPage';
 import TrackServicePage from './pages/TrackServicePage';
 import PartnerWithUsPage from './pages/PartnerWithUsPage';
+import { PrivacyPolicyPage, TermsAndConditionsPage } from './pages/LegalPages';
 import {
   LoginPage,
   RegisterPage,
@@ -80,6 +81,10 @@ function AnimatedRoutes() {
         <Route path="/become-partner" element={<BecomePartnerPage />} />
         <Route path="/franchise-register" element={<FranchiseRegisterPage />} />
         <Route path="/partner-register" element={<FranchiseRegisterPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
+        <Route path="/terms" element={<TermsAndConditionsPage />} />
+        <Route path="/terms-and-conditions" element={<Navigate to="/terms" replace />} />
 
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -122,7 +127,19 @@ function AppShell() {
       <main className="flex-1">
         <AnimatedRoutes />
       </main>
-      {!hideFooter && <Footer />}
+      {!hideFooter ? (
+        <Footer />
+      ) : (
+        <footer className="border-t border-slate-200 bg-white py-3.5 px-4 text-xs text-slate-500">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <span>© Copyright reserved to Forge India Connect Pvt. Ltd.</span>
+            <div className="flex items-center gap-5">
+              <Link to="/privacy" className="hover:text-[#171717] transition-colors">Privacy Policy</Link>
+              <Link to="/terms" className="hover:text-[#171717] transition-colors">Terms &amp; Conditions</Link>
+            </div>
+          </div>
+        </footer>
+      )}
       <AutoHideScrollbar />
     </div>
   );

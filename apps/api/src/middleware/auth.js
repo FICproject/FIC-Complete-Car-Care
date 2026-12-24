@@ -59,29 +59,38 @@ export function fail(res, message, status = 400, data = null) {
 }
 
 export async function verifyJWT(req, res, next) {
-  try {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
-    if (!token) return fail(res, 'Authentication required', 401);
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!token) return fail(res, 'Authentication required', 401);
 
-    const decoded = jwt.verify(token, JWT_SECRET);
-    if (mongoose.connection.readyState !== 1 && decoded.demoUser) {
-      if (typeof offlineStatusResolver === 'function') {
-        const live = offlineStatusResolver({
-          id: decoded.demoUser._id,
-          email: decoded.demoUser.email,
-          phone: decoded.demoUser.phone,
-        });
-        if (!live.isActive || live.accountStatus === 'suspended' || live.accountStatus === 'dismissed') {
-          const msg =
-            live.accountStatus === 'dismissed'
-              ? `Your account has been dismissed and portal access has been revoked.${live.statusReason ? ` Reason: ${live.statusReason}` : ''}`
-              : `Your account is currently suspended.${live.statusReason ? ` Reason: ${live.statusReason}` : ''}`;
-          return fail(res, msg, 403);
+  let decoded;
+  try {
+    decoded = jwt.verify(token, JWT_SECRET);
+  } catch {
+    return fail(res, 'Invalid or expired token', 401);
+  }
+
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      if (decoded.demoUser) {
+        if (typeof offlineStatusResolver === 'function') {
+          const live = offlineStatusResolver({
+            id: decoded.demoUser._id,
+            email: decoded.demoUser.email,
+            phone: decoded.demoUser.phone,
+          });
+          if (!live.isActive || live.accountStatus === 'suspended' || live.accountStatus === 'dismissed') {
+            const msg =
+              live.accountStatus === 'dismissed'
+                ? `Your account has been dismissed and portal access has been revoked.${live.statusReason ? ` Reason: ${live.statusReason}` : ''}`
+                : `Your account is currently suspended.${live.statusReason ? ` Reason: ${live.statusReason}` : ''}`;
+            return fail(res, msg, 403);
+          }
         }
+        req.user = decoded.demoUser;
+        return next();
       }
-      req.user = decoded.demoUser;
-      return next();
+      return fail(res, 'Database temporarily unavailable. Please retry in a moment.', 503);
     }
 
     const userPromise = User.findById(decoded.userId).select('-passwordHash -pushTokens -__v').lean();
@@ -120,7 +129,8 @@ export async function verifyJWT(req, res, next) {
     req.user = user;
     next();
   } catch (err) {
-    return fail(res, 'Invalid or expired token', 401);
+    console.warn('[Auth] Database lookup error during token check:', err?.message || err);
+    return fail(res, 'Database temporarily unavailable. Please retry in a moment.', 503);
   }
 }
 

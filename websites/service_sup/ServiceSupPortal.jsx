@@ -4,7 +4,6 @@ import {
   LayoutDashboard,
   Clock,
   IndianRupee,
-  Camera,
   BarChart3,
   FileText,
   AlertTriangle,
@@ -32,7 +31,7 @@ import { api, DashboardLayout, StatusBadge, UserProfilePanel, portalRealtime } f
 import { MembershipAdminPanel } from '../admin/src/pages/MembershipAdminPanel.jsx';
 import { ServicesListingView } from './ServicesListingView';
 import {
-  ServiceDailyReportModal,
+  ServiceDailyReportForm,
   ServiceDailyReportsLedger,
   ServiceEscalationModal,
 } from './ServiceReportsModule';
@@ -44,7 +43,6 @@ const NAV_BASE = [
   { label: 'Roadside Help', path: '/service-sup/emergencies', icon: AlertTriangle, section: 'Daily Work', badgeKey: 'emergencies', badgeTone: 'danger' },
   { label: 'Customer Help', path: '/service-sup/queries', icon: MessageSquare, section: 'Daily Work', badgeKey: 'queries', badgeTone: 'warning' },
   { label: 'Service Center', path: '/service-sup/service-centers', icon: Building2, section: 'Quality & Garages' },
-  { label: 'Photo Check', path: '/service-sup/qc', icon: Camera, section: 'Quality & Garages', badgeKey: 'qc', badgeTone: 'warning' },
   { label: 'Garage Speed', path: '/service-sup/franchises', icon: Building2, section: 'Quality & Garages' },
   { label: 'Tech Ratings', path: '/service-sup/scorecard', icon: BarChart3, section: 'Quality & Garages' },
   { label: 'Service List', path: '/service-sup/services', icon: Wrench, section: 'Quality & Garages' },
@@ -55,12 +53,11 @@ const NAV_BASE = [
 ];
 
 const PAGE_SUBTITLES = {
-  '/service-sup': 'Monitor live garage work, delayed bookings, roadside help calls, and photo checks.',
-  '/service-sup/dashboard': 'Monitor live garage work, delayed bookings, roadside help calls, and photo checks.',
+  '/service-sup': 'Monitor live garage work, delayed bookings, and roadside help calls.',
+  '/service-sup/dashboard': 'Monitor live garage work, delayed bookings, and roadside help calls.',
   '/service-sup/bookings': 'Track garage visits, doorstep services, delays, and customer approvals.',
   '/service-sup/emergencies': 'Respond to live roadside breakdown calls and send nearby help.',
   '/service-sup/queries': 'Answer customer questions and resolve delivery issues quickly.',
-  '/service-sup/qc': 'Check completed service photos and approve or request fixes.',
   '/service-sup/franchises': 'Review partner garage speed, completed jobs, and on-time performance.',
   '/service-sup/scorecard': 'Check technician job completion, quality ratings, and rework count.',
   '/service-sup/services': 'View active car service packages, times, and standard prices.',
@@ -106,23 +103,14 @@ export function ServiceSupPortal() {
   const [modeFilter, setModeFilter] = useState('all');
   const [bookingSubTab, setBookingSubTab] = useState('list');
   const [bookingSearch, setBookingSearch] = useState('');
-  const [qcFilter, setQcFilter] = useState('qc_pending');
   const [reportTab, setReportTab] = useState('daily');
   const [handoverNote, setHandoverNote] = useState('');
   const [handoverSaved, setHandoverSaved] = useState(false);
 
   const [delayDrawer, setDelayDrawer] = useState(null);
   const [delayForm, setDelayForm] = useState({ delayReasonCode: 'parts_delay', delayRemarks: '', revisedEta: '', supervisorReply: '', resolveQuery: true });
-  const [showDailyModal, setShowDailyModal] = useState(false);
 
   const [remarks, setRemarks] = useState({});
-  const [checklist, setChecklist] = useState({
-    exteriorWash: true,
-    interiorVac: true,
-    glassMirrors: true,
-    tyresWheels: true,
-    zeroScratches: true,
-  });
   const [reportModal, setReportModal] = useState(null);
   const [orders, setOrders] = useState([]);
   const [products, setProducts] = useState([]);
@@ -132,7 +120,6 @@ export function ServiceSupPortal() {
   const [productSearch, setProductSearch] = useState('');
   const [productDrawer, setProductDrawer] = useState(null);
   const [storeDetailProduct, setStoreDetailProduct] = useState(null);
-  const [photoLightbox, setPhotoLightbox] = useState(null);
   const [msg, setMsg] = useState('');
 
   const loadData = async () => {
@@ -259,7 +246,6 @@ export function ServiceSupPortal() {
   const completedJobs = bookings.filter((b) => ['completed', 'delivered'].includes(b.status));
   const pendingJobs = bookings.filter((b) => !['completed', 'delivered', 'cancelled'].includes(b.status));
   const overdueList = bookings.filter(isOverdue);
-  const qcQueue = bookings.filter((b) => b.status === 'qc_pending');
   const reworkJobs = bookings.filter((b) => b.status === 'rework_required');
   const openQueries = bookings.filter((b) => b.customerQuery?.hasOpenQuery);
   const activeEmergencies = emergencies.filter((e) => !['Completed', 'Rejected', 'resolved', 'cancelled'].includes(e.status));
@@ -270,13 +256,12 @@ export function ServiceSupPortal() {
       pendingGarages: franchises.filter((f) => f.kycStatus === 'pending').length,
       emergencies: activeEmergencies.length,
       queries: openQueries.length,
-      qc: qcQueue.length,
     };
     return NAV_BASE.map((item) => ({
       ...item,
       badge: item.badgeKey ? counts[item.badgeKey] : 0,
     }));
-  }, [overdueList.length, activeEmergencies.length, openQueries.length, qcQueue.length]);
+  }, [overdueList.length, activeEmergencies.length, openQueries.length, franchises]);
 
   const handleSaveDelay = async (e) => {
     e.preventDefault();
@@ -289,20 +274,6 @@ export function ServiceSupPortal() {
   const handleSubmitDailyReport = async (payload) => {
     await api.post('/service-sup/daily-reports', payload);
     notify('Daily Work & Revenue Report submitted to Main Admin.');
-    loadData();
-  };
-
-  const handleQcDecision = async (bookingId, decision) => {
-    const r = remarks[bookingId] || '';
-    if (decision === 'reject' && !r.trim()) {
-      notify('Remarks are required when rejecting a job for rework.');
-      return;
-    }
-    await api.patch(`/bookings/${bookingId}/qc-review`, {
-      decision,
-      serviceSupRemarks: r || 'QC Approved',
-    });
-    notify(`Booking QC ${decision === 'approve' ? 'Approved' : 'Rejected for Rework'}.`);
     loadData();
   };
 
@@ -329,13 +300,6 @@ export function ServiceSupPortal() {
     return true;
   });
 
-  const filteredQc = bookings.filter((b) => {
-    if (qcFilter === 'all') return ['qc_pending', 'rework_required', 'qc_rejected', 'qc_approved', 'completed', 'delivered'].includes(b.status);
-    if (qcFilter === 'completed') return ['qc_approved', 'completed', 'delivered'].includes(b.status);
-    if (qcFilter === 'rework_required') return ['rework_required', 'qc_rejected'].includes(b.status);
-    return b.status === qcFilter;
-  });
-
   const pageTitle = path === '/service-sup/profile' ? 'My Profile' : NAV_BASE.find((n) => n.path === path)?.label || 'Dashboard';
   const pageSubtitle = PAGE_SUBTITLES[path] || PAGE_SUBTITLES['/service-sup/dashboard'];
 
@@ -356,7 +320,18 @@ export function ServiceSupPortal() {
           </button>
           <button
             type="button"
-            onClick={() => setShowDailyModal(true)}
+            onClick={() => {
+              setReportTab('daily');
+              if (path === '/service-sup/reports') {
+                const el = document.getElementById('daily-report-form');
+                el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              } else {
+                navigate('/service-sup/reports');
+                setTimeout(() => {
+                  document.getElementById('daily-report-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 150);
+              }
+            }}
             className="h-9 px-4 rounded-xl bg-gradient-to-r from-[#5B52F0] to-[#6E3FF3] hover:from-[#4F46E5] hover:to-[#5B21B6] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer transition-all"
           >
             <Send size={13} strokeWidth={1.75} />
@@ -370,10 +345,10 @@ export function ServiceSupPortal() {
       {/* 1. DASHBOARD */}
       {(path === '/service-sup/dashboard' || path === '/service-sup') && (
         <div className="space-y-6">
-          {/* Workflow-Colored 4-Column Service Operations Metric Cards */}
+          {/* Workflow-Colored 3-Column Service Operations Metric Cards */}
           <section
             aria-label="Service Operations Overview"
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-4"
           >
             <button
               type="button"
@@ -423,30 +398,6 @@ export function ServiceSupPortal() {
               </div>
               <div className="mt-1.5 text-xs font-medium text-emerald-900/75 dark:text-emerald-200/80 tabular-nums truncate">
                 Pending: {formatInr(revSummary.pendingRevenue)}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('/service-sup/qc')}
-              className="rounded-xl p-5 text-left bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 hover:border-amber-400 dark:hover:border-amber-600 transition-colors cursor-pointer group"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-amber-900 dark:text-amber-300">
-                  Photo Check Queue
-                </span>
-                <span className="w-9 h-9 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
-                  <Camera size={17} strokeWidth={1.75} />
-                </span>
-              </div>
-              <div className="mt-3 flex items-baseline justify-between gap-2">
-                <span className="font-sans text-2xl font-extrabold tabular-nums text-slate-950 dark:text-white">
-                  {qcQueue.length}
-                </span>
-                <ArrowUpRight size={15} strokeWidth={1.75} className="text-amber-500 group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors" />
-              </div>
-              <div className="mt-1.5 text-xs font-medium text-amber-900/75 dark:text-amber-200/80 tabular-nums truncate">
-                {reworkJobs.length} marked for rework
               </div>
             </button>
 
@@ -566,13 +517,13 @@ export function ServiceSupPortal() {
               )}
             </div>
 
-            {/* Right Triage Rail: Roadside Emergencies, QC & Queries */}
+            {/* Right Triage Rail: Roadside Emergencies & Queries */}
             <div className="lg:col-span-4 space-y-4">
               <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
                 <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-slate-900">Immediate Triage</h3>
                   <span className="font-sans text-xs text-slate-500 tabular-nums">
-                    {activeEmergencies.length + qcQueue.length + openQueries.length} open
+                    {activeEmergencies.length + openQueries.length} open
                   </span>
                 </div>
                 <div className="divide-y divide-slate-100">
@@ -587,20 +538,6 @@ export function ServiceSupPortal() {
                     </div>
                     <span className={`font-sans text-sm font-bold tabular-nums ${activeEmergencies.length > 0 ? 'text-red-600' : 'text-slate-400'}`}>
                       {activeEmergencies.length}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => navigate('/service-sup/qc')}
-                    className="w-full px-4 py-3.5 text-left hover:bg-slate-50/80 transition-colors flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <div>
-                      <div className="text-xs font-semibold text-slate-900">QC Photo Verification</div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">Awaiting quality sign-off</div>
-                    </div>
-                    <span className={`font-sans text-sm font-bold tabular-nums ${qcQueue.length > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
-                      {qcQueue.length}
                     </span>
                   </button>
 
@@ -630,7 +567,7 @@ export function ServiceSupPortal() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setShowDailyModal(true)}
+                  onClick={() => { setReportTab('daily'); navigate('/service-sup/reports'); }}
                   className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#0B2545] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Send size={13} strokeWidth={1.75} />
@@ -1100,135 +1037,6 @@ export function ServiceSupPortal() {
               </tbody>
             </table>
           </div>
-        </div>
-      )}
-
-      {/* 4. QC PHOTO QUEUE */}
-      {path === '/service-sup/qc' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {[
-              { id: 'qc_pending', label: 'Waiting for Review' },
-              { id: 'rework_required', label: 'Rework Required' },
-              { id: 'completed', label: 'Approved' },
-              { id: 'all', label: 'All QC Jobs' },
-            ].map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setQcFilter(f.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border ${
-                  qcFilter === f.id ? 'bg-[#0F294A] text-white border-[#0F294A]' : 'bg-white text-slate-600 border-slate-200'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          {filteredQc.length === 0 ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-              No jobs in this QC filter.
-            </div>
-          ) : (
-            filteredQc.map((b, idx) => (
-              <div key={b._id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-sans text-xs font-extrabold text-black tabular-nums mr-2">{idx + 1}.</span>
-                    <span className="font-bold text-sm">{b.bookingCode} • {b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || '—'}</span>
-                    <span className="text-xs text-slate-500 ml-2">Tech: {b.assignedTechId?.name || b.technicianId?.name || 'Technician'} • {b.franchiseId?.garageName || 'Workshop'}</span>
-                    {b.qcNotes && <p className="text-xs text-slate-600 mt-1">Tech QC Notes: {b.qcNotes}</p>}
-                  </div>
-                  <StatusBadge status={b.status} />
-                </div>
-
-                <div className="grid md:grid-cols-3 gap-4">
-                  <div className="border border-slate-200 rounded-lg p-2 bg-slate-50">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-slate-600">BEFORE PHOTO</span>
-                      <span className="text-[10px] font-semibold text-slate-500 inline-flex items-center gap-1"><Eye size={11} strokeWidth={1.75} /> Click to expand</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPhotoLightbox({
-                          title: `Before Service Photo — ${b.bookingCode}`,
-                          subtitle: `${b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || ''} · ${b.franchiseId?.garageName || 'Workshop'}`,
-                          url: b.beforePhotoUrl || 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=1200&q=85',
-                        })
-                      }
-                      className="w-full block overflow-hidden rounded cursor-zoom-in group focus:outline-none"
-                    >
-                      <img src={b.beforePhotoUrl || 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=600&q=80'} alt="Before" className="w-full h-40 object-cover rounded group-hover:scale-[1.02] transition-transform duration-200" />
-                    </button>
-                  </div>
-                  <div className="border border-slate-200 rounded-lg p-2 bg-slate-50">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-slate-600">AFTER PHOTO</span>
-                      <span className="text-[10px] font-semibold text-slate-500 inline-flex items-center gap-1"><Eye size={11} strokeWidth={1.75} /> Click to expand</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPhotoLightbox({
-                          title: `After Service Photo — ${b.bookingCode}`,
-                          subtitle: `${b.vehicleSnapshot?.registrationNumber || b.vehicleId?.regNumber || ''} · ${b.franchiseId?.garageName || 'Workshop'}`,
-                          url: b.afterPhotoUrl || 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=1200&q=85',
-                        })
-                      }
-                      className="w-full block overflow-hidden rounded cursor-zoom-in group focus:outline-none"
-                    >
-                      <img src={b.afterPhotoUrl || 'https://images.unsplash.com/photo-1601362840469-51e4d8d58785?w=600&q=80'} alt="After" className="w-full h-40 object-cover rounded group-hover:scale-[1.02] transition-transform duration-200" />
-                    </button>
-                  </div>
-                  <div className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-2">
-                    <div className="text-xs font-bold text-slate-700">5-POINT QUALITY CHECKLIST</div>
-                    {Object.entries({
-                      exteriorWash: 'Exterior Wash & Finish',
-                      interiorVac: 'Interior Vacuuming & Trim',
-                      glassMirrors: 'Glass & Mirrors Streak-Free',
-                      tyresWheels: 'Tyres & Wheels',
-                      zeroScratches: 'Zero New Scratches',
-                    }).map(([key, label]) => (
-                      <label key={key} className="flex items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={checklist[key]}
-                          onChange={(e) => setChecklist({ ...checklist, [key]: e.target.checked })}
-                        />
-                        <span>{label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                {b.status === 'qc_pending' && (
-                  <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-                    <input
-                      value={remarks[b._id] || ''}
-                      onChange={(e) => setRemarks({ ...remarks, [b._id]: e.target.value })}
-                      placeholder="Supervisor remarks (required if rejecting)"
-                      className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                    />
-                    <button
-                      onClick={() => handleQcDecision(b._id, 'reject')}
-                      className="px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <XCircle size={15} strokeWidth={1.75} />
-                      <span>Reject & Request Rework</span>
-                    </button>
-                    <button
-                      onClick={() => handleQcDecision(b._id, 'approve')}
-                      className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <CheckCircle2 size={15} strokeWidth={1.75} />
-                      <span>Approve Quality</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
         </div>
       )}
 
@@ -2249,10 +2057,31 @@ export function ServiceSupPortal() {
               {handoverSaved && <p className="text-xs font-semibold text-emerald-700">Shift handover note saved.</p>}
             </div>
           ) : reportTab === 'daily' ? (
-            <ServiceDailyReportsLedger
-              dailyReports={dailyReports}
-              onOpenNewReport={() => setShowDailyModal(true)}
-            />
+            <div className="space-y-6">
+              <div id="daily-report-form" className="scroll-mt-24">
+                <ServiceDailyReportForm
+                onSubmit={handleSubmitDailyReport}
+                garages={Array.from(
+                  new Set(bookings.map((b) => b.franchiseId?.garageName).filter(Boolean))
+                )}
+                overdueList={overdueList}
+                initialHandover={handoverNote}
+                liveDefaults={{
+                  totalBookings: bookings.length,
+                  completedCount: completedJobs.length,
+                  pendingCount: pendingJobs.length,
+                  delayedCount: overdueList.length,
+                  queriesRaised: openQueries.length,
+                  queriesResolved: bookings.filter((b) => b.customerQuery?.resolvedAt).length,
+                  procurementVerified: orders.length,
+                  techniciansOnDuty: techs.filter((t) => t.isOnDuty !== false).length,
+                  completedRevenue: revSummary.completedRevenue || 0,
+                  pendingRevenue: revSummary.pendingRevenue || 0,
+                }}
+              />
+              </div>
+              <ServiceDailyReportsLedger dailyReports={dailyReports} />
+            </div>
           ) : (
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
               <h2 className="font-bold text-base text-slate-900">Escalations Reported to Main Admin</h2>
@@ -2329,84 +2158,12 @@ export function ServiceSupPortal() {
       {/* 7. MY PROFILE */}
       {path === '/service-sup/profile' && <UserProfilePanel />}
 
-      {/* DAILY REPORT MODAL */}
-      <ServiceDailyReportModal
-        open={showDailyModal}
-        onClose={() => setShowDailyModal(false)}
-        onSubmit={handleSubmitDailyReport}
-        garages={Array.from(
-          new Set(bookings.map((b) => b.franchiseId?.garageName).filter(Boolean))
-        )}
-        overdueList={overdueList}
-        initialHandover={handoverNote}
-        liveDefaults={{
-          totalBookings: bookings.length,
-          completedCount: completedJobs.length,
-          pendingCount: pendingJobs.length,
-          delayedCount: overdueList.length,
-          queriesRaised: openQueries.length,
-          queriesResolved: bookings.filter((b) => b.customerQuery?.resolvedAt).length,
-          qcApproved: completedJobs.length,
-          qcRework: reworkJobs.length,
-          procurementVerified: orders.length,
-          techniciansOnDuty: techs.filter((t) => t.isOnDuty !== false).length,
-          completedRevenue: revSummary.completedRevenue || 0,
-          pendingRevenue: revSummary.pendingRevenue || 0,
-        }}
-      />
-
       {/* REPORT TO ADMIN MODAL */}
       <ServiceEscalationModal
         target={reportModal}
         onClose={() => setReportModal(null)}
         onSubmit={handleSubmitReport}
       />
-
-      {/* IN-PAGE IMAGE LIGHTBOX OVERLAY */}
-      {photoLightbox && (
-        <div
-          className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setPhotoLightbox(null)}
-        >
-          <div
-            className="bg-white w-full max-w-4xl max-h-[92vh] rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-white truncate">{photoLightbox.title}</h3>
-                {photoLightbox.subtitle && (
-                  <p className="text-[11px] text-slate-300 truncate mt-0.5">{photoLightbox.subtitle}</p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setPhotoLightbox(null)}
-                aria-label="Close image preview"
-                className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition shrink-0"
-              >
-                <X size={18} strokeWidth={1.75} />
-              </button>
-            </div>
-            <div className="p-5 bg-slate-950 flex items-center justify-center overflow-auto max-h-[75vh]">
-              <img
-                src={photoLightbox.url}
-                alt={photoLightbox.title}
-                className="max-w-full max-h-[70vh] object-contain rounded-lg"
-              />
-            </div>
-            <div className="px-6 py-3 bg-white border-t border-slate-200 flex items-center justify-end shrink-0">
-              <button
-                type="button"
-                onClick={() => setPhotoLightbox(null)}
-                className="px-4 py-2 rounded-lg bg-[#0F294A] hover:bg-slate-800 text-white text-xs font-semibold transition"
-              >
-                Close Preview
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </DashboardLayout>
   );
 }

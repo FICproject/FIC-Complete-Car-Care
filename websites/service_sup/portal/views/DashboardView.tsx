@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  Camera,
   CheckCircle2,
   Clock,
   Eye,
@@ -13,7 +12,7 @@ import { REVENUE_TREND_7D } from '../data/seedData';
 import { DELAY_REASONS } from '../types/portal';
 import { formatINR, formatSlaVariance, getBookingStatusMeta } from '../utils/format';
 
-type TriageTab = 'overdue' | 'qc' | 'active';
+type TriageTab = 'overdue' | 'active';
 
 export function DashboardView() {
   const {
@@ -36,9 +35,6 @@ export function DashboardView() {
     const active = bookings.filter((b) => b.status !== 'completed');
     if (triageTab === 'overdue') {
       return active.filter((b) => b.status === 'overdue');
-    }
-    if (triageTab === 'qc') {
-      return active.filter((b) => b.status === 'qc_pending' || b.status === 'qc_rework');
     }
     return active.sort((a, b) => a.slaVarianceMins - b.slaVarianceMins);
   }, [bookings, triageTab]);
@@ -86,10 +82,10 @@ export function DashboardView() {
         </div>
       </div>
 
-      {/* 4-Column Flat KPI Grid (Single Elevation, Hairline Borders) */}
+      {/* 3-Column Flat KPI Grid (Single Elevation, Hairline Borders) */}
       <section
         aria-label="Key Operational Metrics"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-3"
       >
         <button
           onClick={() => setActiveTab('bookings')}
@@ -156,28 +152,6 @@ export function DashboardView() {
             </span>
           </div>
         </button>
-
-        <button
-          onClick={() => setActiveTab('qc')}
-          className="group rounded-xl border border-slate-200 bg-white p-5 text-left transition-colors hover:border-slate-300"
-        >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-            <span>Awaiting QC &amp; Rework</span>
-            <ArrowRight className="h-3.5 w-3.5 text-slate-300 group-hover:text-[#0B2545] transition-colors" strokeWidth={1.75} />
-          </div>
-          <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="font-mono text-3xl font-bold tracking-tight text-[#0B2545] tabular-nums">
-              {metrics.qcPendingCount}
-            </span>
-            <span className="text-xs font-medium text-slate-500">in photo queue</span>
-          </div>
-          <div className="mt-2 text-xs text-slate-500">
-            Rework in progress:{' '}
-            <span className="font-mono font-semibold text-[#D97706] tabular-nums">
-              {metrics.qcReworkCount}
-            </span>
-          </div>
-        </button>
       </section>
 
       {/* Main 12-Column Operational Workspace */}
@@ -205,16 +179,6 @@ export function DashboardView() {
                 }`}
               >
                 Overdue ({metrics.overdueCount})
-              </button>
-              <button
-                onClick={() => setTriageTab('qc')}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  triageTab === 'qc'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                QC Queue ({metrics.qcPendingCount + metrics.qcReworkCount})
               </button>
               <button
                 onClick={() => setTriageTab('active')}
@@ -326,22 +290,12 @@ export function DashboardView() {
                         Inspect
                       </button>
 
-                      {b.status === 'qc_pending' ? (
-                        <button
-                          onClick={() => setActiveTab('qc')}
-                          className="flex h-8 items-center gap-1.5 rounded-lg bg-[#0B2545] px-3 text-xs font-semibold text-white hover:bg-[#0F294A] whitespace-nowrap"
-                        >
-                          <Camera className="h-3.5 w-3.5" strokeWidth={1.75} />
-                          Review QC
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => openDelayModal(b.id)}
-                          className="flex h-8 items-center gap-1.5 rounded-lg bg-[#0B2545] px-3 text-xs font-semibold text-white hover:bg-[#0F294A] whitespace-nowrap"
-                        >
-                          Log Delay
-                        </button>
-                      )}
+                      <button
+                        onClick={() => openDelayModal(b.id)}
+                        className="flex h-8 items-center gap-1.5 rounded-lg bg-[#0B2545] px-3 text-xs font-semibold text-white hover:bg-[#0F294A] whitespace-nowrap"
+                      >
+                        Log Delay
+                      </button>
 
                       <button
                         onClick={() =>

@@ -47,6 +47,7 @@ export function FranchiseSplashScreen({ onContinue }) {
         <View style={{ width: 160, height: 7, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.35)', overflow: 'hidden' }}>
           <Animated.View style={{ height: '100%', backgroundColor: '#E5091B', borderRadius: 999, width: widthInterpolate }} />
         </View>
+        <Text style={styles.copyrightLight}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </ImageBackground>
     </Animated.View>
   );
@@ -131,6 +132,7 @@ export function FranchiseLoginScreen({ onLogin, onRegisterPress }) {
             </Text>
           </TouchableOpacity>
         </View>
+        <Text style={styles.copyrightLight}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </ScrollView>
       </SafeAreaView>
     </ImageBackground>
@@ -216,6 +218,7 @@ export function FranchiseRegisterScreen({ onRegisterSuccess, onBackToLogin }) {
             <Text style={styles.linkAccent}>Back to Sign In</Text>
           </TouchableOpacity>
         </View>
+        <Text style={styles.copyrightLight}>© Copyright reserved to Forge India Connect Pvt. Ltd.</Text>
       </ScrollView>
       </SafeAreaView>
     </ImageBackground>
@@ -248,4 +251,5 @@ const styles = StyleSheet.create({
   linkLabel: { fontSize: 12, color: COLORS.textSecondary },
   linkAccent: { color: COLORS.primary, fontWeight: '700' },
   backRow: { marginTop: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  copyrightLight: { marginTop: 16, fontSize: 10, color: 'rgba(255,255,255,0.85)', textAlign: 'center', fontWeight: '500' },
 });

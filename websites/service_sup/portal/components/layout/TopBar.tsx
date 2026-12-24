@@ -19,7 +19,6 @@ const TAB_TITLES: Record<NavTabId, string> = {
   franchises: 'Franchise SLA',
   services: 'Services Listing',
   revenue: 'Service Revenue',
-  qc: 'QC Photo Queue',
   scorecard: 'Technician Scorecard',
   store: 'Procurement Store',
   reports: 'Daily Reports & Escalations',

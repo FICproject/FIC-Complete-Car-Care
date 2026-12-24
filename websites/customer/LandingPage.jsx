@@ -426,8 +426,13 @@ export function LandingPage() {
         </div>
       </section>
 
-      <footer className="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-500">
-        Forge India Connect Pvt. Ltd. • FIC Complete Car Care Project (FIC CCCP) • Partner-Mediated Insurance Assistance
+      <footer className="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-500 space-y-1">
+        <div>FIC Complete Car Care Project (FIC CCCP) • Partner-Mediated Insurance Assistance</div>
+        <div className="font-medium text-slate-600">© Copyright reserved to Forge India Connect Pvt. Ltd.</div>
+        <div className="flex items-center justify-center gap-4 pt-1">
+          <Link to="/privacy" className="hover:text-[#171717] transition-colors">Privacy Policy</Link>
+          <Link to="/terms" className="hover:text-[#171717] transition-colors">Terms &amp; Conditions</Link>
+        </div>
       </footer>
 
       {/* Customer Plan Application Modal */}

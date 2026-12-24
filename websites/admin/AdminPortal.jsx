@@ -37,7 +37,12 @@ import {
   RotateCcw,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
+  Send,
+  Calendar,
+  ShieldAlert,
 } from 'lucide-react';
 import { api, DashboardLayout, StatusBadge, UserProfilePanel, portalRealtime } from '@cccp/shared-ui';
 import { MembershipAdminPanel } from './src/pages/MembershipAdminPanel.jsx';
@@ -69,7 +74,7 @@ const PAGE_SUBTITLES = {
   '/admin/referrals': 'Set technician referral rewards and pay out earned bonuses.',
   '/admin/staff': 'Manage supervisors, garage owners, and technician accounts.',
   '/admin/customers': 'List of registered car owners, cities, and referral codes.',
-  '/admin/supervisor-work': 'Review service photo checks and issued insurance policies.',
+  '/admin/supervisor-work': 'Review daily supervisor reports, completed service jobs, escalations, and issued insurance policies.',
   '/admin/store': 'Manage workshop spare parts, stock levels, and garage supply orders.',
   '/admin/audit-logs': 'Full history of approvals, settings updates, and payout actions.',
   '/admin/profile': 'View and edit your personal account details or update your password.',
@@ -161,6 +166,14 @@ export function AdminPortal() {
   const [staff, setStaff] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [supWork, setSupWork] = useState({ qcBookings: [], escalations: [], insuranceLeads: [] });
+  const [serviceDailyReports, setServiceDailyReports] = useState([]);
+  const [insuranceDailyReports, setInsuranceDailyReports] = useState([]);
+  const [supReportTab, setSupReportTab] = useState('service');
+  const [supReportSearch, setSupReportSearch] = useState('');
+  const [supReportFilter, setSupReportFilter] = useState('all');
+  const [expandedReportId, setExpandedReportId] = useState(null);
+  const [adminReviewDrafts, setAdminReviewDrafts] = useState({});
+  const [reviewingReportId, setReviewingReportId] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [refConfig, setRefConfig] = useState({ isEnabled: true, rewardMode: 'fixed', fixedAmount: 300 });
 
@@ -312,8 +325,10 @@ export function AdminPortal() {
       api.get('/admin/customers'),
       api.get('/admin/supervisor-work'),
       api.get('/admin/audit-logs'),
+      api.get('/service-sup/daily-reports'),
+      api.get('/insurance/daily-reports'),
     ]);
-    const [s, e, f, pin, cat, st, ldg, o, prod, p, rc, stf, cust, sw, logs] = results;
+    const [s, e, f, pin, cat, st, ldg, o, prod, p, rc, stf, cust, sw, logs, sdr, idr] = results;
     if (s.status === 'fulfilled') setStats(s.value.data);
     if (e.status === 'fulfilled') setEscalations(e.value.data || []);
     if (f.status === 'fulfilled') setFranchises(f.value.data || []);
@@ -329,6 +344,8 @@ export function AdminPortal() {
     if (cust.status === 'fulfilled') setCustomers(cust.value.data || []);
     if (sw.status === 'fulfilled' && sw.value.data) setSupWork(sw.value.data);
     if (logs.status === 'fulfilled') setAuditLogs(logs.value.data || []);
+    if (sdr.status === 'fulfilled') setServiceDailyReports(Array.isArray(sdr.value.data) ? sdr.value.data : []);
+    if (idr.status === 'fulfilled') setInsuranceDailyReports(Array.isArray(idr.value.data) ? idr.value.data : []);
 
     const errors = [...new Set(
       results
@@ -441,6 +458,44 @@ export function AdminPortal() {
     setDrawerItem(null);
     notify('Escalation resolved.');
     loadAll();
+  };
+
+  const handleReviewDailyReport = async (kind, report) => {
+    const id = report._id;
+    const existingText = kind === 'service' ? (report.adminRemarks || '') : (report.adminReviewNotes || '');
+    const draft = adminReviewDrafts[id] !== undefined ? adminReviewDrafts[id] : existingText;
+    const trimmed = String(draft || '').trim().slice(0, 1000);
+    setReviewingReportId(id);
+    setErrorMsg('');
+    try {
+      const endpoint = kind === 'service'
+        ? `/service-sup/daily-reports/${id}/review`
+        : `/insurance/daily-reports/${id}/review`;
+      const payload = kind === 'service'
+        ? { adminRemarks: trimmed }
+        : { adminReviewNotes: trimmed };
+      const res = await api.patch(endpoint, payload);
+      const updated = res?.data;
+      if (kind === 'service') {
+        setServiceDailyReports((prev) =>
+          prev.map((r) => (r._id === id ? (updated || { ...r, status: 'reviewed_by_admin', adminRemarks: trimmed }) : r))
+        );
+      } else {
+        setInsuranceDailyReports((prev) =>
+          prev.map((r) => (r._id === id ? (updated || { ...r, status: 'Reviewed', adminReviewNotes: trimmed }) : r))
+        );
+      }
+      setAdminReviewDrafts((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      notify(`Daily report ${report.reportCode || ''} marked as reviewed.`);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to save review remarks.');
+    } finally {
+      setReviewingReportId(null);
+    }
   };
 
   const handleFranchiseKyc = async (f, kycStatus, customReason) => {
@@ -2905,12 +2960,449 @@ export function AdminPortal() {
       })()}
 
       {/* 6C. SUPERVISOR WORK & REPORTS */}
-      {path === '/admin/supervisor-work' && (
+      {path === '/admin/supervisor-work' && (() => {
+        const fmtINR = (val) => `₹${Number(val || 0).toLocaleString('en-IN')}`;
+        const pendingServiceCount = serviceDailyReports.filter((r) => r.status !== 'reviewed_by_admin').length;
+        const pendingInsuranceCount = insuranceDailyReports.filter((r) => String(r.status || '').toLowerCase() !== 'reviewed').length;
+        const activeList = supReportTab === 'service' ? serviceDailyReports : insuranceDailyReports;
+        const q = supReportSearch.trim().toLowerCase();
+
+        const filteredReports = activeList.filter((r) => {
+          const isReviewed = supReportTab === 'service'
+            ? r.status === 'reviewed_by_admin'
+            : String(r.status || '').toLowerCase() === 'reviewed';
+          const isUrgentOrCritical = supReportTab === 'service'
+            ? r.slaHealth === 'critical' || Boolean(r.urgentAdminReview)
+            : String(r.deskStatus || '').toLowerCase().includes('critical') || String(r.deskStatus || '').toLowerCase().includes('escalat');
+
+          if (supReportFilter === 'pending' && isReviewed) return false;
+          if (supReportFilter === 'reviewed' && !isReviewed) return false;
+          if (supReportFilter === 'critical' && !isUrgentOrCritical) return false;
+
+          if (!q) return true;
+          const haystack = [
+            r.reportCode,
+            r.reportDate,
+            r.supervisorId?.name,
+            r.supervisorName,
+            r.hubScope,
+            r.shiftSlot,
+            r.priorityGarage,
+            r.highlights,
+            r.adminActionRequired,
+            r.nextShiftHandover,
+            r.supervisorNotes,
+            r.dailySummary,
+            r.issuesNeeded,
+            r.deskStatus,
+            ...(Array.isArray(r.bottleneckTags) ? r.bottleneckTags : []),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          return haystack.includes(q);
+        });
+
+        const getServiceHealthMeta = (health) => {
+          if (health === 'critical') return { label: 'Critical', cls: 'bg-rose-50 text-rose-700 border-rose-200', Icon: ShieldAlert };
+          if (health === 'attention_needed') return { label: 'Needs Attention', cls: 'bg-amber-50 text-amber-800 border-amber-200', Icon: AlertTriangle };
+          return { label: 'On Track', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', Icon: CheckCircle2 };
+        };
+
+        const getInsHealthMeta = (statusStr) => {
+          const lower = String(statusStr || '').toLowerCase();
+          if (lower.includes('critical') || lower.includes('escalat')) {
+            return { label: statusStr || 'Critical', cls: 'bg-rose-50 text-rose-700 border-rose-200', Icon: ShieldAlert };
+          }
+          if (lower.includes('attention') || lower.includes('delay') || lower.includes('pending')) {
+            return { label: statusStr || 'Needs Attention', cls: 'bg-amber-50 text-amber-800 border-amber-200', Icon: AlertTriangle };
+          }
+          return { label: statusStr || 'On Track', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', Icon: CheckCircle2 };
+        };
+
+        const activeExpandedId =
+          expandedReportId && filteredReports.some((r) => r._id === expandedReportId)
+            ? expandedReportId
+            : filteredReports[0]?._id || null;
+
+        return (
         <div className="space-y-6">
+          {/* FULL-SIZE DAILY SUPERVISOR REPORTS REVIEW */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                  Supervisor Daily Reports
+                </h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  {pendingServiceCount + pendingInsuranceCount} report{pendingServiceCount + pendingInsuranceCount === 1 ? '' : 's'} awaiting review ({pendingServiceCount} Service · {pendingInsuranceCount} Insurance)
+                </p>
+              </div>
+              <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-slate-800 p-1 self-start lg:self-auto">
+                <button
+                  type="button"
+                  onClick={() => { setSupReportTab('service'); setExpandedReportId(null); }}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+                    supReportTab === 'service'
+                      ? 'bg-white dark:bg-slate-900 text-[#0F294A] dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Wrench className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Service Supervisor ({serviceDailyReports.length})</span>
+                  {pendingServiceCount > 0 && (
+                    <span className="px-1.5 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800 tabular-nums">
+                      {pendingServiceCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSupReportTab('insurance'); setExpandedReportId(null); }}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-semibold transition-all cursor-pointer ${
+                    supReportTab === 'insurance'
+                      ? 'bg-white dark:bg-slate-900 text-[#0F294A] dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                  <span>Insurance Supervisor ({insuranceDailyReports.length})</span>
+                  {pendingInsuranceCount > 0 && (
+                    <span className="px-1.5 py-0.5 text-[11px] font-bold rounded-full bg-amber-100 text-amber-800 tabular-nums">
+                      {pendingInsuranceCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+                <input
+                  type="text"
+                  value={supReportSearch}
+                  onChange={(e) => setSupReportSearch(e.target.value)}
+                  placeholder="Search by code, supervisor, hub, date, or notes..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#5B52F0]/25 focus:border-[#5B52F0]"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { key: 'all', label: 'All' },
+                  { key: 'pending', label: 'Pending Review' },
+                  { key: 'reviewed', label: 'Reviewed' },
+                  { key: 'critical', label: 'Critical / Urgent' },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setSupReportFilter(f.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      supReportFilter === f.key
+                        ? 'bg-[#0F294A] border-[#0F294A] text-white'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredReports.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 py-10 px-4 text-center">
+                <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" strokeWidth={1.75} />
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  No {supReportTab === 'service' ? 'Service' : 'Insurance'} Supervisor daily reports match this filter.
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Submitted shift reports will appear here in full size with metrics and action notes.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredReports.map((r) => {
+                  const isExpanded = activeExpandedId === r._id;
+                  const isService = supReportTab === 'service';
+                  const isReviewed = isService
+                    ? r.status === 'reviewed_by_admin'
+                    : String(r.status || '').toLowerCase() === 'reviewed';
+                  const healthMeta = isService ? getServiceHealthMeta(r.slaHealth) : getInsHealthMeta(r.deskStatus);
+                  const HealthIcon = healthMeta.Icon;
+                  const supName = isService ? (r.supervisorId?.name || 'Service Supervisor') : (r.supervisorName || 'Insurance Supervisor');
+                  const existingRemarks = isService ? (r.adminRemarks || '') : (r.adminReviewNotes || '');
+                  const draftRemarks = adminReviewDrafts[r._id] !== undefined ? adminReviewDrafts[r._id] : existingRemarks;
+                  const metrics = r.metrics || {};
+
+                  return (
+                    <div
+                      key={r._id}
+                      className={`rounded-2xl border transition-all overflow-hidden ${
+                        isExpanded
+                          ? 'border-[#0F294A]/30 dark:border-slate-600 shadow-sm bg-white dark:bg-slate-900'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/60 hover:border-slate-300'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setExpandedReportId(isExpanded ? '__none__' : r._id)}
+                        className="w-full text-left px-5 py-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 cursor-pointer"
+                      >
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-extrabold text-[#0F294A] dark:text-white tracking-tight">
+                              {r.reportCode || 'DAILY-REPORT'}
+                            </span>
+                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${healthMeta.cls}`}>
+                              <HealthIcon className="w-3.5 h-3.5" strokeWidth={1.75} />
+                              {healthMeta.label}
+                            </span>
+                            {isService && r.urgentAdminReview && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-600 text-white">
+                                Urgent Admin Action
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                                isReviewed
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {isReviewed ? <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.75} /> : <Clock className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                              {isReviewed ? 'Reviewed' : 'Pending Review'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1 font-semibold text-slate-800 dark:text-slate-200">
+                              <Calendar className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                              {r.reportDate}
+                            </span>
+                            <span>Supervisor: <strong className="text-slate-800 dark:text-slate-200">{supName}</strong></span>
+                            {isService && r.shiftSlot && <span>{r.shiftSlot}</span>}
+                            {isService && r.hubScope && <span>Hub: {r.hubScope}</span>}
+                            {r.submittedAt && <span>Submitted: {new Date(r.submittedAt).toLocaleString('en-IN')}</span>}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-4 shrink-0">
+                          {isService ? (
+                            <div className="hidden sm:flex items-center gap-4 text-xs tabular-nums">
+                              <div className="text-right">
+                                <div className="text-slate-400">Completed</div>
+                                <div className="font-bold text-slate-900 dark:text-white text-sm">{metrics.completedCount ?? 0} / {metrics.totalBookings ?? 0}</div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-slate-400">Overdue</div>
+                                <div className={`font-bold text-sm ${(metrics.delayedCount ?? 0) > 0 ? 'text-rose-600' : 'text-slate-900 dark:text-white'}`}>{metrics.delayedCount ?? 0}</div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-slate-400">Revenue</div>
+                                <div className="font-bold text-emerald-700 text-sm">{fmtINR(metrics.completedRevenue)}</div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="hidden sm:flex items-center gap-4 text-xs tabular-nums">
+                              <div className="text-right">
+                                <div className="text-slate-400">Policies</div>
+                                <div className="font-bold text-slate-900 dark:text-white text-sm">{r.policiesIssued ?? 0} / {r.leadsHandled ?? 0}</div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-slate-400">Premium</div>
+                                <div className="font-bold text-slate-900 dark:text-white text-sm">{fmtINR(r.totalPremium)}</div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-slate-400">Net Earnings</div>
+                                <div className="font-bold text-emerald-700 text-sm">{fmtINR(r.netEarnings)}</div>
+                              </div>
+                            </div>
+                          )}
+                          <div className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300">
+                            {isExpanded ? <ChevronUp className="w-4 h-4" strokeWidth={1.75} /> : <ChevronDown className="w-4 h-4" strokeWidth={1.75} />}
+                          </div>
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="border-t border-slate-100 dark:border-slate-800 p-5 sm:p-6 space-y-5 bg-white dark:bg-slate-900">
+                          {/* KPI GRID */}
+                          {isService ? (
+                            <div className="space-y-3">
+                              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                                {[
+                                  { label: 'Total Bookings', value: metrics.totalBookings ?? 0, tone: 'text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/70' },
+                                  { label: 'Completed Jobs', value: metrics.completedCount ?? 0, tone: 'text-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30' },
+                                  { label: 'Pending / Active', value: metrics.pendingCount ?? 0, tone: 'text-blue-700 bg-blue-50/70 dark:bg-blue-950/30' },
+                                  { label: 'Overdue / Delayed', value: metrics.delayedCount ?? 0, tone: (metrics.delayedCount ?? 0) > 0 ? 'text-rose-700 bg-rose-50/80 dark:bg-rose-950/30' : 'text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/70' },
+                                  { label: 'Completed Revenue', value: fmtINR(metrics.completedRevenue), tone: 'text-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30' },
+                                  { label: 'Pending Pipeline', value: fmtINR(metrics.pendingRevenue), tone: 'text-amber-800 bg-amber-50/70 dark:bg-amber-950/30' },
+                                ].map((k) => (
+                                  <div key={k.label} className={`rounded-xl border border-slate-200/70 dark:border-slate-700/60 p-3.5 ${k.tone}`}>
+                                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{k.label}</div>
+                                    <div className="text-xl font-extrabold tabular-nums mt-1">{k.value}</div>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-600 dark:text-slate-400 px-1">
+                                <span>Customer Queries: <strong className="text-slate-900 dark:text-white tabular-nums">{metrics.queriesRaised ?? 0} raised / {metrics.queriesResolved ?? 0} resolved</strong></span>
+                                <span>Supply Orders Verified: <strong className="text-slate-900 dark:text-white tabular-nums">{metrics.procurementVerified ?? 0}</strong></span>
+                                <span>Technicians on Duty: <strong className="text-slate-900 dark:text-white tabular-nums">{metrics.techniciansOnDuty ?? 0}</strong></span>
+                                {r.priorityGarage && (
+                                  <span>Priority Garage: <strong className="text-rose-700">{r.priorityGarage}</strong></span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                              {[
+                                { label: 'Leads Handled', value: r.leadsHandled ?? 0, tone: 'text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/70' },
+                                { label: 'Quotes Shared', value: r.quotesShared ?? 0, tone: 'text-blue-700 bg-blue-50/70 dark:bg-blue-950/30' },
+                                { label: 'Policies Issued', value: r.policiesIssued ?? 0, tone: 'text-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30' },
+                                { label: 'Claims Assisted', value: r.claimsAssisted ?? 0, tone: 'text-amber-800 bg-amber-50/70 dark:bg-amber-950/30' },
+                                { label: 'Total Premium', value: fmtINR(r.totalPremium), tone: 'text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-800/70' },
+                                { label: 'FIC Earnings', value: fmtINR(r.ficEarnings), tone: 'text-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/30' },
+                                { label: 'Referral Payouts', value: fmtINR(r.referralPayouts), tone: 'text-rose-700 bg-rose-50/70 dark:bg-rose-950/30' },
+                                { label: 'Net Earnings', value: fmtINR(r.netEarnings), tone: 'text-[#0F294A] dark:text-white bg-indigo-50/70 dark:bg-indigo-950/30' },
+                              ].map((k) => (
+                                <div key={k.label} className={`rounded-xl border border-slate-200/70 dark:border-slate-700/60 p-3.5 ${k.tone}`}>
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{k.label}</div>
+                                  <div className="text-xl font-extrabold tabular-nums mt-1">{k.value}</div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* FULL UNTRUNCATED NOTES */}
+                          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 p-4 space-y-2">
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                {isService ? 'Shift Highlights & Key Wins' : 'Daily Desk Summary'}
+                              </h4>
+                              <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">
+                                {(isService ? (r.highlights || r.supervisorNotes) : r.dailySummary) || 'No summary note provided.'}
+                              </p>
+                            </div>
+                            <div
+                              className={`rounded-xl border p-4 space-y-2 ${
+                                (isService ? r.adminActionRequired : r.issuesNeeded) || r.urgentAdminReview
+                                  ? 'border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 dark:border-amber-700/60'
+                                  : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40'
+                              }`}
+                            >
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                                {isService ? 'Admin Action Requested' : 'Issues & Support Needed'}
+                              </h4>
+                              <p className="text-sm leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">
+                                {(isService ? r.adminActionRequired : r.issuesNeeded) || 'No escalation or Admin action requested.'}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* SERVICE-SPECIFIC CONTEXT */}
+                          {isService && (
+                            <div className="space-y-4">
+                              {Array.isArray(r.bottleneckTags) && r.bottleneckTags.length > 0 && (
+                                <div className="space-y-2">
+                                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Delay Drivers / Bottlenecks</div>
+                                  <div className="flex flex-wrap gap-2">
+                                    {r.bottleneckTags.map((tag) => (
+                                      <span key={tag} className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                        {tag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {r.nextShiftHandover && (
+                                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Next-Shift Handover Notes</div>
+                                  <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
+                                    {r.nextShiftHandover}
+                                  </p>
+                                </div>
+                              )}
+
+                              {Array.isArray(r.pendingBreakdown) && r.pendingBreakdown.length > 0 && (
+                                <div className="rounded-xl border border-rose-200 bg-rose-50/40 dark:bg-rose-950/15 dark:border-rose-800/60 p-4 space-y-2.5">
+                                  <div className="text-xs font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                                    Attached Overdue / Delayed Bookings ({r.pendingBreakdown.length})
+                                  </div>
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                    {r.pendingBreakdown.map((item, bIdx) => (
+                                      <div key={`${item.bookingCode || bIdx}-${bIdx}`} className="rounded-lg bg-white dark:bg-slate-900 border border-rose-100 dark:border-rose-900/50 p-3 text-xs space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-bold text-[#0F294A] dark:text-white">{item.bookingCode || 'Booking'}</span>
+                                          {item.delayReasonCode && (
+                                            <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-semibold">
+                                              {String(item.delayReasonCode).replace(/_/g, ' ')}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {item.delayRemarks && (
+                                          <p className="text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{item.delayRemarks}</p>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* ADMIN REVIEW REMARKS FORM */}
+                          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                                Main Admin Review &amp; Remarks
+                              </h4>
+                              {isReviewed && (r.reviewedBy || r.reviewedAt) && (
+                                <span className="text-xs text-emerald-700 font-medium">
+                                  Reviewed{r.reviewedBy ? ` by ${r.reviewedBy}` : ''}{r.reviewedAt ? ` on ${new Date(r.reviewedAt).toLocaleString('en-IN')}` : ''}
+                                </span>
+                              )}
+                            </div>
+                            <textarea
+                              rows={3}
+                              maxLength={1000}
+                              value={draftRemarks}
+                              onChange={(e) => setAdminReviewDrafts((prev) => ({ ...prev, [r._id]: e.target.value }))}
+                              placeholder="Write your review remarks, directives, or follow-up instructions for this supervisor..."
+                              className="w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#5B52F0]/25 focus:border-[#5B52F0]"
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <span className="text-xs text-slate-500 tabular-nums">
+                                {String(draftRemarks || '').length} / 1000 characters
+                              </span>
+                              <button
+                                type="button"
+                                disabled={reviewingReportId === r._id}
+                                onClick={() => handleReviewDailyReport(isService ? 'service' : 'insurance', r)}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0F294A] hover:bg-[#1E3A5F] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                              >
+                                <Send className="w-4 h-4" strokeWidth={1.75} />
+                                {reviewingReportId === r._id
+                                  ? 'Saving...'
+                                  : isReviewed
+                                  ? 'Update Review Remarks'
+                                  : 'Mark as Reviewed'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-base text-slate-900">
-                Service Supervisor — QC Reviews & Escalation Reports ({supWork.qcBookings.length} QC / {supWork.escalations.length} Reports)
+                Service Supervisor — Completed Jobs & Escalation Reports ({supWork.qcBookings.length} Jobs / {supWork.escalations.length} Reports)
               </h2>
               <ViewToggle pageKey="supervisor" />
             </div>
@@ -2985,7 +3477,8 @@ export function AdminPortal() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* 7. PROCUREMENT STORE */}
       {path === '/admin/store' && (() => {
