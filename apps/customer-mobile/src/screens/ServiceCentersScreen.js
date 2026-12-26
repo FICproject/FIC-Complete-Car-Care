@@ -20,6 +20,7 @@ import {
   Crosshair,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import AppRefreshControl from '../components/AppRefreshControl';
 import { fetchServiceCenters, fetchCenterServices } from '../services/api';
 
 export default function ServiceCentersScreen({
@@ -34,6 +35,7 @@ export default function ServiceCentersScreen({
   const [openOnly, setOpenOnly] = useState(false);
   const [selectedCenter, setSelectedCenter] = useState(null);
   const [liveCenters, setLiveCenters] = useState(propCenters);
+  const [refreshing, setRefreshing] = useState(false);
   const [centerServices, setCenterServices] = useState([]);
 
   useEffect(() => {
@@ -231,7 +233,23 @@ export default function ServiceCentersScreen({
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: 100 }]}>
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingBottom: 100 }]}
+        refreshControl={
+          <AppRefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              fetchServiceCenters()
+                .then((list) => {
+                  if (Array.isArray(list)) setLiveCenters(list);
+                })
+                .catch(() => {})
+                .finally(() => setRefreshing(false));
+            }}
+          />
+        }
+      >
         {filtered.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyText}>No service centers found near your search.</Text>

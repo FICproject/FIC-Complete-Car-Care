@@ -130,7 +130,7 @@ async function request(path, options = {}) {
         signal: controller.signal,
       });
       const json = await res.json().catch(() => ({}));
-      if (res.status === 401 && !options.skipAuthReset && onUnauthorizedHandler) {
+      if (res.status === 401 && token && !options.skipAuthReset && onUnauthorizedHandler) {
         onUnauthorizedHandler();
       }
       if (!res.ok || json?.success === false) {
@@ -365,6 +365,14 @@ export async function loginApi(emailOrPhone, password) {
     }),
   });
   return res;
+}
+
+export async function registerFranchiseApi(payload) {
+  return request('/auth/register/franchise', {
+    method: 'POST',
+    skipAuthReset: true,
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function registerApi(payload) {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { LiveChatInboxPanel } from '../../packages/shared-ui/src/components/LiveChatInboxPanel.jsx';
 import {
   LayoutDashboard,
   Clock,
@@ -42,6 +43,7 @@ const NAV_BASE = [
   { label: 'Bookings', path: '/service-sup/bookings', icon: Clock, section: 'Daily Work', badgeKey: 'overdue', badgeTone: 'danger' },
   { label: 'Roadside Help', path: '/service-sup/emergencies', icon: AlertTriangle, section: 'Daily Work', badgeKey: 'emergencies', badgeTone: 'danger' },
   { label: 'Customer Help', path: '/service-sup/queries', icon: MessageSquare, section: 'Daily Work', badgeKey: 'queries', badgeTone: 'warning' },
+  { label: 'Live Chat', path: '/service-sup/live-chat', icon: MessageSquare, section: 'Daily Work' },
   { label: 'Service Center', path: '/service-sup/service-centers', icon: Building2, section: 'Quality & Garages' },
   { label: 'Garage Speed', path: '/service-sup/franchises', icon: Building2, section: 'Quality & Garages' },
   { label: 'Tech Ratings', path: '/service-sup/scorecard', icon: BarChart3, section: 'Quality & Garages' },
@@ -58,6 +60,7 @@ const PAGE_SUBTITLES = {
   '/service-sup/bookings': 'Track garage visits, doorstep services, delays, and customer approvals.',
   '/service-sup/emergencies': 'Respond to live roadside breakdown calls and send nearby help.',
   '/service-sup/queries': 'Answer customer questions and resolve delivery issues quickly.',
+  '/service-sup/live-chat': 'Real-time customer support chat synced with the Customer App.',
   '/service-sup/franchises': 'Review partner garage speed, completed jobs, and on-time performance.',
   '/service-sup/scorecard': 'Check technician job completion, quality ratings, and rework count.',
   '/service-sup/services': 'View active car service packages, times, and standard prices.',
@@ -874,6 +877,12 @@ export function ServiceSupPortal() {
       )}
 
       {/* 2B. CUSTOMER DELAY QUERIES */}
+      {path === '/service-sup/live-chat' && (
+        <LiveChatInboxPanel
+          token={localStorage.getItem('cccp_token') || localStorage.getItem('token') || ''}
+          realtime={typeof serviceSupRealtime !== 'undefined' ? serviceSupRealtime : null}
+        />
+      )}
       {path === '/service-sup/queries' && (
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
           <h2 className="font-bold text-base text-slate-900">Customer Delay Queries ({openQueries.length} Open)</h2>

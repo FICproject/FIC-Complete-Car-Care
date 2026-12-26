@@ -231,18 +231,6 @@ export function InsuranceDashboardScreen({
           ) : undefined
         }
       >
-        <View style={styles.rowBetween}>
-          <Text style={[styles.subtitle, { flex: 1 }]}>
-            Live updates from our Insurance Supervisor desk.
-          </Text>
-          {onRefresh ? (
-            <TouchableOpacity onPress={handleRefresh} style={styles.refreshBtn} disabled={refreshing}>
-              <RefreshCw size={13} color={COLORS.navy} strokeWidth={2} />
-              <Text style={styles.refreshText}>{refreshing ? 'Syncing' : 'Refresh'}</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
         {policies.length === 0 ? (
           <View style={styles.emptyCard}>
             <ShieldCheck size={48} color="#F5820D" strokeWidth={1.75} />

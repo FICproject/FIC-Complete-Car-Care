@@ -980,7 +980,7 @@ export function EditProfileScreen({ user, onBack, onSave }) {
   );
 }
 
-export function HelpSupportScreen({ onBack }) {
+export function HelpSupportScreen({ onBack, onOpenLiveChat }) {
   const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
   return (
     <View style={styles.container}>
@@ -998,7 +998,7 @@ export function HelpSupportScreen({ onBack }) {
 
         <TouchableOpacity
           style={styles.primaryBtn}
-          onPress={() => setAlertState({ visible: true, title: 'Live Chat', message: 'Connecting to CCCP Support agent...' })}
+          onPress={() => (onOpenLiveChat ? onOpenLiveChat() : setAlertState({ visible: true, title: 'Live Chat', message: 'Connecting to CCCP Support agent...' }))}
         >
           <MessageSquare size={18} color={COLORS.white} strokeWidth={1.75} />
           <Text style={styles.primaryBtnText}>Live Chat</Text>

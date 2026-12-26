@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { LiveChatInboxPanel } from '../../packages/shared-ui/src/components/LiveChatInboxPanel.jsx';
 import {
   LayoutDashboard,
   MapPin,
@@ -62,6 +63,7 @@ const NAV_BASE = [
   { section: 'People & Store', label: 'Supervisor Work', path: '/admin/supervisor-work', icon: ClipboardCheck },
   { section: 'People & Store', label: 'Parts Store', path: '/admin/store', icon: ShoppingBag },
   { section: 'People & Store', label: 'Activity History', path: '/admin/audit-logs', icon: FileText },
+  { section: 'People & Store', label: 'Live Chat', path: '/admin/live-chat', icon: MessageSquare },
 ];
 
 const PAGE_SUBTITLES = {
@@ -78,6 +80,7 @@ const PAGE_SUBTITLES = {
   '/admin/supervisor-work': 'Review daily supervisor reports, completed service jobs, escalations, and issued insurance policies.',
   '/admin/store': 'Manage workshop spare parts, stock levels, and garage supply orders.',
   '/admin/audit-logs': 'Full history of approvals, settings updates, and payout actions.',
+  '/admin/live-chat': 'Real-time customer support chat synced with the Customer App.',
   '/admin/profile': 'View and edit your personal account details or update your password.',
 };
 
@@ -3855,6 +3858,12 @@ export function AdminPortal() {
       })()}
 
       {/* 8. AUDIT LOGS */}
+      {path === '/admin/live-chat' && (
+        <LiveChatInboxPanel
+          token={localStorage.getItem('cccp_token') || localStorage.getItem('token') || ''}
+          realtime={typeof adminRealtime !== 'undefined' ? adminRealtime : null}
+        />
+      )}
       {path === '/admin/audit-logs' && (
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">

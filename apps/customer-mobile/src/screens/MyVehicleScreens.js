@@ -7,20 +7,50 @@ import {
   StyleSheet,
   TextInput,
   Alert,
+  Modal,
+  FlatList,
 } from 'react-native';
 import {
   ChevronLeft,
+  ChevronDown,
   Car,
   Plus,
   Edit3,
   Trash2,
   CheckCircle2,
   Star,
+  Search,
+  X,
 } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
 
 const VEHICLE_TYPES = ['Car', 'SUV', 'Bike', 'Hatchback', 'Sedan'];
 const FUEL_TYPES = ['Petrol', 'Diesel', 'Electric', 'CNG', 'Hybrid'];
+const INDIAN_REG_REGEX = /^([A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{4}|[0-9]{2}BH[0-9]{4}[A-Z]{1,2})$/;
+
+const CAR_MODELS_BY_BRAND = {
+  'Maruti Suzuki': ['Swift', 'Baleno', 'Wagon R', 'Alto K10', 'Dzire', 'Brezza', 'Ertiga', 'Fronx', 'Grand Vitara', 'Ignis', 'Celerio', 'Eeco', 'Jimny', 'XL6', 'Ciaz', 'Invicto'],
+  Hyundai: ['Creta', 'Venue', 'i20', 'Grand i10 Nios', 'Verna', 'Aura', 'Exter', 'Alcazar', 'Tucson', 'Ioniq 5'],
+  Tata: ['Nexon', 'Punch', 'Tiago', 'Tigor', 'Altroz', 'Harrier', 'Safari', 'Curvv', 'Tiago EV', 'Nexon EV'],
+  Mahindra: ['Scorpio-N', 'Scorpio Classic', 'XUV700', 'XUV 3XO', 'Thar', 'Thar Roxx', 'Bolero', 'Bolero Neo', 'XUV400'],
+  Honda: ['City', 'Amaze', 'Elevate', 'Jazz', 'WR-V'],
+  Toyota: ['Innova Crysta', 'Innova Hycross', 'Fortuner', 'Glanza', 'Urban Cruiser Hyryder', 'Taisor', 'Hilux', 'Camry'],
+  Kia: ['Seltos', 'Sonet', 'Carens', 'Carnival', 'EV6'],
+  Skoda: ['Kushaq', 'Slavia', 'Kodiaq', 'Superb'],
+  Volkswagen: ['Virtus', 'Taigun', 'Tiguan'],
+  MG: ['Hector', 'Hector Plus', 'Astor', 'ZS EV', 'Comet EV', 'Windsor EV'],
+  Renault: ['Kwid', 'Triber', 'Kiger'],
+  Nissan: ['Magnite', 'X-Trail'],
+  Jeep: ['Compass', 'Meridian', 'Wrangler'],
+  Ford: ['EcoSport', 'Endeavour', 'Figo', 'Aspire'],
+  'Citroën': ['C3', 'C3 Aircross', 'eC3', 'Basalt', 'C5 Aircross'],
+  BYD: ['Atto 3', 'Seal', 'e6', 'eMAX 7'],
+  'Mercedes-Benz': ['A-Class', 'C-Class', 'E-Class', 'GLA', 'GLC', 'GLE'],
+  BMW: ['2 Series', '3 Series', '5 Series', 'X1', 'X3', 'X5'],
+  Audi: ['A4', 'A6', 'Q3', 'Q5', 'Q7'],
+  Volvo: ['XC40', 'XC60', 'XC90', 'C40 Recharge'],
+};
+const BRAND_LIST = [...Object.keys(CAR_MODELS_BY_BRAND), 'Other'];
 
 export function MyVehicleScreen({
   vehicles,
@@ -134,9 +164,15 @@ export function MyVehicleScreen({
 }
 
 export function AddVehicleScreen({ initialVehicle = null, onBack, onSave }) {
-  const [reg, setReg] = useState(initialVehicle?.reg || '');
+  const [reg, setReg] = useState((initialVehicle?.reg || '').toUpperCase().replace(/[^A-Z0-9]/g, ''));
   const [brand, setBrand] = useState(initialVehicle?.brand || '');
   const [model, setModel] = useState(initialVehicle?.model || '');
+  const [customBrandMode, setCustomBrandMode] = useState(
+    Boolean(initialVehicle?.brand && !CAR_MODELS_BY_BRAND[initialVehicle.brand])
+  );
+  const [customModelMode, setCustomModelMode] = useState(false);
+  const [pickerType, setPickerType] = useState(null);
+  const [pickerSearch, setPickerSearch] = useState('');
   const [type, setType] = useState(initialVehicle?.type || 'Car');
   const [fuel, setFuel] = useState(initialVehicle?.fuel || 'Petrol');
   const [year, setYear] = useState(initialVehicle?.year ? String(initialVehicle.year) : '');
@@ -146,15 +182,20 @@ export function AddVehicleScreen({ initialVehicle = null, onBack, onSave }) {
 
   const handleSave = async () => {
     if (saving) return;
-    if (!reg.trim() || !brand.trim() || !model.trim() || !year.trim() || !color.trim()) {
+    const normalizedReg = reg.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!normalizedReg || !brand.trim() || !model.trim() || !year.trim() || !color.trim()) {
       Alert.alert('Validation', 'Please fill in Registration Number, Brand, Model, Year, and Color.');
+      return;
+    }
+    if (!INDIAN_REG_REGEX.test(normalizedReg)) {
+      Alert.alert('Validation', 'Please enter a valid Indian vehicle registration number.');
       return;
     }
     setSaving(true);
     try {
       await onSave({
         id: initialVehicle?._id || initialVehicle?.id || '',
-        reg: reg.trim().toUpperCase(),
+        reg: normalizedReg,
         brand: brand.trim(),
         model: model.trim(),
         type,
@@ -186,29 +227,65 @@ export function AddVehicleScreen({ initialVehicle = null, onBack, onSave }) {
           <TextInput
             style={styles.input}
             value={reg}
-            onChangeText={setReg}
-            placeholder="e.g. KA 01 AB 1234"
+            onChangeText={(v) => setReg(v.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+            placeholder="e.g. KA01AB1234"
             autoCapitalize="characters"
+            maxLength={13}
             placeholderTextColor={COLORS.textSecondary}
           />
 
           <Text style={styles.label}>Vehicle Brand *</Text>
-          <TextInput
-            style={styles.input}
-            value={brand}
-            onChangeText={setBrand}
-            placeholder="e.g. Hyundai, Maruti, Honda"
-            placeholderTextColor={COLORS.textSecondary}
-          />
+          <TouchableOpacity
+            style={styles.dropdownBtn}
+            onPress={() => {
+              setPickerSearch('');
+              setPickerType('brand');
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.dropdownText, !brand && styles.dropdownPlaceholder]}>
+              {customBrandMode ? 'Other' : brand || 'Select Vehicle Brand'}
+            </Text>
+            <ChevronDown size={18} color={COLORS.textSecondary} />
+          </TouchableOpacity>
+          {customBrandMode && (
+            <TextInput
+              style={[styles.input, { marginTop: 8 }]}
+              value={brand}
+              onChangeText={setBrand}
+              placeholder="Enter custom brand name"
+              placeholderTextColor={COLORS.textSecondary}
+            />
+          )}
 
           <Text style={styles.label}>Vehicle Model *</Text>
-          <TextInput
-            style={styles.input}
-            value={model}
-            onChangeText={setModel}
-            placeholder="e.g. Creta SX, Swift ZXI"
-            placeholderTextColor={COLORS.textSecondary}
-          />
+          <TouchableOpacity
+            style={[styles.dropdownBtn, !brand && styles.dropdownDisabled]}
+            disabled={!brand}
+            onPress={() => {
+              setPickerSearch('');
+              setPickerType('model');
+            }}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.dropdownText, !model && styles.dropdownPlaceholder]}>
+              {!brand
+                ? 'Select Vehicle Brand first'
+                : customModelMode
+                ? 'Other'
+                : model || 'Select Vehicle Model'}
+            </Text>
+            <ChevronDown size={18} color={COLORS.textSecondary} />
+          </TouchableOpacity>
+          {customModelMode && (
+            <TextInput
+              style={[styles.input, { marginTop: 8 }]}
+              value={model}
+              onChangeText={setModel}
+              placeholder="Enter custom model / variant"
+              placeholderTextColor={COLORS.textSecondary}
+            />
+          )}
 
           <Text style={styles.label}>Vehicle Type</Text>
           <View style={styles.chipRow}>
@@ -261,6 +338,73 @@ export function AddVehicleScreen({ initialVehicle = null, onBack, onSave }) {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={Boolean(pickerType)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPickerType(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {pickerType === 'brand' ? 'Select Vehicle Brand' : `Select ${brand} Model`}
+              </Text>
+              <TouchableOpacity onPress={() => setPickerType(null)} style={styles.backBtn}>
+                <X size={20} color={COLORS.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.modalSearchRow}>
+              <Search size={16} color={COLORS.textSecondary} />
+              <TextInput
+                style={styles.modalSearchInput}
+                value={pickerSearch}
+                onChangeText={setPickerSearch}
+                placeholder="Search..."
+                placeholderTextColor={COLORS.textSecondary}
+              />
+            </View>
+            <FlatList
+              data={(pickerType === 'brand'
+                ? BRAND_LIST
+                : [...(CAR_MODELS_BY_BRAND[brand] || []), 'Other']
+              ).filter((item) => item.toLowerCase().includes(pickerSearch.trim().toLowerCase()))}
+              keyExtractor={(item) => item}
+              keyboardShouldPersistTaps="handled"
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={styles.modalItem}
+                  onPress={() => {
+                    if (pickerType === 'brand') {
+                      if (item === 'Other') {
+                        setCustomBrandMode(true);
+                        setBrand('');
+                      } else {
+                        setCustomBrandMode(false);
+                        setBrand(item);
+                      }
+                      setModel('');
+                      setCustomModelMode(false);
+                    } else {
+                      if (item === 'Other') {
+                        setCustomModelMode(true);
+                        setModel('');
+                      } else {
+                        setCustomModelMode(false);
+                        setModel(item);
+                      }
+                    }
+                    setPickerType(null);
+                  }}
+                >
+                  <Text style={styles.modalItemText}>{item}</Text>
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -272,7 +416,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 17, fontWeight: '800', color: COLORS.textPrimary },
   addHeaderBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.primary, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16 },
   addHeaderText: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
-  scroll: { padding: 16, gap: 12, paddingBottom: 100 },
+  scroll: { padding: 16, gap: 12, paddingBottom: 110 },
   emptyCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 24, alignItems: 'center', gap: 10, borderWidth: 1, borderColor: COLORS.border },
   emptyTitle: { fontSize: 17, fontWeight: '800', color: COLORS.textPrimary },
   emptySub: { fontSize: 12, color: COLORS.textSecondary, textAlign: 'center' },
@@ -292,9 +436,33 @@ const styles = StyleSheet.create({
   formCard: { backgroundColor: COLORS.white, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: COLORS.border, gap: 8 },
   label: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 4 },
   input: { backgroundColor: COLORS.background, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, height: 44, fontSize: 14, color: COLORS.textPrimary },
+  inputErr: { borderColor: '#EF4444' },
+  errText: { fontSize: 11, color: '#EF4444', fontWeight: '600', marginTop: 2 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 4 },
   selectChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.background },
   selectChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
   selectChipText: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
   selectChipTextActive: { color: COLORS.white },
+  dropdownBtn: {
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dropdownDisabled: { opacity: 0.6 },
+  dropdownText: { fontSize: 14, color: COLORS.textPrimary, fontWeight: '600' },
+  dropdownPlaceholder: { color: COLORS.textSecondary, fontWeight: '400' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  modalCard: { backgroundColor: COLORS.white, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '75%', padding: 16 },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary },
+  modalSearchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.background, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, height: 42, marginBottom: 10 },
+  modalSearchInput: { flex: 1, fontSize: 14, color: COLORS.textPrimary },
+  modalItem: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  modalItemText: { fontSize: 14, fontWeight: '600', color: COLORS.textPrimary },
 });

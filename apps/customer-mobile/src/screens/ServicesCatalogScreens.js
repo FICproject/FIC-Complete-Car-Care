@@ -34,11 +34,15 @@ const CATEGORIES = [
 
 const ACCENT_ORANGE = '#F97316';
 
-export function ServicesCatalogScreen({ services: propServices = null, onBack, onViewDetails, onBookNow }) {
+export function ServicesCatalogScreen({ services: propServices = null, initialCategory = 'All', onBack, onViewDetails, onBookNow }) {
   const [services, setServices] = useState(Array.isArray(propServices) ? propServices : []);
   const [loading, setLoading] = useState(!Array.isArray(propServices) || propServices.length === 0);
   const [search, setSearch] = useState('');
-  const [activeCategory, setActiveCategory] = useState('All');
+  const [activeCategory, setActiveCategory] = useState(initialCategory || 'All');
+
+  useEffect(() => {
+    setActiveCategory(initialCategory || 'All');
+  }, [initialCategory]);
 
   useEffect(() => {
     if (Array.isArray(propServices)) {
@@ -129,14 +133,14 @@ export function ServicesCatalogScreen({ services: propServices = null, onBack, o
           <Text style={styles.emptySub}>Try another search term or category filter.</Text>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.gridScroll}>
-          <View style={styles.gridWrapTwoCol}>
+        <ScrollView contentContainerStyle={styles.gridScroll} showsVerticalScrollIndicator={false}>
+          <View style={styles.gridWrap}>
             {filtered.map((srv) => (
               <TouchableOpacity
                 key={srv.id}
                 activeOpacity={0.85}
                 onPress={() => onViewDetails(srv)}
-                style={[styles.card, { width: '48.2%' }]}
+                style={styles.card}
               >
                 <Image
                   source={{ uri: srv.image }}
@@ -144,27 +148,27 @@ export function ServicesCatalogScreen({ services: propServices = null, onBack, o
                   resizeMode="cover"
                 />
                 <View style={styles.cardBody}>
-                  <Text style={styles.cardCat} numberOfLines={1}>{srv.category}</Text>
-                  <Text style={styles.cardTitle} numberOfLines={1}>{srv.name}</Text>
-                  <Text style={styles.cardDesc} numberOfLines={2}>
-                    {srv.description}
-                  </Text>
-
-                  <View style={styles.cardFooter}>
-                    <Text style={styles.cardPrice}>
-                      ₹{Number(srv.price).toLocaleString('en-IN')}
+                  <View>
+                    <Text style={styles.cardCat} numberOfLines={1}>{srv.category}</Text>
+                    <Text style={styles.cardTitle} numberOfLines={1}>{srv.name}</Text>
+                    <Text style={styles.cardDesc} numberOfLines={2}>
+                      {srv.description}
                     </Text>
-                    <TouchableOpacity
-                      style={styles.bookBtn}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        onBookNow(srv);
-                      }}
-                    >
-                      <Text style={styles.bookBtnText}>Book</Text>
-                    </TouchableOpacity>
                   </View>
+                  <Text style={styles.cardPrice}>
+                    ₹{Number(srv.price || 0).toLocaleString('en-IN')}
+                  </Text>
                 </View>
+                <TouchableOpacity
+                  style={styles.bookBtn}
+                  activeOpacity={0.85}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    onBookNow(srv);
+                  }}
+                >
+                  <Text style={styles.bookBtnText}>Book</Text>
+                </TouchableOpacity>
               </TouchableOpacity>
             ))}
           </View>
@@ -303,18 +307,25 @@ const styles = StyleSheet.create({
   loadingText: { fontSize: 13, color: COLORS.textSecondary },
   emptyTitle: { fontSize: 16, fontWeight: '800', color: '#171717' },
   emptySub: { fontSize: 12, color: COLORS.textSecondary, textAlign: 'center' },
-  gridScroll: { padding: 12, paddingBottom: 96 },
-  gridWrap: { gap: 10 },
-  gridWrapTwoCol: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
+  gridScroll: { padding: 12, paddingBottom: 100 },
+  gridWrap: { gap: 0 },
   card: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: COLORS.white,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: '#E5E7EB',
-    overflow: 'hidden',
+    padding: 12,
+    marginBottom: 12,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
   },
-  cardImage: { width: '100%', height: 96, backgroundColor: '#E5E7EB' },
-  cardBody: { padding: 10 },
+  cardImage: { width: 96, height: 96, borderRadius: 12, backgroundColor: '#E5E7EB' },
+  cardBody: { flex: 1, marginHorizontal: 12, justifyContent: 'space-between', minHeight: 96 },
   cardCat: { fontSize: 10, fontWeight: '800', color: ACCENT_ORANGE, textTransform: 'uppercase' },
   cardTitle: { fontSize: 13, fontWeight: '800', color: '#171717', marginTop: 2 },
   cardDesc: { fontSize: 11, color: '#6B7280', marginTop: 3, lineHeight: 15 },
@@ -337,8 +348,9 @@ const styles = StyleSheet.create({
   bookBtn: {
     backgroundColor: ACCENT_ORANGE,
     borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    alignSelf: 'flex-end',
   },
   bookBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.white },
   findCenterBtn: {

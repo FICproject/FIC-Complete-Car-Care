@@ -28,6 +28,36 @@ import {
 import { useCustomer } from '../context/CustomerContext';
 import EmergencyAssistanceSection from '../components/EmergencyAssistanceSection';
 
+const MEMBERSHIP_PLANS = [
+  {
+    id: 'basic',
+    name: 'Basic',
+    price: 499,
+    durationMonths: 1,
+    durationLabel: '1 Month',
+    totalCredits: 3,
+    summary: '3 Exterior Washes',
+  },
+  {
+    id: 'premium',
+    name: 'Premium',
+    price: 999,
+    durationMonths: 3,
+    durationLabel: '3 Months',
+    totalCredits: 8,
+    summary: '6 Exterior Washes & 2 Interior Cleaning Sessions',
+  },
+  {
+    id: 'annual',
+    name: 'Annual',
+    price: 2999,
+    durationMonths: 12,
+    durationLabel: '12 Months',
+    totalCredits: 30,
+    summary: '24 Exterior Washes & 6 Interior Cleaning Sessions',
+  },
+];
+
 const EXTRA_SERVICES = [
   { title: 'Car Wash', desc: 'Foam wash & exterior shine', icon: Droplets },
   { title: 'Car Detailing', desc: 'Deep interior & ceramic care', icon: Car },
@@ -62,31 +92,6 @@ export default function DashboardPage() {
   }, [myMemberships]);
 
   const membership = activeBackendMembership;
-
-  const displayPlans = useMemo(() => {
-    return (membershipPlans || [])
-      .filter((p) => p && p.isActive !== false)
-      .map((p) => {
-        const ext = Number(p.serviceCredits?.exteriorWash ?? p.exteriorWash ?? 0);
-        const intl = Number(p.serviceCredits?.interiorCleaning ?? p.interiorCleaning ?? 0);
-        const summaryParts = [];
-        if (ext > 0) summaryParts.push(`${ext} Exterior Wash${ext === 1 ? '' : 'es'}`);
-        if (intl > 0) summaryParts.push(`${intl} Interior Cleaning Session${intl === 1 ? '' : 's'}`);
-        const dur = Number(p.duration || p.durationMonths || 1);
-        const unit = String(p.durationUnit || 'months');
-        const unitLabel = dur === 1 ? unit.replace(/s$/, '') : unit;
-        return {
-          id: p._id || p.id,
-          _id: p._id || p.id,
-          name: p.name || 'Membership Plan',
-          price: Number(p.price || 0),
-          durationMonths: dur,
-          durationLabel: `${dur} ${unitLabel.charAt(0).toUpperCase() + unitLabel.slice(1)}`,
-          totalCredits: ext + intl,
-          summary: summaryParts.join(' & ') || p.description || 'Included car wash benefits',
-        };
-      });
-  }, [membershipPlans]);
 
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -340,47 +345,48 @@ export default function DashboardPage() {
                     <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
                     Download Membership Card
                   </button>
-                  {displayPlans.length > 0 && (
-                    <button
-                      onClick={() => {
-                        const plan = displayPlans.find((p) => p.id === membership.planId) || displayPlans[0];
-                        setSelectedPlan(plan);
-                        setShowPaymentModal(true);
-                      }}
-                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E5E5E5] bg-white text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      Renew Membership
-                    </button>
-                  )}
+                  <button
+                    onClick={() => {
+                      const plan = MEMBERSHIP_PLANS.find((p) => p.id === membership.planId) || MEMBERSHIP_PLANS[0];
+                      setSelectedPlan(plan);
+                      setShowPaymentModal(true);
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#E5E5E5] bg-white text-xs font-semibold text-[#171717] hover:bg-[#F5F5F5]"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    Renew Membership
+                  </button>
                 </div>
               </div>
             </div>
-          ) : displayPlans.length === 0 ? (
-            <div className="border border-dashed border-[#EBEBEB] rounded-2xl p-8 text-center">
-              <p className="text-sm font-semibold text-[#171717]">No membership plans available yet.</p>
-              <p className="text-xs text-[#666666] mt-1">
-                Plans will appear here once published by the CCCP admin.
-              </p>
+          ) : (membershipPlans || []).length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#666666] border border-dashed border-[#EBEBEB] rounded-xl">
+              No active Car Wash Membership plans available right now.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {displayPlans.map((plan) => (
+              {(membershipPlans || []).map((plan) => (
                 <div
-                  key={plan.id}
+                  key={plan._id || plan.id}
                   className="border border-[#EBEBEB] rounded-2xl p-5 flex flex-col justify-between hover:border-[#E5091B] transition-colors"
                 >
                   <div>
                     <div className="flex items-center justify-between">
                       <h3 className="text-lg font-extrabold text-[#171717]">{plan.name}</h3>
                       <span className="text-xs font-semibold bg-[#F5F5F5] px-2.5 py-1 rounded-full text-[#555555]">
-                        {plan.durationLabel}
+                        {plan.durationLabel || `${plan.durationMonths || 1} Month(s)`}
                       </span>
                     </div>
                     <p className="text-2xl font-extrabold text-[#E5091B] mt-2">
-                      ₹{plan.price.toLocaleString('en-IN')}
+                      ₹{Number(plan.price || 0).toLocaleString('en-IN')}
                     </p>
-                    <p className="text-xs text-[#666666] mt-2">{plan.summary}</p>
+                    <p className="text-xs text-[#666666] mt-2">
+                      {plan.summary ||
+                        `${plan.exteriorWashes || 0} Exterior Washes & ${plan.interiorCleanings || 0} Interior Cleanings`}
+                    </p>
+                    {plan.description ? (
+                      <p className="text-[11px] text-[#888888] mt-1">{plan.description}</p>
+                    ) : null}
                   </div>
                   <button
                     onClick={() => {

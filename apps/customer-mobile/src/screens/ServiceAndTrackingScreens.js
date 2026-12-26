@@ -209,6 +209,8 @@ export function ServiceRequestScreen({
     return propServices.length > 0 ? [propServices[0]] : [];
   });
   const [centersList, setCentersList] = useState(propCenters);
+  const [centerSearch, setCenterSearch] = useState('');
+  const [detectingNearMe, setDetectingNearMe] = useState(false);
   const [selectedCenter, setSelectedCenter] = useState(
     initialCenter || (propCenters.length > 0 ? propCenters[0] : null)
   );
@@ -571,10 +573,82 @@ export function ServiceRequestScreen({
         )}
 
         {/* Step 2/6: Select Service Center */}
-        {step === 2 && (
+        {step === 2 && (() => {
+          const q = centerSearch.trim().toLowerCase();
+          const filteredCenters = centersList.filter((c) => {
+            if (!q) return true;
+            return (
+              String(c.name || '').toLowerCase().includes(q) ||
+              String(c.address || '').toLowerCase().includes(q) ||
+              String(c.city || '').toLowerCase().includes(q) ||
+              String(c.pincode || c.pinCode || '').includes(q)
+            );
+          });
+          return (
           <>
             <Text style={styles.subHeading}>2. Select Service Center</Text>
-            {centersList.length === 0 ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: COLORS.white,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: COLORS.border,
+                paddingHorizontal: 14,
+                height: 48,
+                gap: 8,
+              }}
+            >
+              <MapPin size={16} color={COLORS.textSecondary} />
+              <TextInput
+                style={{ flex: 1, fontSize: 13, color: COLORS.textPrimary }}
+                value={centerSearch}
+                onChangeText={setCenterSearch}
+                placeholder="Search city, area, or PIN code..."
+                placeholderTextColor={COLORS.textSecondary}
+              />
+              <TouchableOpacity
+                onPress={() => {
+                  setDetectingNearMe(true);
+                  navigator.geolocation.getCurrentPosition(
+                    async (pos) => {
+                      try {
+                        const { latitude, longitude } = pos.coords;
+                        const res = await fetch(
+                          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&addressdetails=1`
+                        );
+                        const json = await res.json();
+                        const pin = String(json?.address?.postcode || '').replace(/\D/g, '').slice(0, 6);
+                        const city = json?.address?.city || json?.address?.town || '';
+                        if (pin) setCenterSearch(pin);
+                        else if (city) setCenterSearch(city);
+                      } catch {
+                        // ignore
+                      } finally {
+                        setDetectingNearMe(false);
+                      }
+                    },
+                    () => setDetectingNearMe(false),
+                    { enableHighAccuracy: true, timeout: 10000 }
+                  );
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: '#FFF3E8',
+                  borderRadius: 10,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#FF6B00' }}>
+                  {detectingNearMe ? 'Locating...' : 'Near Me'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+            {filteredCenters.length === 0 ? (
               <View style={[styles.stepsCard, { alignItems: 'center', paddingVertical: 24 }]}>
                 <MapPin size={34} color="#F5820D" strokeWidth={1.6} />
                 <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary }}>No Service Centers Available</Text>
@@ -583,7 +657,7 @@ export function ServiceRequestScreen({
                 </Text>
               </View>
             ) : (
-              centersList.map((c) => {
+              filteredCenters.map((c) => {
                 const active = selectedCenter?.id === c.id;
                 return (
                   <TouchableOpacity
@@ -624,7 +698,8 @@ export function ServiceRequestScreen({
               <Text style={styles.primaryBtnText}>Next: Select Services</Text>
             </TouchableOpacity>
           </>
-        )}
+          );
+        })()}
 
         {/* Step 3/6: Select Services (Multi-select) */}
         {step === 3 && (

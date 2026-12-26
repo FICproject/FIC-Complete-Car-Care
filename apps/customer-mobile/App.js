@@ -13,7 +13,7 @@ import {
   Platform,
   AppState,
 } from 'react-native';
-import { Home, Wrench, Car, Calendar, User } from 'lucide-react-native';
+import { Home, Calendar, Car, User } from 'lucide-react-native';
 import { COLORS } from './src/theme/colors';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import {
@@ -80,6 +80,8 @@ import CustomAlertModal from './src/components/CustomAlertModal';
 import SettingsScreen from './src/screens/SettingsScreen';
 import PaymentHistoryScreen from './src/screens/PaymentHistoryScreen';
 import EmergencyAssistanceScreen from './src/screens/EmergencyAssistanceScreen';
+import FranchiseRegistrationScreen from './src/screens/FranchiseRegistrationScreen';
+import MembershipPlansScreen from './src/screens/MembershipPlansScreen';
 import {
   ProfileScreen,
   EditProfileScreen,
@@ -87,8 +89,9 @@ import {
   OffersRewardsScreen,
   SafetyTipsScreen,
 } from './src/screens/ProfileAndSupportScreens';
+import { LiveChatScreen } from './src/screens/LiveChatScreen';
 
-const MAIN_SCREENS = ['Home', 'Services', 'MyVehicle', 'Bookings', 'Profile', 'Login'];
+const MAIN_SCREENS = ['Home', 'Bookings', 'MyVehicle', 'Profile', 'Login'];
 
 function normalizeUserPayload(raw) {
   if (!raw) return null;
@@ -118,6 +121,7 @@ function AppContent() {
   const [openEmergencyTick, setOpenEmergencyTick] = useState(0);
   const [editingVehicle, setEditingVehicle] = useState(null);
   const [selectedServiceForDetails, setSelectedServiceForDetails] = useState(null);
+  const [servicesInitialCategory, setServicesInitialCategory] = useState('All');
   const [selectedServiceForBooking, setSelectedServiceForBooking] = useState(null);
   const [selectedServiceForCenters, setSelectedServiceForCenters] = useState(null);
   const [selectedCenterForBooking, setSelectedCenterForBooking] = useState(null);
@@ -335,7 +339,7 @@ function AppContent() {
       setExitModalVisible(true);
       return true;
     });
-    if (Platform.OS === 'android' && Platform.Version >= 33) {
+    if (screen !== 'Splash' && Platform.OS === 'android' && Platform.Version >= 33) {
       PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
     }
     return () => subscription.remove();
@@ -353,7 +357,7 @@ function AppContent() {
     setUser(normalized);
     userRef.current = normalized;
     realtimeClient.updateToken(token);
-    await refreshAll();
+    refreshAll().catch(() => {});
     navigate('Home', true);
   };
 
@@ -367,7 +371,7 @@ function AppContent() {
       setUser(normalized);
       userRef.current = normalized;
       realtimeClient.updateToken(token);
-      await refreshAll();
+      refreshAll().catch(() => {});
       navigate('Home', true);
       return;
     }
@@ -605,8 +609,14 @@ function AppContent() {
             centers={centers}
             insuranceCount={insurancePolicies.length}
             openEmergencyTick={openEmergencyTick}
-            onNavigate={(next) => navigate(next === 'OffersRewards' ? 'Insurance' : next)}
+            onNavigate={(next, params) => {
+              if (next === 'Services') {
+                setServicesInitialCategory(params?.initialCategory || 'All');
+              }
+              navigate(next);
+            }}
             onOpenMenu={() => setDrawerOpen(true)}
+            onRefresh={refreshAll}
           />
         )}
         {screen === 'TowingService' && (
@@ -618,6 +628,7 @@ function AppContent() {
         {screen === 'Services' && (
           <ServicesCatalogScreen
             services={services}
+            initialCategory={servicesInitialCategory}
             onBack={() => navigate('Home', true)}
             onViewDetails={(srv) => {
               setSelectedServiceForDetails(srv);
@@ -774,7 +785,12 @@ function AppContent() {
             vehicles={vehicles}
             bookings={bookings}
             onBack={() => navigate('Home', true)}
-            onNavigate={(next) => navigate(next)}
+            onNavigate={(next, params) => {
+              if (next === 'Services') {
+                setServicesInitialCategory(params?.initialCategory || 'All');
+              }
+              navigate(next);
+            }}
             onEditProfile={() => navigate('EditProfile')}
             onChangePassword={handleChangePassword}
             onLogout={() => setLogoutModalVisible(true)}
@@ -790,7 +806,16 @@ function AppContent() {
             }}
           />
         )}
-        {screen === 'HelpSupport' && <HelpSupportScreen onBack={() => goBack() || navigate('Home', true)} />}
+        {screen === 'HelpSupport' && <HelpSupportScreen onBack={() => goBack() || navigate('Home', true)} onOpenLiveChat={() => navigate('LiveChat')} />}
+        {screen === 'LiveChat' && <LiveChatScreen user={user} onBack={() => goBack() || navigate('HelpSupport', true)} />}
+        {screen === 'FranchiseRegistration' && <FranchiseRegistrationScreen onBack={() => goBack() || navigate('Home', true)} />}
+        {screen === 'MembershipPlans' && (
+          <MembershipPlansScreen
+            myMemberships={myMemberships}
+            onBack={() => goBack() || navigate('Home', true)}
+            onPurchased={refreshCustomerData}
+          />
+        )}
         {screen === 'Settings' && (
           <SettingsScreen
             onBack={() => goBack() || navigate('Home', true)}
@@ -823,12 +848,11 @@ function AppContent() {
       </View>
 
       {showBottomNav && (
-        <View style={[styles.bottomNav, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <View style={[styles.bottomNav, { backgroundColor: '#FFFFFF', borderColor: '#F1ECE4' }]}>
           {[
             { id: 'Home', label: 'Home', icon: Home },
-            { id: 'Services', label: 'Service', icon: Wrench },
-            { id: 'MyVehicle', label: 'My Vehicle', icon: Car },
             { id: 'Bookings', label: 'Bookings', icon: Calendar },
+            { id: 'MyVehicle', label: 'My Vehicles', icon: Car },
             { id: 'Profile', label: 'Profile', icon: User },
           ].map((t) => {
             const Icon = t.icon;
@@ -836,11 +860,17 @@ function AppContent() {
             return (
               <TouchableOpacity
                 key={t.id}
-                style={[styles.navItem, active && styles.navItemActive]}
+                style={styles.navItem}
                 onPress={() => navigate(t.id, true)}
               >
-                <Icon size={19} color={active ? COLORS.white : '#64748B'} strokeWidth={1.9} />
-                <Text style={[styles.navLabel, active && styles.navLabelActive]} numberOfLines={1}>
+                <Icon size={20} color={active ? '#F97316' : '#4B5563'} strokeWidth={2} />
+                <Text
+                  style={[
+                    styles.navLabel,
+                    { color: active ? '#F97316' : '#4B5563', fontWeight: active ? '700' : '600' },
+                  ]}
+                  numberOfLines={1}
+                >
                   {t.label}
                 </Text>
               </TouchableOpacity>
@@ -936,7 +966,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
   bottomNav: {
     position: 'absolute',
-    bottom: 28,
+    bottom: 10,
     left: 14,
     right: 14,
     backgroundColor: COLORS.white,

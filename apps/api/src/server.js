@@ -15,6 +15,7 @@ import insuranceRoutes from './routes/insurance.js';
 import insuranceDailyReportsRoutes from './routes/insuranceDailyReports.js';
 import storeRoutes from './routes/store.js';
 import membershipsRoutes from './routes/memberships.js';
+import supportChatRoutes from './routes/supportChat.js';
 import franchiseRoutes from './routes/franchise.js';
 import emergencyRoutes from './routes/emergency.js';
 import notificationsRoutes from './routes/notifications.js';
@@ -131,6 +132,8 @@ app.use('/api/v1/insurance/daily-reports', insuranceDailyReportsRoutes);
 app.use('/api/insurance/daily-reports', insuranceDailyReportsRoutes);
 app.use('/api/v1', storeRoutes);
 app.use('/api/v1', membershipsRoutes);
+app.use('/api/support-chat', supportChatRoutes);
+app.use('/api/v1/support-chat', supportChatRoutes);
 
 app.use('/api', (err, req, res, next) => {
   if (

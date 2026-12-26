@@ -724,6 +724,10 @@ router.post('/register/franchise', async (req, res) => {
 
     owner.franchiseId = franchise._id;
     await owner.save();
+    req.app?.get('io')?.emit?.('new_franchise_application', {
+      franchiseId: franchise._id,
+      franchiseCode: appCode,
+    });
 
     notify({
       userId: owner._id,
