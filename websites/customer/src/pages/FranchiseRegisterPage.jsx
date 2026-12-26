@@ -217,12 +217,25 @@ export default function FranchiseRegisterPage() {
     }
   };
 
-  const handleSingleFile = (key, fileList) => {
+  const readFileAsDataUrl = (file) =>
+    new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+
+  const handleSingleFile = async (key, fileList) => {
     const file = fileList?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setErrors((prev) => ({ ...prev, [key]: 'File must be 5 MB or smaller.' }));
+      return;
+    }
+    const dataUrl = await readFileAsDataUrl(file);
     setDocs((prev) => ({
       ...prev,
-      [key]: { name: file.name, size: file.size, type: file.type },
+      [key]: { name: file.name, size: file.size, type: file.type, dataUrl },
     }));
     if (errors[key]) {
       setErrors((prev) => {
@@ -233,17 +246,26 @@ export default function FranchiseRegisterPage() {
     }
   };
 
-  const handleMultiPhotos = (fileList) => {
+  const handleMultiPhotos = async (fileList) => {
     const files = Array.from(fileList || []).slice(0, 6);
     if (!files.length) return;
+    const valid = files.filter((f) => f.size <= 5 * 1024 * 1024);
+    if (valid.length < files.length) {
+      setErrors((prev) => ({ ...prev, garagePhotos: 'Some photos exceeded 5 MB and were skipped.' }));
+    }
+    const encoded = await Promise.all(
+      valid.map(async (f) => ({
+        name: f.name,
+        size: f.size,
+        type: f.type,
+        dataUrl: await readFileAsDataUrl(f),
+      }))
+    );
     setDocs((prev) => ({
       ...prev,
-      garagePhotos: [
-        ...prev.garagePhotos,
-        ...files.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-      ].slice(0, 6),
+      garagePhotos: [...prev.garagePhotos, ...encoded].slice(0, 6),
     }));
-    if (errors.garagePhotos) {
+    if (valid.length === files.length && errors.garagePhotos) {
       setErrors((prev) => {
         const next = { ...prev };
         delete next.garagePhotos;
@@ -403,10 +425,10 @@ export default function FranchiseRegisterPage() {
             upiId: form.upiId.trim(),
           },
           kycDocs: {
-            gstDocUrl: docs.gstDoc ? `uploaded://${docs.gstDoc.name}` : '',
-            bankProofUrl: docs.bankProofDoc ? `uploaded://${docs.bankProofDoc.name}` : '',
-            mouPdfUrl: docs.idPanDoc ? `uploaded://${docs.idPanDoc.name}` : '',
-            garagePhotos: docs.garagePhotos.map((p) => `uploaded://${p.name}`),
+            gstDocUrl: docs.gstDoc?.dataUrl || (docs.gstDoc ? `uploaded://${docs.gstDoc.name}` : ''),
+            bankProofUrl: docs.bankProofDoc?.dataUrl || (docs.bankProofDoc ? `uploaded://${docs.bankProofDoc.name}` : ''),
+            mouPdfUrl: docs.idPanDoc?.dataUrl || (docs.idPanDoc ? `uploaded://${docs.idPanDoc.name}` : ''),
+            garagePhotos: docs.garagePhotos.map((p) => p.dataUrl || `uploaded://${p.name}`),
           },
           mouSigned: Boolean(form.mouSigned),
         }),

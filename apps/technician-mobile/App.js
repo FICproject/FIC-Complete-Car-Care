@@ -523,11 +523,6 @@ export default function App() {
           </View>
         </View>
       </Modal>
-      <View style={styles.copyrightFooter}>
-        <Text style={styles.copyrightText}>
-          © Copyright reserved to Forge India Connect Pvt. Ltd.
-        </Text>
-      </View>
     </SafeAreaView>
   );
 }

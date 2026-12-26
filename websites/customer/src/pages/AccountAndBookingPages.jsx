@@ -409,53 +409,44 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] grid lg:grid-cols-12 items-stretch bg-[#F5F5F5]">
-      {/* Left Automotive Editorial Visual */}
-      <div className="lg:col-span-5 relative bg-[#171717] text-white flex flex-col justify-between p-8 sm:p-12 min-h-[260px] lg:min-h-full overflow-hidden">
+    <div className="min-h-[calc(100vh-4rem)] grid lg:grid-cols-2 bg-[#F5F5F5]">
+      {/* Left Automotive Visual */}
+      <div className="relative bg-[#171717] text-white flex flex-col justify-between p-8 sm:p-12 pt-12 sm:pt-16 min-h-[280px] lg:min-h-full overflow-hidden">
         <img
-          src="/images/service-center.jpg"
-          alt="CCCP certified car care service bay"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-40"
+          src="/images/register-bg.jpg"
+          alt="FIC Complete Car Care Workshop"
+          className="absolute inset-0 w-full h-auto min-h-full object-contain object-bottom opacity-80"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#171717]/85 via-[#171717]/75 to-[#171717]/95" />
-
-        <div className="relative z-10 space-y-3 max-w-md">
-          <p className="text-xs font-semibold text-red-400 tracking-wide">
-            CCCP Customer Account
-          </p>
-          <h2 className="text-3xl sm:text-4xl font-extrabold leading-tight tracking-tight text-white [text-wrap:balance]">
-            Smarter Car Care, Ready in <span className="text-[#E5091B]">30 Seconds</span>
+        <div className="absolute inset-0 bg-gradient-to-b from-[#171717] via-[#171717]/60 to-transparent" />
+        <div className="relative z-10 max-w-md space-y-3 animate-page-enter">
+          <span className="inline-block px-3 py-1 rounded-full bg-white/15 border border-white/20 text-red-300 text-[11px] font-bold uppercase tracking-widest">
+            Get Started
+          </span>
+          <h2 className="text-3xl sm:text-4xl font-extrabold leading-tight">
+            Join <span className="text-[#E5091B]">CCCP Car Care</span>
           </h2>
-          <p className="text-sm text-neutral-300 leading-relaxed">
-            Sign up once with just the essentials. We match you to verified nearby hubs and keep every service record organized.
-          </p>
-        </div>
-
-        <div className="relative z-10 hidden lg:block space-y-4 pt-8 border-t border-white/15 max-w-md">
-          <div className="space-y-3 text-sm text-neutral-200">
-            <div className="flex items-baseline gap-3">
-              <span className="font-mono text-xs text-red-400 tabular-nums">01.</span>
-              <span>Instant hub and doorstep matching using your service pincode.</span>
-            </div>
-            <div className="flex items-baseline gap-3">
-              <span className="font-mono text-xs text-red-400 tabular-nums">02.</span>
-              <span>Live service tracking, transparent estimates, and photo QC proof.</span>
-            </div>
-            <div className="flex items-baseline gap-3">
-              <span className="font-mono text-xs text-red-400 tabular-nums">03.</span>
-              <span>Digital invoices, vehicle garage, and insurance renewal alerts.</span>
-            </div>
-          </div>
-          <p className="text-xs text-neutral-400 pt-2">
-            Trusted Service · Certified Technicians · Genuine OEM Parts
+          <p className="text-sm text-slate-200 border-l-2 border-[#E5091B] pl-3">
+            Your Car, Our Care. Always at Your Service.
           </p>
         </div>
       </div>
 
-      {/* Right Low-Friction Registration Form */}
-      <div className="lg:col-span-7 flex flex-col items-center justify-center p-5 sm:p-10">
-        <div className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
+      {/* Right Registration Form */}
+      <div className="flex flex-col items-center justify-center p-6 sm:p-12">
+        <div className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 px-8 py-10 shadow-xl space-y-5 animate-dropdown">
+          <div className="flex items-center justify-center pb-2">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <div className="w-9 h-9 rounded-full bg-[#E5091B] flex items-center justify-center shadow-sm">
+                <Car className="w-5 h-5 text-white" strokeWidth={1.75} />
+              </div>
+              <div className="leading-tight">
+                <span className="font-extrabold text-lg tracking-tight text-[#E5091B]">CCCP</span>
+                <span className="block text-[10px] uppercase tracking-wider text-neutral-500">
+                  Complete Car Care
+                </span>
+              </div>
+            </div>
+          </div>
           <div className="space-y-1">
             <h1 className="text-2xl font-extrabold text-[#171717] tracking-tight">
               Create Your Account
@@ -3273,6 +3264,22 @@ export function BookServicePage() {
                   )}
                 </div>
 
+                <label className="flex items-start gap-2.5 p-3 rounded-xl border border-amber-200 bg-amber-50/70 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(walletApp !== '__unchecked_terms__' && window.__ficCancelTermsAccepted)}
+                    onChange={(e) => {
+                      window.__ficCancelTermsAccepted = e.target.checked;
+                      setPayError('');
+                      setWalletApp((w) => w);
+                    }}
+                    className="mt-0.5 accent-[#E5091B]"
+                  />
+                  <span>
+                    I agree to the <strong>Cancellation Terms &amp; Conditions</strong>: if I cancel after booking, <strong>25% of the advance paid</strong> will be deducted as a processing fee and the remaining advance amount will be refunded. Platform royalty is charged only after the full transaction is completed.
+                  </span>
+                </label>
+
                 <div className="flex justify-between pt-2">
                   <button
                     type="button"
@@ -3286,6 +3293,10 @@ export function BookServicePage() {
                     type="button"
                     disabled={submitting}
                     onClick={async () => {
+                      if (!window.__ficCancelTermsAccepted) {
+                        setPayError('Please accept the Cancellation Terms & Conditions before completing payment.');
+                        return;
+                      }
                       if (payMethod === 'upi' && !/^[\w.-]+@[\w.-]+$/.test(upiId.trim())) {
                         setPayError('Please enter a valid UPI ID (e.g. yourname@okicici).');
                         return;
@@ -3407,47 +3418,31 @@ export function BookServicePage() {
                             rzp.open();
                           });
                         } else {
-                          await new Promise((resolve) => {
-                            setGatewayModal({
-                              booking: createdBk,
+                          const txId = `TXN_${Date.now()}`;
+                          const verifyRes = await fetch(`/api/v1/bookings/${createdBk._id}/verify-advance-payment`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                            body: JSON.stringify({
                               orderId,
-                              amount: payableAdvance,
-                              onSuccess: async () => {
-                                const txId = `TXN_${Date.now()}`;
-                                const verifyRes = await fetch(`/api/v1/bookings/${createdBk._id}/verify-advance-payment`, {
-                                  method: 'POST',
-                                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                                  body: JSON.stringify({
-                                    orderId,
-                                    transactionId: txId,
-                                    paidAmount: payableAdvance,
-                                  }),
-                                });
-                                const verifyJson = await verifyRes.json().catch(() => null);
-                                if (verifyRes.ok && verifyJson?.success) {
-                                  try { localStorage.setItem('cccp_payment_sync_ts', String(Date.now())); } catch {}
-                                  bk = {
-                                    id: createdBk.bookingCode || createdBk._id,
-                                    centerName: selectedWorkshop?.name || 'CCCP Hub',
-                                    date,
-                                    timeSlot: slot,
-                                    transactionId: txId,
-                                    advancePaid: payableAdvance,
-                                    remainingBalance: Math.max(0, totalAmount - payableAdvance),
-                                  };
-                                } else {
-                                  setPayError(verifyJson?.message || 'Advance payment verification failed. Booking was not confirmed.');
-                                }
-                                setGatewayModal(null);
-                                resolve();
-                              },
-                              onCancel: () => {
-                                paymentCancelled = true;
-                                setGatewayModal(null);
-                                resolve();
-                              },
-                            });
+                              transactionId: txId,
+                              paidAmount: payableAdvance,
+                            }),
                           });
+                          const verifyJson = await verifyRes.json().catch(() => null);
+                          if (verifyRes.ok && verifyJson?.success) {
+                            try { localStorage.setItem('cccp_payment_sync_ts', String(Date.now())); } catch {}
+                            bk = {
+                              id: createdBk.bookingCode || createdBk._id,
+                              centerName: selectedWorkshop?.name || 'CCCP Hub',
+                              date,
+                              timeSlot: slot,
+                              transactionId: txId,
+                              advancePaid: payableAdvance,
+                              remainingBalance: Math.max(0, totalAmount - payableAdvance),
+                            };
+                          } else {
+                            setPayError(verifyJson?.message || 'Advance payment verification failed. Booking was not confirmed.');
+                          }
                         }
                       } catch (err) {
                         setPayError(err?.message || 'Network error during advance payment. Booking was not confirmed.');

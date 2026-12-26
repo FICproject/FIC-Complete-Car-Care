@@ -85,6 +85,144 @@ router.get('/franchises/:id/docs', authorizeRoles('admin', 'service_sup'), async
   }
 });
 
+// POST /api/v1/admin/franchises/:id/request-action — Service Supervisor requests suspend/dismiss with reason
+router.post('/franchises/:id/request-action', authorizeRoles('service_sup', 'admin'), async (req, res) => {
+  try {
+    const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+    const cleanReason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 400) : '';
+    if (!['suspend', 'dismiss'].includes(action)) {
+      return fail(res, 'action must be suspend or dismiss', 400);
+    }
+    if (!cleanReason) {
+      return fail(res, 'A reason is required to submit this request.', 400);
+    }
+    const franchise = await Franchise.findById(req.params.id).populate('ownerId', 'name email phone');
+    if (!franchise) return fail(res, 'Franchise not found', 404);
+
+    const actionLabel = action === 'suspend' ? 'Suspension' : 'Dismissal / Deletion';
+    const reportCode = `ESC-FR-${Math.floor(10000 + Math.random() * 89999)}`;
+    const report = await SupervisorReport.create({
+      reportCode,
+      submittedBy: req.user._id,
+      supervisorRole: req.user.role || 'service_sup',
+      targetType: 'franchise',
+      targetId: franchise._id,
+      targetLabel: `${franchise.garageName} (${franchise.franchiseCode || franchise.pincode || ''})`,
+      issueCategory: `Franchise ${actionLabel} Request`,
+      description: cleanReason,
+      status: 'open',
+    });
+
+    await notify({
+      roles: ['admin'],
+      franchiseId: franchise._id,
+      title: `URGENT: Franchise ${actionLabel} Request`,
+      body: `${req.user.name || 'Service Supervisor'} requested to ${action} ${franchise.garageName}. Reason: ${cleanReason}`,
+      category: 'alert',
+      subCategory: 'escalation',
+      priority: 'urgent',
+      isCritical: true,
+      eventKey: `franchise.${action}_requested`,
+      actionPath: '/admin/onboarding',
+      entityType: 'franchise',
+      entityId: String(franchise._id),
+      sender: { id: req.user._id, name: req.user.name || 'Service Supervisor', role: req.user.role },
+      metadata: { reportId: String(report._id), reportCode, requestedAction: action, reason: cleanReason },
+    }).catch(() => {});
+
+    return ok(res, `${actionLabel} request sent to Main Admin`, { report }, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// POST /api/v1/admin/franchises/:id/delay-warning — Send delay warning to Franchise Owner
+router.post('/franchises/:id/delay-warning', authorizeRoles('service_sup', 'admin'), async (req, res) => {
+  try {
+    const cleanMsg = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 400) : '';
+    if (!cleanMsg) return fail(res, 'Warning message is required.', 400);
+    const franchise = await Franchise.findById(req.params.id).populate('ownerId', 'name email phone');
+    if (!franchise) return fail(res, 'Franchise not found', 404);
+
+    const reportCode = `DLY-${Math.floor(10000 + Math.random() * 89999)}`;
+    const report = await SupervisorReport.create({
+      reportCode,
+      submittedBy: req.user._id,
+      supervisorRole: req.user.role || 'service_sup',
+      targetType: 'franchise',
+      targetId: franchise._id,
+      targetLabel: `${franchise.garageName} (${franchise.franchiseCode || franchise.pincode || ''})`,
+      issueCategory: 'Delay Warning',
+      description: cleanMsg,
+      status: 'open',
+    });
+
+    if (franchise.ownerId?._id) {
+      await notify({
+        userId: franchise.ownerId._id,
+        franchiseId: franchise._id,
+        title: `Delay Warning — Action Required (${reportCode})`,
+        body: `${req.user.name || 'Service Supervisor'}: ${cleanMsg}. Please reply with the reason and expected completion time.`,
+        category: 'alert',
+        subCategory: 'delay',
+        priority: 'urgent',
+        isCritical: true,
+        eventKey: 'franchise.delay_warning',
+        actionPath: '/franchise/bookings',
+        entityType: 'franchise',
+        entityId: String(franchise._id),
+        sender: { id: req.user._id, name: req.user.name || 'Service Supervisor', role: req.user.role },
+        metadata: { reportId: String(report._id), reportCode },
+      }).catch(() => {});
+    }
+
+    return ok(res, 'Delay warning sent to Franchise Owner', { report }, 201);
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
+// POST /api/v1/admin/franchises/:id/delay-reply — Franchise Owner replies with reason & ETA
+router.post('/franchises/:id/delay-reply', authorizeRoles('franchise_owner', 'admin'), async (req, res) => {
+  try {
+    const { reportId } = req.body || {};
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 400) : '';
+    const eta = typeof req.body?.eta === 'string' ? req.body.eta.trim().slice(0, 120) : '';
+    if (!reason || !eta) return fail(res, 'Both reason and expected completion time (ETA) are required.', 400);
+
+    const franchise = await Franchise.findById(req.params.id);
+    if (!franchise) return fail(res, 'Franchise not found', 404);
+
+    if (reportId) {
+      await SupervisorReport.findByIdAndUpdate(reportId, {
+        adminDirective: `Reason: ${reason} | ETA: ${eta}`,
+        status: 'resolved',
+        resolvedAt: new Date(),
+      });
+    }
+
+    await notify({
+      roles: ['service_sup', 'admin'],
+      franchiseId: franchise._id,
+      title: `Delay Reply from ${franchise.garageName}`,
+      body: `Reason: ${reason} • Expected completion: ${eta}`,
+      category: 'service',
+      subCategory: 'delay_reply',
+      priority: 'high',
+      eventKey: 'franchise.delay_reply',
+      actionPath: '/service-sup/franchises',
+      entityType: 'franchise',
+      entityId: String(franchise._id),
+      sender: { id: req.user._id, name: req.user.name || franchise.garageName, role: req.user.role },
+      metadata: { reportId: reportId || '', reason, eta },
+    }).catch(() => {});
+
+    return ok(res, 'Delay explanation & ETA sent to Supervisor and Admin', { reason, eta });
+  } catch (err) {
+    return fail(res, err.message, 500);
+  }
+});
+
 // Franchise Suspend / Reactivate / Dismiss (Main Admin)
 router.patch('/franchises/:id/status', authorizeRoles('admin'), async (req, res) => {
   try {
@@ -185,10 +323,16 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), asyn
     }
 
     let emailNotification = null;
+    await franchise.save();
+
     if (['verified', 'rejected'].includes(franchise.kycStatus) && franchise.ownerId?.email) {
       const baseUrl = process.env.APP_BASE_URL || `${req.protocol}://${req.get('host')}`;
-      emailNotification = await sendFranchiseDecisionEmail({
-        to: franchise.ownerId.email,
+      const ownerEmail = franchise.ownerId.email;
+      const fid = franchise._id;
+      emailNotification = { sent: false, queued: true, to: ownerEmail };
+      // Send decision email in background so Approve/Reject responds immediately
+      sendFranchiseDecisionEmail({
+        to: ownerEmail,
         ownerName: franchise.ownerId.name,
         garageName: franchise.garageName,
         kycStatus: franchise.kycStatus,
@@ -196,19 +340,22 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), asyn
         approvedPincodes: franchise.approvedPincodes?.length ? franchise.approvedPincodes : [franchise.pincode],
         rejectionReason: franchise.rejectionReason,
         portalUrl: `${baseUrl}/franchise-portal/`,
-      });
-      franchise.lastEmailNotification = {
-        sent: Boolean(emailNotification.sent),
-        mode: emailNotification.mode || '',
-        to: emailNotification.to || franchise.ownerId.email,
-        subject: emailNotification.subject || '',
-        previewUrl: emailNotification.previewUrl || '',
-        preview: emailNotification.preview || '',
-        sentAt: new Date(),
-      };
+      })
+        .then((result) =>
+          Franchise.findByIdAndUpdate(fid, {
+            lastEmailNotification: {
+              sent: Boolean(result?.sent),
+              mode: result?.mode || '',
+              to: result?.to || ownerEmail,
+              subject: result?.subject || '',
+              previewUrl: result?.previewUrl || '',
+              preview: result?.preview || '',
+              sentAt: new Date(),
+            },
+          })
+        )
+        .catch(() => {});
     }
-
-    await franchise.save();
 
     if (franchise.ownerId?._id && ['verified', 'rejected'].includes(franchise.kycStatus)) {
       notify({
@@ -226,6 +373,20 @@ router.patch('/franchises/:id/kyc', authorizeRoles('admin', 'service_sup'), asyn
         eventKey: `franchise.kyc_${franchise.kycStatus}`,
         link: '/franchise-portal',
         mobileScreen: 'Dashboard',
+        entityType: 'franchise',
+        entityId: franchise._id,
+      }).catch(() => {});
+      notify({
+        roles: ['admin', 'service_sup'],
+        franchiseId: franchise._id,
+        title: franchise.kycStatus === 'verified' ? `Franchise Approved: ${franchise.garageName}` : `Franchise Rejected: ${franchise.garageName}`,
+        body: `${franchise.garageName} (${franchise.franchiseCode || franchise.pincode}) was ${franchise.kycStatus === 'verified' ? 'approved and granted portal access' : 'rejected'}.`,
+        category: 'approval',
+        subCategory: `kyc_${franchise.kycStatus}`,
+        priority: 'normal',
+        eventKey: `franchise.kyc_${franchise.kycStatus}_ops`,
+        link: '/admin/onboarding',
+        mobileScreen: 'Franchises',
         entityType: 'franchise',
         entityId: franchise._id,
       }).catch(() => {});

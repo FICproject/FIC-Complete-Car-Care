@@ -2,12 +2,28 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { CreditCard, Plus, Edit3, CheckCircle2, XCircle, RefreshCw, X } from 'lucide-react';
 
 function getToken() {
-  return (
-    sessionStorage.getItem('cccp_admin_session_v2') ||
-    localStorage.getItem('cccp_admin_token') ||
-    localStorage.getItem('token') ||
-    ''
-  );
+  const rawKeys = [
+    sessionStorage.getItem('cccp_admin_session_v2'),
+    localStorage.getItem('cccp_admin_session_v2'),
+    localStorage.getItem('cccp_admin_token'),
+    localStorage.getItem('cccp_token'),
+    localStorage.getItem('token'),
+  ];
+  for (const val of rawKeys) {
+    if (!val) continue;
+    if (val.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(val);
+        if (parsed?.token) return parsed.token;
+        if (parsed?.accessToken) return parsed.accessToken;
+      } catch {
+        continue;
+      }
+    } else {
+      return val;
+    }
+  }
+  return '';
 }
 
 export function MembershipAdminPanel({ role = 'admin' }) {

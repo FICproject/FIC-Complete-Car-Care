@@ -653,11 +653,6 @@ export default function App() {
         type={appDialog.type}
         onConfirm={() => setAppDialog((d) => ({ ...d, visible: false }))}
       />
-      <View style={styles.copyrightFooter}>
-        <Text style={styles.copyrightText}>
-          © Copyright reserved to Forge India Connect Pvt. Ltd.
-        </Text>
-      </View>
     </SafeAreaView>
   );
 }

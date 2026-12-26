@@ -1347,17 +1347,6 @@ export default function App() {
             onSignOut={handleSignOut}
           />
         )}
-        <Text
-          style={{
-            marginTop: 18,
-            marginBottom: 8,
-            textAlign: 'center',
-            fontSize: 11,
-            color: theme.textSubtle,
-          }}
-        >
-          © Copyright reserved to Forge India Connect Pvt. Ltd.
-        </Text>
       </ScrollView>
 
       {/* ROUNDED 5-SLOT BOTTOM NAVIGATION BAR */}

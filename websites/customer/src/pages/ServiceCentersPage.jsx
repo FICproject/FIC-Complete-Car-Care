@@ -31,10 +31,7 @@ export default function ServiceCentersPage() {
 
   useEffect(() => {
     let active = true;
-    const params = new URLSearchParams();
-    if (customer?.pincode) params.set('pincode', customer.pincode);
-    if (customer?.city) params.set('city', customer.city);
-    fetch(`/api/v1/public/service-centers?${params.toString()}`)
+    fetch('/api/v1/public/service-centers')
       .then((r) => r.json())
       .then((json) => {
         if (active && json?.success && Array.isArray(json.data)) {
@@ -46,7 +43,7 @@ export default function ServiceCentersPage() {
     return () => {
       active = false;
     };
-  }, [customer?.pincode, customer?.city, liveFranchises]);
+  }, [liveFranchises]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {

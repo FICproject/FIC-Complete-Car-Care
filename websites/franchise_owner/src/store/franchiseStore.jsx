@@ -701,7 +701,7 @@ export function FranchiseProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [authToken, refreshLiveData]);
+  }, [authToken]);
 
   const login = (authPayload) => {
     const token = authPayload?.token;

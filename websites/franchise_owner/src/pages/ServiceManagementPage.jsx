@@ -29,9 +29,44 @@ function getToken() {
   );
 }
 
+const FALLBACK_MASTER_CATALOG = [
+  {
+    _id: '6b1bc719bb5b9315962dbf9f',
+    serviceName: 'Complete 40-Point Periodic Service',
+    categoryName: 'Periodic Car Maintenance',
+    basePrice: 2499,
+    estimatedDurationMins: 150,
+    description: 'Synthetic engine oil replacement, oil/air filter change, brake inspection, and fluid top-up.',
+  },
+  {
+    _id: '6b1bc719bb5b9315962dbf9e',
+    serviceName: 'Deep Foam Wash & Interior Vacuuming',
+    categoryName: 'Foam & Interior Detailing',
+    basePrice: 799,
+    estimatedDurationMins: 60,
+    description: 'Snow foam exterior wash, interior deep vacuuming, dashboard dressing, and alloy cleaning.',
+  },
+  {
+    _id: '6b1bc719bb5b9315962dbfa1',
+    serviceName: 'AC Gas Top-Up & Cooling Audit',
+    categoryName: 'AC, Battery & Mechanical',
+    basePrice: 1199,
+    estimatedDurationMins: 90,
+    description: 'AC refrigerant recharge, compressor pressure test, and cabin filter cleaning.',
+  },
+  {
+    _id: '6b1bc719bb5b9315962dbfa0',
+    serviceName: '9H Ceramic Paint Protection',
+    categoryName: 'Ceramic & PPF Protection',
+    basePrice: 9999,
+    estimatedDurationMins: 360,
+    description: 'Multi-stage paint correction followed by 9H hydrophobic ceramic coating.',
+  },
+];
+
 export function ServiceManagementPage() {
   const [services, setServices] = useState([]);
-  const [masterCatalog, setMasterCatalog] = useState([]);
+  const [masterCatalog, setMasterCatalog] = useState(FALLBACK_MASTER_CATALOG);
   const [stats, setStats] = useState({ total: 0, active: 0, pending: 0, inactive: 0 });
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -522,11 +557,32 @@ export function ServiceManagementPage() {
               </div>
               <div>
                 <label className="text-xs font-semibold text-slate-700">Category</label>
-                <input
+                <select
                   value={form.category}
                   onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-                  className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-xl text-sm"
-                />
+                  className="w-full mt-1 px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white"
+                >
+                  {[
+                    ...new Set([
+                      'Periodic Maintenance',
+                      'Periodic Car Maintenance',
+                      'Foam & Interior Detailing',
+                      'Ceramic & PPF Protection',
+                      'AC, Battery & Mechanical',
+                      'Wash & Polish',
+                      'Denting & Painting',
+                      'Tyre & Wheel Care',
+                      'Diagnostics & Electrical',
+                      'General Service',
+                      ...masterCatalog.map((m) => m.categoryName).filter(Boolean),
+                      ...(form.category ? [form.category] : []),
+                    ]),
+                  ].map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="text-xs font-semibold text-slate-700">Price (₹)</label>

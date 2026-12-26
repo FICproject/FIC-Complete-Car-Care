@@ -43,7 +43,9 @@ router.get('/public/service-centers', async (req, res) => {
   try {
     const pincode = String(req.query.pincode || '').trim();
     const city = String(req.query.city || '').trim().toLowerCase();
-    const franchises = await Franchise.find({ kycStatus: 'verified', isActive: { $ne: false } })
+    const franchises = await Franchise.find({
+      kycStatus: { $in: ['verified', 'approved', 'Verified', 'Approved'] },
+    })
       .sort({ createdAt: -1 })
       .lean();
 

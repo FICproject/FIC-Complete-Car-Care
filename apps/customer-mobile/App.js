@@ -920,11 +920,6 @@ function AppContent() {
         message={alertState.message}
         onClose={() => setAlertState({ visible: false, title: '', message: '' })}
       />
-      <View style={styles.copyrightFooter}>
-        <Text style={[styles.copyrightText, { color: theme.textSecondary || '#64748B' }]}>
-          © Copyright reserved to Forge India Connect Pvt. Ltd.
-        </Text>
-      </View>
     </SafeAreaView>
   );
 }

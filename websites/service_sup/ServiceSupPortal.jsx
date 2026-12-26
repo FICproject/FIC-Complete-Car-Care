@@ -1873,24 +1873,36 @@ export function ServiceSupPortal() {
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await api.patch(`/admin/franchises/${inspectFranchise._id}/kyc`, { kycStatus: 'suspended', rejectionReason: 'Suspended by Service Supervisor' });
+                                  const reason = window.prompt(`Enter reason to request SUSPENSION for ${inspectFranchise.garageName}:`);
+                                  if (!reason || !reason.trim()) return;
+                                  await api.post(`/admin/franchises/${inspectFranchise._id}/request-action`, {
+                                    action: 'suspend',
+                                    reason: reason.trim(),
+                                  });
+                                  window.alert(`Suspension request sent to Main Admin for ${inspectFranchise.garageName}.`);
                                   setInspectFranchise(null);
                                   loadData();
                                 }}
                                 className="px-3 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 font-semibold"
                               >
-                                Suspend Franchise
+                                Request Suspend
                               </button>
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await api.patch(`/admin/franchises/${inspectFranchise._id}/kyc`, { kycStatus: 'dismissed', rejectionReason: 'Dismissed by Service Supervisor' });
+                                  const reason = window.prompt(`Enter reason to request DISMISSAL / DELETION for ${inspectFranchise.garageName}:`);
+                                  if (!reason || !reason.trim()) return;
+                                  await api.post(`/admin/franchises/${inspectFranchise._id}/request-action`, {
+                                    action: 'dismiss',
+                                    reason: reason.trim(),
+                                  });
+                                  window.alert(`Dismissal request sent to Main Admin for ${inspectFranchise.garageName}.`);
                                   setInspectFranchise(null);
                                   loadData();
                                 }}
                                 className="px-3 py-2 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-semibold"
                               >
-                                Dismiss Franchise
+                                Request Dismiss
                               </button>
                             </>
                           )}

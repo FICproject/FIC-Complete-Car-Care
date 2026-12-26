@@ -11,6 +11,7 @@ import {
   FileText,
   Building2,
   CheckCircle2,
+  Loader2,
   ShieldCheck,
   AlertTriangle,
   Plus,
@@ -174,6 +175,7 @@ export function AdminPortal() {
   const [expandedReportId, setExpandedReportId] = useState(null);
   const [adminReviewDrafts, setAdminReviewDrafts] = useState({});
   const [reviewingReportId, setReviewingReportId] = useState(null);
+  const [kycProcessing, setKycProcessing] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [refConfig, setRefConfig] = useState({ isEnabled: true, rewardMode: 'fixed', fixedAmount: 300 });
 
@@ -500,24 +502,47 @@ export function AdminPortal() {
   };
 
   const handleFranchiseKyc = async (f, kycStatus, customReason) => {
-    const res = await api.patch(`/admin/franchises/${f._id}/kyc`, {
-      kycStatus,
-      rejectionReason: kycStatus === 'rejected' ? (customReason ?? rejectionNote ?? '').trim() : '',
-      approvedPincodes: kycStatus === 'verified' ? [f.pincode] : [],
-      royaltyRule: { type: 'percentage', value: 15 },
-    });
-    setDrawerItem(null);
-    setRejectionNote('');
-    if (res?.data?.emailNotification?.sent) {
-      setLastSentEmail(res.data.emailNotification);
+    if (kycProcessing) return;
+    setKycProcessing(`${f._id}:${kycStatus}`);
+    try {
+      const res = await api.patch(`/admin/franchises/${f._id}/kyc`, {
+        kycStatus,
+        rejectionReason: kycStatus === 'rejected' ? (customReason ?? rejectionNote ?? '').trim() : '',
+        approvedPincodes: kycStatus === 'verified' ? [f.pincode] : [],
+        royaltyRule: { type: 'percentage', value: 15 },
+      });
+      // Immediately reflect updated status in local state
+      const updated = res?.data;
+      setFranchises((prev) =>
+        prev.map((item) =>
+          item._id === f._id
+            ? {
+                ...item,
+                ...(updated && typeof updated === 'object' ? updated : {}),
+                kycStatus,
+                rejectionReason: kycStatus === 'rejected' ? (customReason ?? rejectionNote ?? '').trim() : '',
+              }
+            : item
+        )
+      );
+      setDrawerItem(null);
+      setRejectionNote('');
+      if (res?.data?.emailNotification?.sent) {
+        setLastSentEmail(res.data.emailNotification);
+      }
+      notify(
+        res?.message ||
+          (kycStatus === 'verified'
+            ? `${f.garageName} approved & email notification sent to ${f.ownerId?.email || 'owner'}.`
+            : `${f.garageName} marked as ${kycStatus}.`)
+      );
+      // Refresh in background without blocking UI
+      loadAll();
+    } catch (err) {
+      notify(err?.message || `Failed to update ${f.garageName}.`);
+    } finally {
+      setKycProcessing(null);
     }
-    notify(
-      res?.message ||
-        (kycStatus === 'verified'
-          ? `${f.garageName} approved & email notification sent to ${f.ownerId?.email || 'owner'}.`
-          : `${f.garageName} marked as ${kycStatus}.`)
-    );
-    loadAll();
   };
 
   const handleReleaseSettlement = async (id) => {
@@ -4748,17 +4773,21 @@ export function AdminPortal() {
                       </button>
                       <button
                         type="button"
+                        disabled={Boolean(kycProcessing)}
                         onClick={() => handleFranchiseKyc(f, 'rejected', rejectionNote)}
-                        className="px-4 py-2 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-semibold whitespace-nowrap transition"
+                        className="px-4 py-2 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-semibold whitespace-nowrap transition disabled:opacity-60 inline-flex items-center gap-1.5"
                       >
-                        Reject &amp; Notify
+                        {kycProcessing === `${f._id}:rejected` && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        {kycProcessing === `${f._id}:rejected` ? 'Rejecting...' : 'Reject & Notify'}
                       </button>
                       <button
                         type="button"
+                        disabled={Boolean(kycProcessing)}
                         onClick={() => handleFranchiseKyc(f, 'verified')}
-                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap transition"
+                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap transition disabled:opacity-60 inline-flex items-center gap-1.5"
                       >
-                        Approve &amp; Grant Access
+                        {kycProcessing === `${f._id}:verified` && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        {kycProcessing === `${f._id}:verified` ? 'Approving...' : 'Approve & Grant Access'}
                       </button>
                     </div>
                   </div>
@@ -4777,10 +4806,12 @@ export function AdminPortal() {
                       {f.kycStatus === 'dismissed' && (
                         <button
                           type="button"
+                          disabled={Boolean(kycProcessing)}
                           onClick={() => handleFranchiseKyc(f, 'verified')}
-                          className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap transition cursor-pointer"
+                          className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap transition cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
                         >
-                          Approve &amp; Activate
+                          {kycProcessing === `${f._id}:verified` && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          {kycProcessing === `${f._id}:verified` ? 'Activating...' : 'Approve & Activate'}
                         </button>
                       )}
                       {f.kycStatus === 'verified' && (
